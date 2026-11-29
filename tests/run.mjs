@@ -484,7 +484,8 @@ for (const sc of ["th", "lo"]) {
   const run = T.rideRun(sc);
   check(run.length >= 4 && run.every((s) => s.opts.length === 4 && s.opts.includes(s.answer)), `ride ${sc}: stops with four options`);
 }
-check(T.LIBRARY.length === 12 && T.LIBRARY.every((s) => s.raw.length >= 6 && s.raw.length <= 10), "twelve stories of six to ten sentences");
+check(T.LIBRARY.filter((s) => !s.level).length === 12 && T.LIBRARY.filter((s) => !s.level).every((s) => s.raw.length >= 6 && s.raw.length <= 10), "twelve stories of six to ten sentences");
+check(T.LEVEL_STORIES.length === 9 && T.LEVEL_STORIES.every((s, i) => s.level === i + 1 && s.raw.length >= 5 && s.raw.length <= 8), "nine level stories of five to eight sentences");
 for (const s of T.LIBRARY) for (const sc of ["th", "lo"]) T.storyText(s, sc).forEach((se, i) => se.tokens.forEach((tk) => {
   check(tk.r && tk.m, `story ${s.id} ${sc} ${i}: ${tk.t} has a reading and meaning`);
   if (sc === "th" && !tk.item) handTone(tk, `story ${s.id}`);
@@ -2473,6 +2474,72 @@ for (const mode of ["th", "lo"]) {
   check(gram.boxes[1].title === "Joining words", "VOC-9: joining words are the second grammar box");
   const boxOf = (th) => T.GARDEN_ITEMS.find((i) => i.th === th && i.garden === "grammar")?.box;
   check(boxOf("มัน") > 2 && boxOf("ดิฉัน") > 2 && boxOf("และ") === 1, "VOC-9: ดิฉัน and มัน moved out of the first box");
+}
+
+// Wave 4, PR 3 (0.66): something to read from Level 1 (L8: RDG-3, RDG-2, RDG-4, RDG-8).
+{
+  const idx = T.itemIndex();
+  // RDG-3: each level story uses only course words from its level and the ones before.
+  for (const st of T.LEVEL_STORIES) for (const sc of ["th", "lo"]) {
+    const off = T.storyText(st, sc).flatMap((l) => l.tokens).filter((tk) => !tk.item || tk.item.garden || !(idx.byId.get(tk.item.id).level <= st.level)).map((tk) => tk.t);
+    eq(off, [], `RDG-3: level story ${st.id} (${sc}) uses only course words up to Level ${st.level}`);
+  }
+  eq(T.laoDraftLine("แม่ กับ ลูก มา ตลาด"), "ແມ່ ກັບ ລູກ ມາ ຕະຫຼາດ", "RDG-3: the Lao draft is built word for word from the Lao cards");
+  const l1 = Object.fromEntries(T.courseItems("th").filter((i) => i.level === 1).map((i) => [i.id, { stage: 1, ladder: 1 }]));
+  check(T.storyCoverage(T.LEVEL_STORIES[0], "th", l1).band.id === "easy", "RDG-3: after Level 1 there is a story to read");
+  // X9: a level story's Lao draft never joins the Sentence deck; its Thai lines can.
+  const deck = T.sentenceCards({ mode: "lo", mined: ["lv6:0:lo"] });
+  check(!deck.some((c) => c.id === "lib-lv6:0:lo"), "X9: a level story's Lao draft line stays out of reviews");
+  check(T.sentenceCards({ mode: "th", mined: ["lv6:0:th"] }).some((c) => c.id === "lib-lv6:0:th"), "a level story's Thai line can join the deck");
+  // RDG-2: coverage counts every running word; known means answered right since the lesson.
+  eq([T.wordKnown({ stage: 1, ladder: 0 }), T.wordKnown({ stage: 1, ladder: 1 }), T.wordKnown({ stage: 2 }), T.wordKnown({ stage: 1 }), T.wordKnown(undefined)], [false, true, true, true, false], "RDG-2: a word learned minutes ago isn't known yet");
+  eq(["easy", "good", "stretch", "study"].map((b, i) => T.readBand([0.99, 0.96, 0.91, 0.5][i]).id), ["easy", "good", "stretch", "study"], "RDG-2: four reading bands");
+  eq(T.readBand(0.95).id, "good", "RDG-2: 95% is a good read");
+  const market = T.LIBRARY.find((x) => x.id === "market");
+  const allTh = Object.fromEntries(T.courseItems("th").map((i) => [i.id, { stage: 2 }]));
+  const full = T.storyCoverage(market, "th", allTh);
+  const glossOnly = T.storyText(market, "th").flatMap((l) => l.tokens).filter((tk) => !tk.item && !tk.num && !/^[A-Z]/.test(tk.m || "")).length;
+  check(glossOnly > 0 && full.pct < 1 && full.words - full.known === glossOnly, "RDG-2: a word glossed in place with no card counts against coverage");
+  const train = T.storyCoverage(T.LIBRARY.find((x) => x.id === "train"), "th", {});
+  check(train.known > 0, "RDG-2: names (Chiang Mai) count as known");
+  check(T.storyCoverage(market, "th", {}).fresh > 0 && T.storyCoverage(market, "th", {}, true).pct === 1, "RDG-2: new words are counted, and unlock-all knows them all");
+  const near = T.nextStory({}, "th");
+  check(near && !near.story.level && near.reach, "RDG-2: the closest story is a story that course words can bring to 90%");
+  // RDG-4: every story has questions whose answer is in the story, in both scripts.
+  for (const st of T.LIBRARY) for (const sc of ["th", "lo"]) {
+    const qs = T.storyQuestions(st, sc);
+    const words = new Set(T.storyText(st, sc).flatMap((l) => l.tokens.map((tk) => tk.t)));
+    check(qs.length === 2 && qs.every((q) => q.options.length >= 2 && q.options[0] === q.answer && new Set(q.options).size === q.options.length && words.has(q.answer)), `RDG-4: ${st.id} (${sc}) has two questions answered in the story`);
+  }
+  let lib = T.storyCheck({}, "lv1:th", 1, 2, 5);
+  lib = T.storyCheck(lib, "lv1:th", 2, 2, 6);
+  lib = T.storyCheck(lib, "lv1:th", 0, 2, 7);
+  eq(lib.checks["lv1:th"], { at: 7, right: 0, of: 2, best: 1 }, "RDG-4: the last check is kept with the best");
+  // RDG-8: story faces, and reading speed by face.
+  check(T.STORY_FACES.th.includes("sriracha") && T.STORY_FACES.lo.every((f) => ["loop", "street", "sarabun"].includes(f)), "RDG-8: handwriting faces for Thai, three faces for Lao");
+  eq(T.readsByFace([{ cpm: 100 }, { cpm: 120, face: "loop" }, { cpm: 90, face: "street" }]), { loop: 120, street: 90 }, "RDG-8: best speed for each face");
+  eq(T.readsByFace([{ cpm: 100 }]), null, "RDG-8: one face, no comparison");
+  // Today's story: a frame filled from known words, so every word is known.
+  const l9 = Object.fromEntries(T.courseItems("th").filter((i) => !i.garden && i.level <= 9).map((i) => [i.id, { stage: 2 }]));
+  eq(T.frameStory(l9, 20000), null, "today's story waits for a frame's words");
+  eq(T.frameSoon(l9), ["อร่อย"], "...and names the words that would open it");
+  const withTaste = { ...l9, [T.courseIdOf("อร่อย", "th")]: { stage: 2 } };
+  const first = T.frameStory(withTaste, 20000);
+  check(first?.frame === "market" && T.storyCoverage(first, "th", withTaste).pct === 1, "one taste word opens the market frame, all words known");
+  const kinds = new Set();
+  for (let seed = 20000; seed < 20060; seed += 1) {
+    const st = T.frameStory(allTh, seed);
+    kinds.add(st.frame);
+    eq(T.frameStory(allTh, seed).id, st.id, "the same day gives the same story");
+    for (const sc of ["th", "lo"]) {
+      const qs = T.storyQuestions(st, sc);
+      const words = new Set(T.storyText(st, sc).flatMap((l) => l.tokens.map((tk) => tk.t)));
+      check(T.storyCoverage(st, sc, allTh).pct === 1 && qs.length === 2 && qs.every((q) => q.options.length === 4 && words.has(q.answer) && new Set(q.options).size === 4), `today's story ${st.id} (${sc}) is all known words with two questions`);
+    }
+    check(st.raw.every((l) => /^[A-Z"]/.test(l.en) && !/[{}]/.test(l.en + l.th)), `today's story ${st.id}: English filled and capitalised`);
+  }
+  eq(kinds.size, T.FRAMES.length, "every frame turns up");
+  eq(T.sentenceCards({ mode: "th", mined: [`${T.frameStory(allTh, 20000).id}:0:th`] }).filter((c) => c.id.startsWith("lib-today")).length, 0, "today's story never joins the Sentence deck");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,

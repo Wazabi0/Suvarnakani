@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.65.0";
+const APP_VERSION = "0.66.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -4118,6 +4118,13 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.66.0", title: "Something to read from Level 1", points: [
+    "Nine level stories, one for each script level, written only from the words of that level and the ones before it. After Level 1 you can already read Grandpa's fish.",
+    "Today's story: once you know a few everyday words, the Library makes a new short story every day from words you know, with Mum, Uncle, the market, food and animals.",
+    "Each story shows how much of it you can read: Easy read, Good read, Stretch or Study read, with the number of new words. Every running word now counts, and a word counts once you've answered it right since its lesson. Any story opens.",
+    "Check yourself: two questions after a timed read, or any time. Answers don't change your reviews.",
+    "Read a story in a street face: Kanit, Mitr, or the handwriting faces Sriracha and Itim (three faces for Lao). Your speed is kept for each face. The Library also follows the Thai font you chose in Settings.",
+  ] },
   { v: "0.65.0", title: "Every word in a line", points: [
     "247 new sentences, so every word card you learn turns up in at least one line you can read: the sentence deck, the examples on each card and the Slicer all use them.",
     "Five words get a card for their second meaning: น้ำตาล brown, ตัว as a counting word, สาย a bus route, หน้า next (week), เย็น evening. The card says which meaning it wants.",
@@ -5160,7 +5167,7 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
 
   const commit = (ok, extra = {}) => {
     if (answer) return;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setAnswer({ ok, ...extra });
     setResults((r) => [...r, { id: p.item.id, round: p.round, ok }]);
     if (p.round !== "listen") say(p.item);
@@ -7563,7 +7570,7 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
       }
       if (!quiz.input.trim()) return undefined;
       const ok = isCorrect(qItem, quiz.input);
-      haptic(ok ? "ok" : "miss");
+      haptic(ok ? "ok" : "bad");
       const audio = getAudio();
       if (mode === "lo") audio.speakHumanVoice(qItem.ttsLo || qItem.ttsTh, qItem.lo);
       else audio.speakHumanVoice(qItem.ttsTh);
@@ -7810,7 +7817,8 @@ function sentenceCards({ mode, saved = [], course = [], stageOf = () => 0, mined
   mined.forEach((m) => {
     const [sid, i, sc] = m.split(":");
     const story = LIBRARY.find((s) => s.id === sid);
-    if (!story || sc !== script) return;
+    // A level story's Lao is a word-for-word draft, kept out of reviews (X9).
+    if (!story || sc !== script || (sc === "lo" && story.autoLao)) return;
     const s = storyText(story, script)[Number(i)];
     if (s) cards.push({ id: `lib-${m}`, script, words: s.tokens.map((tk) => tk.t), text: s.tokens.map((tk) => tk.t).join(""), tts: s.tokens.map((tk) => tk.tts || tk.t).join(" "), en: s.en });
   });
@@ -7890,7 +7898,7 @@ function SentenceSession({ open, onClose, cards, queue, deck, setDeck, mode, log
     if (pick) return;
     setPick(o);
     const ok = o === q.answer;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     if (dir !== "listen") say(card);
     setDeck?.((d) => {
       const cur = d[card.id];
@@ -8251,7 +8259,7 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity }) {
     if (pick) return;
     setPick(o);
     const ok = o === q.answer;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     say(q.tts);
     setDeck?.((d) => {
       const cur = d[card.id];
@@ -8452,7 +8460,7 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
     if (result) return;
     const ok = g >= 2;
     setResult({ ok, g, ...extra });
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setDeck?.((d) => prodAnswer(d, card, dir, g));
     logReview(card.itemId, "produce", g);
     logActivity?.({ prod: 1, prodRight: ok ? 1 : 0 });
@@ -9607,7 +9615,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const finish = (rOk, sOk, mOk = meaningOk, picked = undefined) => {
     const recall = rOk && (!two || !!mOk);
     const ok = recall && (sOk == null || sOk);
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setScore((s) => ({ ...s, [ok ? "right" : "wrong"]: s[ok ? "right" : "wrong"] + 1 }));
     // What the review log keeps about the answer (G1): time, the card it was typed as, the pick and the rule missed.
     const firstPick = Array.isArray(picked) ? picked[0] : picked;
@@ -9623,7 +9631,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const pickSpelling = (opt) => {
     if (!spell || spell.pick) return;
     const ok = opt.id === item.id;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     if (spell.hear && !ok) {
       compareHeard(opt);
       const k = toneSlip(item, opt, mode);
@@ -10325,7 +10333,7 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
     if (!run || run.pick) return;
     const tr = run.trial;
     const ok = deck === "sounds" ? choice === tr.word.th : choice === tr.tone;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setRun({ ...run, pick: choice, right: run.right + (ok ? 1 : 0) });
     logActivity?.({ ear: 1 });
     if (deck === "sounds") {
@@ -10578,7 +10586,7 @@ function EarFocusDrill({ pair, ear, setEar, logActivity, onDone }) {
   const answer = (v) => {
     if (pick != null || !tr) return;
     const ok = tr.kind === "id" ? v === tr.word.tone : (v === "same") === tr.same;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setPick(v);
     if (ok) setRight((r) => r + 1);
     logActivity?.({ ear: 1 });
@@ -15154,7 +15162,7 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
   const pickRead = (o) => {
     if (readPick) return;
     const ok = o === plainRoman(item.roman);
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setReadPick(o);
     if (ok) setRound((r) => ({ ...r, readRight: r.readRight + 1 }));
     say(item.text);
@@ -15462,7 +15470,7 @@ function LoanwordDeck({ mode, srs = {}, sandbox = false, drills = {}, setDrills,
   const choose = (o) => {
     if (pick) return;
     const ok = o === item.meaning;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setPick(o);
     say(item.th);
     setRound((r) => ({ ...r, right: r.right + (ok ? 1 : 0), missed: ok ? r.missed : [...r.missed, item] }));
@@ -15852,7 +15860,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     const prevSpeed = run.speed[k] || speedFor(mode)[k];
     const took = ms == null ? prevSpeed?.ms ?? 2500 : ok ? ms : Math.max(ms, 2500);
     const sp = { ms: prevSpeed ? Math.round(prevSpeed.ms * 0.6 + took * 0.4) : took, n: (prevSpeed?.n || 0) + 1, miss: !ok };
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     const penalty = run.penalty - waited / 1000;
     const t = (tap - run.start) / 1000 + penalty;
     const r = {
@@ -16265,7 +16273,7 @@ function MarketClock({ mode, drills = {}, setDrills, logActivity }) {
     if (result || !round) return;
     // Picked options match exactly: two dates can share every digit (29 Nov 2026, 29 Dec 2026).
     const ok = round.opts ? val === round.answer : String(val).replace(/[^\d:]/g, "") === round.answer.replace(/[^\d:]/g, "");
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setResult({ ok, val });
     if ((show === "eye" || round.sign) && !round.year) sayRound(round);
     setDrills?.((d) => { const c = d.clock || {}; const key = round.k; const cur = c[key] || [0, 0]; return { ...d, clock: { ...c, [key]: [cur[0] + (ok ? 1 : 0), cur[1] + 1] } }; });
@@ -16398,7 +16406,7 @@ function ClassifierCorral({ mode, drills = {}, setDrills, logActivity, srs = {},
     if (pick) return;
     setPick(o);
     const ok = o === round.answer;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     say(round.g === "sort" ? [noun, NUM_WORDS[script].digits[1], cls].join(" ") : round.answer);
     setDrills?.((d) => { const c = d.corral || {}; const cur = c[cls] || [0, 0]; return { ...d, corral: { ...c, [cls]: [cur[0] + (ok ? 1 : 0), cur[1] + 1] } }; });
     logActivity?.({ drills: 1 });
@@ -16457,6 +16465,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 วันนี้ วันอาทิตย์ ฉัน ว่าง || ມື້ນີ້ ວັນອາທິດ ຂ້ອຍ ຫວ່າງ || Today is Sunday, and I am free.
 ฉัน อ่าน หนังสือ=nǎng-sʉ̌ʉ=book และ ฟัง เพลง=phleeng=song || ຂ້ອຍ ອ່ານ ປຶ້ມ=puem=book ແລະ ຟັງ ເພງ=pheng=song || I read a book and listen to songs.
 ฉัน มีความสุข || ຂ້ອຍ ມີຄວາມສຸກ || I am happy.
+? What is in the breakfast? || ไข่ | ปลา | ไก่ | ขนม
+? How is the coffee? || หวาน | เผ็ด | เปรี้ยว | เค็ม
 @market|At the market|ที่ตลาด|ທີ່ຕະຫຼາດ
 แม่ ไป ตลาด กับ ฉัน || ແມ່ ໄປ ຕະຫຼາດ ກັບ ຂ້ອຍ || Mum goes to the market with me.
 ตลาด ใกล้ บ้าน || ຕະຫຼາດ ໃກ້ ເຮືອນ=huean=house / home || The market is near our home.
@@ -16466,6 +16476,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 แพง ไป=pai=too (much) หน่อย=nɔ̀i=a bit || ແພງ ໂພດ=phot=too (much) || That's a bit too expensive.
 แม่ ซื้อ กล้วย แทน=thɛɛn=instead || ແມ່ ຊື້ ໝາກກ້ວຍ ແທນ=thaen=instead || Mum buys bananas instead.
 กล้วย หวาน และ ถูก || ໝາກກ້ວຍ ຫວານ ແລະ ຖືກ || The bananas are sweet and cheap.
+? What does Mum buy in the end? || กล้วย | มะม่วง | ส้ม | ข้าว
+? What is wrong with the mangoes? || แพง | ถูก | ใหม่ | เล็ก
 @noodles|The noodle shop|ร้านก๋วยเตี๋ยว|ຮ້ານເຝີ
 เรา หิว เรา ไป ร้านอาหาร || ພວກເຮົາ ຫິວ ພວກເຮົາ ໄປ ຮ້ານອາຫານ || We are hungry, so we go to a restaurant.
 ขอ เมนู ครับ || ຂໍ ເມນູ ແດ່=dae=please (softener) || The menu, please.
@@ -16475,6 +16487,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 อร่อย มาก || ແຊບ ຫຼາຍ || Very tasty.
 เรา อิ่ม แล้ว || ພວກເຮົາ ອີ່ມ ແລ້ວ || We are full.
 เช็คบิล ครับ || ໄລ່ເງິນ ແດ່ || The bill, please.
+? What does the speaker order? || ก๋วยเตี๋ยว | ข้าว | กาแฟ | ไข่
+? The food must not be what? || เผ็ด | หวาน | อร่อย | เค็ม
 @temple|The way to the temple|ไปวัด|ໄປວັດ
 ผม อยาก ไป วัด || ຂ້ອຍ ຢາກ ໄປ ວັດ || I want to go to the temple.
 ผม ไม่ รู้ ทาง || ຂ້ອຍ ບໍ່ ຮູ້ ທາງ || I don't know the way.
@@ -16484,6 +16498,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 ไกล ไหม || ໄກ ບໍ || Is it far?
 ไม่ ไกล เดิน สิบ นาที || ບໍ່ ໄກ ຍ່າງ ສິບ ນາທີ || Not far: ten minutes on foot.
 ขอบคุณ มาก ครับ || ຂອບໃຈ ຫຼາຍໆ=lai lai=very much || Thank you very much.
+? Where does he want to go? || วัด | ตลาด | ร้าน | สถานี
+? How does he get there? || เดิน | รถ | เรือ | รถไฟ
 @family|My family|ครอบครัวของฉัน|ຄອບຄົວຂອງຂ້ອຍ
 นี่=nîi=this คือ รูป=rûup=photo ครอบครัว=khrɔ̂ɔp-khrua=family ของ=khɔ̌ɔng=of ฉัน || ນີ້=nii=this ແມ່ນ=maen=is ພາບ ຄອບຄົວ=khop khua=family ຂອງ=khong=of ຂ້ອຍ || This is a picture of my family.
 พ่อ เป็น ครู || ພໍ່ ເປັນ ຄູ || Dad is a teacher.
@@ -16493,6 +16509,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 ยาย อายุ แปดสิบ=pɛ̀ɛt-sìp=eighty ปี || ແມ່ຕູ້ ອາຍຸ ແປດສິບ=paet sip=eighty ປີ || Grandma is eighty years old.
 ยาย ใจดี และ ทำอาหาร อร่อย || ແມ່ຕູ້ ໃຈດີ ແລະ ແຕ່ງກິນ ແຊບ || Grandma is kind and cooks well.
 ฉัน คิดถึง ทุกคน || ຂ້ອຍ ຄິດຮອດ ທຸກຄົນ || I miss everyone.
+? What is Dad's job? || ครู | หมอ | ตำรวจ
+? Who cooks well? || ยาย | พ่อ | แม่ | น้อง
 @sick|A sick day|วันที่ไม่สบาย|ມື້ທີ່ບໍ່ສະບາຍ
 วันนี้ ฉัน ไม่ สบาย || ມື້ນີ້ ຂ້ອຍ ບໍ່ສະບາຍ || I'm not well today.
 ฉัน ปวด หัว และ มี ไข้ || ຂ້ອຍ ເຈັບ ຫົວ ແລະ ເປັນ ໄຂ້ || I have a headache and a fever.
@@ -16501,6 +16519,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 หมอ บอก ว่า=wâa=that ต้อง=tɔ̂ng=must นอน และ ดื่ม น้ำ || ໝໍ ບອກ ວ່າ=wa=that ຕ້ອງ=tong=must ນອນ ແລະ ດື່ມ ນ້ຳ || The doctor says I must sleep and drink water.
 ฉัน กิน ยา แล้ว นอน || ຂ້ອຍ ກິນ ຢາ ແລ້ວ ນອນ || I take the medicine and sleep.
 พรุ่งนี้ ฉัน คง=khong=probably ดี ขึ้น=khʉ̂n=better || ມື້ອື່ນ ຂ້ອຍ ຄົງ=khong=probably ດີ ຂຶ້ນ=khuen=better || Tomorrow I'll probably feel better.
+? What hurts? || หัว | ขา | ปาก
+? Who goes to the pharmacy? || เพื่อน | หมอ | แม่ | พ่อ
 @train|The night train|รถไฟกลางคืน|ລົດໄຟກາງຄືນ
 เรา จะ ไป เชียงใหม่=chiang-mài=Chiang Mai || ພວກເຮົາ ຈະ ໄປ ວັງວຽງ=wang wiang=Vang Vieng || We are going to Chiang Mai (Vang Vieng in Lao).
 เรา ซื้อ ตั๋ว รถไฟ ที่ สถานี || ພວກເຮົາ ຊື້ ປີ້ ລົດໄຟ ທີ່ ສະຖານີ || We buy train tickets at the station.
@@ -16510,6 +16530,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 กลางคืน เรา นอน บน=bon=on รถไฟ || ກາງຄືນ ພວກເຮົາ ນອນ ເທິງ=thoeng=on ລົດໄຟ || At night we sleep on the train.
 ตอนเช้า เรา ถึง แล้ว || ຕອນເຊົ້າ ພວກເຮົາ ຮອດ=hot=arrive ແລ້ວ || In the morning we arrive.
 เมือง นี้=níi=this สวย มาก || ເມືອງ ນີ້ ງາມ ຫຼາຍ || This town is very beautiful.
+? Where do they buy the tickets? || สถานี | ตลาด | ร้าน | วัด
+? Where do they sleep? || รถไฟ | โรงแรม | บ้าน | เรือ
 @river|A hot day by the river|ริมแม่น้ำ|ແຄມແມ່ນ້ຳ
 วันนี้ ร้อน มาก || ມື້ນີ້ ຮ້ອນ ຫຼາຍ || It's very hot today.
 เรา ไป นั่ง ริม=rim=edge / side แม่น้ำ || ພວກເຮົາ ໄປ ນັ່ງ ແຄມ=khaem=edge / side ແມ່ນ້ຳ || We go and sit by the river.
@@ -16518,6 +16540,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 เรา เห็น เรือ ใหญ่ || ພວກເຮົາ ເຫັນ ເຮືອ ໃຫຍ່ || We see a big boat.
 เด็ก เล่น น้ำ และ หัวเราะ=hǔa-rɔ́=laugh || ເດັກ ຫຼິ້ນ ນ້ຳ ແລະ ຫົວ=hua=laugh || Children play in the water and laugh.
 ตอนเย็น ลม=lom=wind เย็น สบาย || ຕອນແລງ ລົມ=lom=wind ເຢັນ ສະບາຍ || In the evening the wind is cool and pleasant.
+? What does the little sister order? || มะพร้าว | กาแฟ | เบียร์ | นม
+? What do they see on the river? || เรือ | ช้าง | รถ | นก
 @dog|My dog|หมาของฉัน|ໝາຂອງຂ້ອຍ
 ฉัน มี หมา หนึ่ง ตัว=tua=(classifier for animals) || ຂ້ອຍ ມີ ໝາ ໜຶ່ງ ໂຕ=to=(classifier for animals) || I have one dog.
 หมา ชื่อ โชค || ໝາ ຊື່ ໂຊກ || The dog is called Chok, "Luck".
@@ -16526,6 +16550,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 โชค ชอบ วิ่ง และ เล่น บอล=bɔn=ball || ໂຊກ ມັກ ແລ່ນ ແລະ ຫຼິ້ນ ໝາກບານ=mak ban=ball || Chok likes running and playing with a ball.
 โชค กลัว เสือ ใน=nai=in ภาพ || ໂຊກ ຢ້ານ ເສືອ ໃນ=nai=in ພາບ || Chok is afraid of the tiger in the picture.
 ฉัน รัก โชค มาก || ຂ້ອຍ ຮັກ ໂຊກ ຫຼາຍ || I love Chok very much.
+? What does Chok like doing? || วิ่ง | นอน | กิน | อ่าน
+? What is Chok afraid of? || เสือ | หมา | นก | ช้าง
 @study|Learning the language|เรียนภาษาไทย|ຮຽນພາສາລາວ
 ฉัน เรียน ภาษา=phaa-sǎa=language ไทย=thai=Thai ทุก วัน || ຂ້ອຍ ຮຽນ ພາສາ=pha sa=language ລາວ=lao=Lao ທຸກ ມື້ || I study Thai (Lao) every day.
 ฉัน อ่าน ป้าย=pâai=sign บน ถนน || ຂ້ອຍ ອ່ານ ປ້າຍ=pai=sign ເທິງ ຖະໜົນ || I read the signs on the street.
@@ -16534,6 +16560,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 ฉัน ฟัง และ พูด ตาม=taam=after / following || ຂ້ອຍ ຟັງ ແລະ ເວົ້າ ຕາມ=tam=after / following || I listen and repeat.
 บางที=baang-thii=sometimes ฉัน ลืม แต่ ไม่เป็นไร || ບາງເທື່ອ=bang thua=sometimes ຂ້ອຍ ລືມ ແຕ່ ບໍ່ເປັນຫຍັງ || Sometimes I forget, but never mind.
 ตอนนี้ ฉัน เข้าใจ มาก ขึ้น=khʉ̂n=more (rising) || ດຽວນີ້ ຂ້ອຍ ເຂົ້າໃຈ ຫຼາຍ ຂຶ້ນ=khuen=more (rising) || Now I understand more.
+? Some words are hard, and some are what? || ง่าย | ยาก | ร้อน | ใหม่
+? What does the speaker sometimes do? || ลืม | นอน | วิ่ง | เต้น
 @nightmarket|The night market|ตลาดกลางคืน|ຕະຫຼາດກາງຄືນ
 ตอนเย็น เรา ไป ตลาด กลางคืน || ຕອນແລງ ພວກເຮົາ ໄປ ຕະຫຼາດ ກາງຄືນ || In the evening we go to the night market.
 คน เยอะ=yə́=many มาก || ຄົນ ຫຼາຍ ແທ້ || There are lots of people.
@@ -16542,6 +16570,8 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 ราคา ถูก แต่ สวย || ລາຄາ ຖືກ ແຕ່ ງາມ || It's cheap but nice.
 มี คน ร้องเพลง และ เต้น || ມີ ຄົນ ຮ້ອງເພງ ແລະ ເຕັ້ນ || Someone is singing and dancing.
 เรา กลับ บ้าน ดึก=dʉ̀k=late at night || ພວກເຮົາ ກັບ=kap=go back ເຮືອນ ດຶກ=duek=late at night || We go home late at night.
+? What does the older brother buy? || เสื้อ | รองเท้า | หมวก | ขนม
+? What do they eat with the sticky rice? || หมู | ไก่ | ปลา | กุ้ง
 @post|At the post office|ที่ไปรษณีย์|ທີ່ໄປສະນີ
 ฉัน อยาก ส่ง ของ=khɔ̌ɔng=thing / parcel ไป ประเทศ อังกฤษ=ang-krìt=England || ຂ້ອຍ ຢາກ ສົ່ງ ເຄື່ອງ=khueang=thing / parcel ໄປ ປະເທດ ອັງກິດ=ang kit=England || I want to send a parcel to England.
 ไปรษณีย์ เปิด เก้า โมง || ໄປສະນີ ເປີດ ເກົ້າ ໂມງ=mong=o'clock || The post office opens at nine.
@@ -16549,50 +16579,343 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 พนักงาน=phá-nák-ngaan=clerk ถาม ว่า ข้างใน=khâang-nai=inside มี อะไร=à-rai=what || ພະນັກງານ=pha nak ngan=clerk ຖາມ ວ່າ ຂ້າງໃນ=khang nai=inside ມີ ຫຍັງ=nyang=what || The clerk asks what is inside.
 ฉัน ตอบ ว่า ขนม และ รูป=rûup=photos || ຂ້ອຍ ຕອບ ວ່າ ເຂົ້າໜົມ ແລະ ພາບ || I answer: snacks and pictures.
 ค่า=khâa=fee ส่ง ห้า ร้อย บาท || ຄ່າ=kha=fee ສົ່ງ ໜຶ່ງ ແສນ ກີບ || Postage is 500 baht (100,000 kip).
-ฉัน จ่าย เงิน แล้ว กลับ บ้าน || ຂ້ອຍ ຈ່າຍ ເງິນ ແລ້ວ ກັບ=kap=go back ເຮືອນ || I pay and go home.`;
-const LIBRARY = (() => {
+ฉัน จ่าย เงิน แล้ว กลับ บ้าน || ຂ້ອຍ ຈ່າຍ ເງິນ ແລ້ວ ກັບ=kap=go back ເຮືອນ || I pay and go home.
+? What is in the parcel? || ขนม | เสื้อ | ยา | หนังสือ
+? How many minutes does she wait? || ห้า | สิบ | สอง | หก`;
+/*
+ * Level stories (L8, RDG-3): one tiny story for each script-course level, written only from the
+ * course words of that level and the ones before it, so there is something to read from Level 1.
+ * Lines are "Thai || English [|| the Lao line's English]". The Lao is built word for word from
+ * each word's Lao card, so it is a draft: it is never mined into reviews (X9).
+ */
+const LEVEL_STORY_SRC = `@lv1|Grandpa's fish|ตากินปลา|ຕາກິນປາ|1
+ตา กิน ปลา || Grandpa eats fish.
+ปลา ดี || The fish is good.
+ตา ดีใจ || Grandpa is happy.
+กา กิน ปลา || A crow eats the fish.
+กา ดีใจ || The crow is happy.
+? What does Grandpa eat? || ปลา | บ้าน | ใจ | กา
+? Who eats the fish too? || กา | บ้าน | ใจ | ดี
+@lv2|The elephant comes|ช้างมา|ຊ້າງມາ|2
+ช้าง มา || An elephant comes.
+ช้าง กิน ข้าว || The elephant eats rice.
+ม้า มา || A horse comes.
+ม้า กิน น้ำ || The horse drinks water.
+ช้าง ดีใจ ม้า ดีใจ || The elephant is happy, and so is the horse.
+ตา ดีใจ || Grandpa is happy.
+? What does the elephant eat? || ข้าว | น้ำ | ปลา | ขา
+? Who drinks water? || ม้า | ช้าง | กา | ตา
+@lv3|A cold day|หนาว|ໜາວ|3
+หนาว || It's cold.
+หมา มา บ้าน ตา || A dog comes to Grandpa's house.
+สวัสดี หมา || "Hello, dog!"
+ตา รัก หมา || Grandpa loves the dog.
+ตา กิน ข้าว หมา กิน ข้าว || Grandpa eats, and the dog eats.
+ข้าว แซ่บ || The food is delicious.
+หมา ดีใจ || The dog is happy.
+? Who comes to Grandpa's house? || หมา | ม้า | ช้าง | กา
+? How is the weather? || หนาว | แซ่บ | รัก | ดีใจ
+@lv4|The bird|นก|ນົກ|4
+ตา กับ ลูก มา บ้าน || Grandpa and his child come home.
+ลูก กิน อาหาร || The child eats.
+นก มา || A bird comes.
+นก กิน ข้าว หมา || The bird eats the dog's food.
+หมา มา || The dog comes.
+ลูก ดีใจ || The child is happy.
+? Who comes home with Grandpa? || ลูก | นก | หมา | ช้าง
+? What does the bird eat? || ข้าว | ปลา | น้ำ | มีด
+@lv5|At Uncle's house|บ้านลุง|ບ້ານລຸງ|5
+แม่ กับ เด็ก มา บ้าน ลุง || Mum and the child come to Uncle's house.
+หมา ลุง ดุ || Uncle's dog is fierce.
+ลุง เท น้ำ || Uncle pours water.
+แม่ กับ ลุง กิน ไก่ || Mum and Uncle eat chicken.
+เด็ก กิน ข้าว || The child eats rice.
+เขา ดีใจ || They are happy.
+? Whose house is it? || ลุง | ตา | แม่ | เด็ก
+? What do Mum and Uncle eat? || ไก่ | ปลา | แกะ | บัว
+@lv6|Mum forgot the money|แม่ลืมเงิน|ແມ່ລືມເງິນ|6
+แม่ กับ ลูก มา ตลาด || Mum and her child come to the market.
+ลูก อยาก กิน ขนม || The child wants a snack.
+แม่ ลืม เงิน || Mum has forgotten her money.
+ลุง อยู่ ตลาด || Uncle is at the market.
+แม่ ขอ เงิน ลุง || Mum asks Uncle for some money.
+ลูก กิน ขนม || The child eats a snack.
+ลูก ดีใจ จริง || The child is really happy.
+เขา กลับ บ้าน || They go home.
+? What does the child want? || ขนม | ปลา | ไก่ | น้ำ
+? Who does Mum ask for money? || ลุง | ตา | เด็ก | ช้าง
+@lv7|The market is open|ตลาดเปิด|ຕະຫຼາດເປີດ|7
+ตลาด เปิด || The market is open.
+แม่ กับ ลูก มา ตลาด || Mum and her child come to the market.
+ลูก อยาก กิน ขนม || The child wants a snack.
+ขนม ราคา สิบ บาท || The snack costs ten baht. || The snack costs ten kip.
+แม่ ขอ ขนม || Mum asks for a snack.
+ห้องน้ำ ปิด || The toilet is closed.
+เขา กลับ บ้าน || They go home.
+? What is closed? || ห้องน้ำ | ตลาด | บ้าน | ทางออก
+? What does Mum ask for? || ขนม | น้ำ | เงิน | ห้องน้ำ
+@lv8|Ten baht|สิบบาท|ສິບກີບ|8
+ขนม ราคา เท่าไร ครับ || How much is the snack?
+สิบ บาท ค่ะ || Ten baht. || Ten kip.
+ขอ ขนม ได้ ไหม ครับ || Can I have a snack?
+ได้ ค่ะ || Yes, you can.
+ขอโทษ ครับ ลืม เงิน || Sorry, I've forgotten my money.
+ไม่เป็นไร ค่ะ || Never mind.
+ขอบคุณ ครับ || Thank you.
+? What does the buyer want? || ขนม | ไก่ | ปลา | น้ำ
+? What did the buyer forget? || เงิน | ขนม | บ้าน | รถ
+@lv9|The cold season|ฤดูหนาว|ລະດູໜາວ|9
+ฤดู หนาว มา || The cold season comes.
+หนาว จริง || It's really cold.
+ตา อยู่ บ้าน || Grandpa stays at home.
+ตา กิน ข้าว กับ ปลา || Grandpa eats rice with fish.
+หมา อยู่ กับ ตา || The dog stays with Grandpa.
+เด็ก มา บ้าน ตา || The children come to Grandpa's house.
+ตา ดีใจ จริง || Grandpa is really happy.
+? Who stays with Grandpa? || หมา | ม้า | นก | ช้าง
+? Who comes to Grandpa's house? || เด็ก | ลุง | แม่ | ช้าง`;
+/** A Lao draft of a Thai line, word for word through each word's Lao card. */
+function laoDraftLine(th) {
+  return th.trim().split(/\s+/).map((w) => {
+    if (/^[#$]/.test(w)) return w;
+    const id = courseIdOf(w.split("=")[0], "th");
+    return (id && itemIndex().byId.get(id)?.lo) || w;
+  }).join(" ");
+}
+function parseStories(src, extra = {}) {
   const out = [];
-  LIBRARY_SRC.split("\n").forEach((line) => {
-    if (line.startsWith("@")) { const [id, title, th, lo] = line.slice(1).split("|"); out.push({ id, title, th, lo, raw: [] }); return; }
+  src.split("\n").forEach((line) => {
+    if (line.startsWith("@")) {
+      const [id, title, th, lo, level] = line.slice(1).split("|");
+      out.push({ id, title, th, lo, raw: [], qs: [], ...(level ? { level: Number(level), autoLao: true } : {}), ...extra });
+      return;
+    }
+    const story = out[out.length - 1];
+    // A question (RDG-4): "? English || answer | wrong | wrong [|| the same options in Lao]".
+    if (line.startsWith("?")) {
+      const [q, th, lo] = line.slice(1).split("||").map((x) => x.trim());
+      story.qs.push({ q, th: th.split("|").map((x) => x.trim()), lo: lo ? lo.split("|").map((x) => x.trim()) : null });
+      return;
+    }
+    const parts = line.split("||").map((x) => x.trim());
+    // A level story's line has no Lao: "Thai || English [|| Lao English]".
+    if (story.autoLao) { if (parts[1]) story.raw.push({ th: parts[0], lo: null, en: parts[1], loEn: parts[2] }); return; }
     // A fourth part is the Lao line's own English, where the two lines say different things.
-    const [th, lo, en, loEn] = line.split("||").map((x) => x.trim());
-    if (en) out[out.length - 1].raw.push({ th, lo, en, loEn });
+    const [th, lo, en, loEn] = parts;
+    if (en) story.raw.push({ th, lo, en, loEn });
   });
   return out;
-})();
+}
+const LEVEL_STORIES = parseStories(LEVEL_STORY_SRC);
+const LIBRARY = [...LEVEL_STORIES, ...parseStories(LIBRARY_SRC)];
 const storyCache = {};
 /** A story's sentences as tokens for one script (parsed on first use). */
 function storyText(story, script) {
   const key = `${story.id}:${script}`;
-  if (!storyCache[key]) storyCache[key] = story.raw.map((s) => ({ en: (script === "lo" && s.loEn) || s.en, tokens: tokenizeLine(s[script], script).map((tk) => resolveToken(tk, script)) }));
+  if (!storyCache[key]) {
+    storyCache[key] = story.raw.map((s) => {
+      const body = s[script] || (script === "lo" && story.autoLao ? laoDraftLine(s.th) : "");
+      return { en: (script === "lo" && s.loEn) || s.en, tokens: tokenizeLine(body, script).map((tk) => resolveToken(tk, script)) };
+    });
+  }
   return storyCache[key];
 }
-function storyKnown(story, script, srs) {
-  const toks = storyText(story, script).flatMap((s) => s.tokens).filter((tk) => tk.item);
-  if (!toks.length) return 1;
-  return toks.filter((tk) => (srs[tk.item.id]?.stage || 0) >= 1).length / toks.length;
+/**
+ * Coverage (RDG-2) counts every running word. A word is known once it has been answered right
+ * since its lesson (one rung up the ladder, or past it). Numbers and names (a capitalised
+ * gloss: Chiang Mai, England) count as known; a word glossed in place with no card does not.
+ */
+const wordKnown = (e) => !!e && ((e.stage || 0) >= 2 || (e.stage === 1 && (e.ladder == null || e.ladder >= 1)));
+const freeToken = (tk) => !!(tk.num || tk.price || (!tk.item && /^[A-Z]/.test(tk.m || "")));
+const READ_BANDS = [
+  { id: "easy", min: 0.98, label: "Easy read", color: "#34D399" },
+  { id: "good", min: 0.95, label: "Good read", color: "#A3E635" },
+  { id: "stretch", min: 0.9, label: "Stretch", color: "#FBBF24" },
+  { id: "study", min: 0, label: "Study read", color: "#94A3B8" },
+];
+const readBand = (pct) => READ_BANDS.find((b) => pct >= b.min - 1e-9);
+function storyCoverage(story, script, srs = {}, sandbox = false) {
+  const toks = storyText(story, script).flatMap((s) => s.tokens);
+  const fresh = new Set();
+  let known = 0;
+  toks.forEach((tk) => {
+    if (sandbox || freeToken(tk) || (tk.item && wordKnown(srs[tk.item.id]))) known += 1;
+    else fresh.add(tk.item ? tk.item.id : tk.t);
+  });
+  const pct = toks.length ? known / toks.length : 1;
+  return { pct, words: toks.length, known, fresh: fresh.size, band: readBand(pct) };
+}
+function storyKnown(story, script, srs, sandbox = false) {
+  return storyCoverage(story, script, srs, sandbox).pct;
 }
 const LIBRARY_OPEN_AT = 0.9;
 /**
- * The locked story closest to opening, and the fewest new words that would open it: the most
- * used of its unstarted words first (CUR-9). Lessons lean toward these words.
+ * The story (not a level story) closest to 90% known, and the fewest new words that would get it
+ * there: the most used of its unstarted words first (CUR-9). Lessons lean toward these words.
+ * Words already in lessons count as on their way. A story course words alone can't bring to 90%
+ * is a last choice.
  */
 function nextStory(srs, script) {
   let best = null;
   LIBRARY.forEach((story) => {
-    const toks = storyText(story, script).flatMap((s) => s.tokens).filter((tk) => tk.item);
-    if (!toks.length) return;
-    const has = toks.filter((tk) => (srs[tk.item.id]?.stage || 0) >= 1).length;
-    if (has / toks.length >= LIBRARY_OPEN_AT) return;
+    if (story.level) return;
+    const known = storyKnown(story, script, srs);
+    if (known >= LIBRARY_OPEN_AT) return;
+    const toks = storyText(story, script).flatMap((s) => s.tokens);
     const count = new Map();
-    toks.forEach((tk) => { if (!((srs[tk.item.id]?.stage || 0) >= 1)) count.set(tk.item.id, (count.get(tk.item.id) || 0) + 1); });
+    let got = 0;
+    toks.forEach((tk) => {
+      if (freeToken(tk) || (tk.item && (srs[tk.item.id]?.stage || 0) >= 1)) got += 1;
+      else if (tk.item) count.set(tk.item.id, (count.get(tk.item.id) || 0) + 1);
+    });
     const order = [...count.entries()].sort((a, b) => b[1] - a[1]);
     const need = [];
-    let got = has;
     for (const [id, n] of order) { if (got / toks.length >= LIBRARY_OPEN_AT) break; need.push(id); got += n; }
-    if (!best || has / toks.length > best.known) best = { story, known: has / toks.length, need, missing: new Set(count.keys()) };
+    const reach = got / toks.length >= LIBRARY_OPEN_AT;
+    if (!best || (reach && !best.reach) || (reach === best.reach && known > best.known)) best = { story, known, need, reach, missing: new Set(count.keys()) };
   });
   return best;
+}
+/** A story's questions in one script: the answer first, then the wrong options (RDG-4). */
+function storyQuestions(story, script) {
+  const idx = itemIndex();
+  return (story.qs || []).map((q) => {
+    const options = script === "lo" ? q.lo || q.th.map((w) => idx.byId.get(courseIdOf(w, "th"))?.lo) : q.th;
+    if (options.length < 2 || options.some((o) => !o) || new Set(options).size !== options.length) return null;
+    return { q: q.q, answer: options[0], options };
+  }).filter(Boolean);
+}
+/** The last check, and the best, for one story and script. */
+function storyCheck(library = {}, key, right, of, at = Date.now()) {
+  const was = library.checks?.[key];
+  const best = Math.max(was?.best || 0, right / of);
+  return { ...library, checks: { ...(library.checks || {}), [key]: { at, right, of, best: Math.round(best * 100) / 100 } } };
+}
+
+/*
+ * Today's story (L8, RDG-3): a short frame with slots, filled each day from words you know, so
+ * every word in it is known. {A} and {B} are people, {F} and {F2} foods, {D} a drink, {AN} an
+ * animal, {TA} a taste; {a:AN} is the animal with "a" or "an". A question names its answer slot.
+ * The Lao is a draft built word for word, like the level stories.
+ */
+const FRAME_FILLERS = {
+  P: ["แม่|Mum", "พ่อ|Dad", "ลุง|Uncle", "ตา|Grandpa", "ยาย|Grandma", "เด็ก|the child", "เพื่อน|my friend", "ครู|the teacher", "หมอ|the doctor"],
+  F: ["ปลา|fish", "ไก่|chicken", "ข้าว|rice", "ขนม|snacks", "กล้วย|bananas", "มะม่วง|mangoes", "ไข่|eggs", "หมู|pork", "กุ้ง|shrimp", "ก๋วยเตี๋ยว|noodle soup", "ข้าวเหนียว|sticky rice"],
+  D: ["น้ำ|water", "กาแฟ|coffee", "ชา|tea", "นม|milk"],
+  AN: ["หมา|dog", "แมว|cat", "นก|bird", "ม้า|horse", "ช้าง|elephant"],
+  TA: ["อร่อย|tasty", "หวาน|sweet", "เผ็ด|spicy"],
+};
+const FRAME_SLOTS = { A: "P", B: "P", F: "F", F2: "F", D: "D", AN: "AN", TA: "TA" };
+const FRAME_SRC = `@market|Market day|มาตลาด|ມາຕະຫຼາດ
+{A} มา ตลาด กับ {B} || {A} comes to the market with {B}.
+{B} อยาก กิน {F} || {B} wants to eat {F}.
+{A} ขอ {F} || {A} asks for some {F}.
+{TA} จริง || Really {TA}!
+{B} ดีใจ || {B} is happy.
+{A} กับ {B} กลับ บ้าน || {A} and {B} go home.
+? What does {B} want to eat? || F
+? Who comes to the market with {A}? || B
+@visit|A visit|ไปบ้าน|ໄປບ້ານ
+{A} มา บ้าน {B} || {A} comes to {B}'s house.
+{B} มี {AN} || {B} has {a:AN}.
+{AN} กิน {F} || The {AN} eats {F}.
+{A} ดื่ม {D} || {A} drinks {D}.
+{B} ดีใจ จริง || {B} is really happy.
+? Whose house is it? || B
+? What does the {AN} eat? || F
+@hungry|Hungry|หิว|ຫິວ
+{A} หิว || {A} is hungry.
+{A} มา ร้านอาหาร กับ {B} || {A} comes to a restaurant with {B}.
+{A} สั่ง {F} || {A} orders {F}.
+{B} สั่ง {F2} || {B} orders {F2}.
+{TA} จริง || Really {TA}!
+เขา อิ่ม แล้ว || They're full.
+? What does {A} order? || F
+? What does {B} order? || F2
+@cold|A cold morning|วันที่หนาว|ມື້ທີ່ໜາວ
+วันนี้ หนาว || It's cold today.
+{A} อยู่ บ้าน กับ {AN} || {A} stays at home with the {AN}.
+{A} ดื่ม {D} ร้อน || {A} drinks hot {D}.
+{AN} นอน || The {AN} sleeps.
+{B} มา บ้าน || {B} comes over.
+{B} ขอ {D} || {B} asks for some {D} too.
+? What does {A} drink? || D
+? Who comes over? || B
+@shop|At the shop|ที่ร้าน|ທີ່ຮ້ານ
+{A} ไป ร้าน || {A} goes to the shop.
+{A} อยาก ซื้อ {F} ให้ {B} || {A} wants to buy {F} for {B}.
+แต่ {A} ลืม เงิน || But {A} has forgotten the money.
+{A} กลับ บ้าน || {A} goes back home.
+{B} ให้ เงิน {A} || {B} gives {A} the money.
+{A} กับ {B} กิน {F} || {A} and {B} eat the {F}.
+? What does {A} want to buy? || F
+? Who gives {A} the money? || B`;
+const FRAMES = FRAME_SRC.split("\n").reduce((out, line) => {
+  if (line.startsWith("@")) { const [id, title, th, lo] = line.slice(1).split("|"); out.push({ id, title, th, lo, lines: [], qs: [] }); return out; }
+  const fr = out[out.length - 1];
+  const [a, b] = line.replace(/^\?\s*/, "").split("||").map((x) => x.trim());
+  if (line.startsWith("?")) fr.qs.push({ q: a, slot: b });
+  else fr.lines.push({ th: a, en: b });
+  return out;
+}, []).map((fr) => ({
+  ...fr,
+  slots: [...new Set(fr.lines.flatMap((l) => [...l.th.matchAll(/\{(\w+)\}/g)].map((m) => m[1])))],
+  fixed: [...new Set(fr.lines.flatMap((l) => l.th.split(/\s+/).filter((w) => !w.startsWith("{"))))],
+}));
+const fillerList = (pool) => FRAME_FILLERS[pool].map((x) => { const [th, en] = x.split("|"); return { th, en, id: courseIdOf(th, "th") }; }).filter((f) => f.id);
+const article = (w) => `${/^[aeiou]/.test(w) ? "an" : "a"} ${w}`;
+function fillFrame(text, fill, lang) {
+  const out = text.replace(/\{a:(\w+)\}/g, (_, k) => article(fill[k].en)).replace(/\{(\w+)\}/g, (_, k) => (lang === "en" ? fill[k].en : fill[k].th));
+  return lang === "en" ? out[0].toUpperCase() + out.slice(1) : out;
+}
+/** What a frame still needs: its own words not yet known, and kinds of filler short of words. */
+function frameGaps(fr, knows, pools) {
+  const words = fr.fixed.filter((w) => { const id = courseIdOf(w, "th"); return !id || !knows(id); });
+  const kinds = Object.keys(pools).filter((p) => fr.slots.filter((s) => FRAME_SLOTS[s] === p).length > pools[p].filter((f) => knows(f.id)).length);
+  return { words, kinds };
+}
+const framePools = () => Object.fromEntries(Object.keys(FRAME_FILLERS).map((k) => [k, fillerList(k)]));
+/** Before any frame is ready: the words that would open the nearest one. */
+function frameSoon(srs = {}) {
+  const knows = (id) => wordKnown(srs[id]);
+  const pools = framePools();
+  const best = FRAMES.map((fr) => frameGaps(fr, knows, pools)).sort((a, b) => a.words.length + a.kinds.length - (b.words.length + b.kinds.length))[0];
+  // A kind of filler short of words is shown by its first word still to learn (อร่อย for a taste).
+  return [...best.words, ...best.kinds.map((k) => pools[k].find((f) => !knows(f.id))?.th).filter(Boolean)];
+}
+/** Today's frame story, or null until one frame's words and fillers are all known. */
+function frameStory(srs = {}, seed = Math.floor(Date.now() / DAY), sandbox = false) {
+  const knows = (id) => sandbox || wordKnown(srs[id]);
+  const pools = framePools();
+  const ready = FRAMES.filter((fr) => { const g = frameGaps(fr, knows, pools); return !g.words.length && !g.kinds.length; });
+  if (!ready.length) return null;
+  const rnd = mulberry(seed);
+  const fr = ready[Math.floor(rnd() * ready.length)];
+  const fill = {};
+  fr.slots.forEach((slot) => {
+    const used = new Set(Object.values(fill).map((f) => f.id));
+    const pool = pools[FRAME_SLOTS[slot]].filter((f) => knows(f.id) && !used.has(f.id));
+    fill[slot] = pool[Math.floor(rnd() * pool.length)];
+  });
+  const qs = fr.qs.map(({ q, slot }) => {
+    const answer = fill[slot];
+    const named = new Set([...q.matchAll(/\{(\w+)\}/g)].map((m) => fill[m[1]].id));
+    // Wrong options: the story's other fillers of the same kind first, then known words, then any.
+    const others = fr.slots.filter((s) => FRAME_SLOTS[s] === FRAME_SLOTS[slot] && fill[s].id !== answer.id && !named.has(fill[s].id)).map((s) => fill[s]);
+    const rest = pools[FRAME_SLOTS[slot]].filter((f) => f.id !== answer.id && !named.has(f.id) && !others.includes(f)).map((f) => [knows(f.id) ? 0 : 1, rnd(), f]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
+    return { q: fillFrame(q, fill, "en"), th: [answer, ...others, ...rest].slice(0, 4).map((f) => f.th), lo: null };
+  });
+  return {
+    id: `today-${seed}-${fr.id}-${fr.slots.map((s) => fill[s].id).join(".")}`,
+    readKey: "today",
+    frame: fr.id,
+    autoLao: true,
+    title: fr.title,
+    th: fr.th,
+    lo: fr.lo,
+    raw: fr.lines.map((l) => ({ th: fillFrame(l.th, fill, "th"), lo: null, en: fillFrame(l.en, fill, "en") })),
+    qs,
+  };
 }
 
 /* ---------------------------------------------------------------------------
@@ -16716,7 +17039,7 @@ function ReadReach({ mode, srs, album, streetOpen = true, onOpenAlbum }) {
       </div>
       {r.near && r.near.words.length > 0 && (
         <p className="mt-3 text-sm text-slate-300" data-reach-near>
-          Closest story: <b className="text-white">{r.near.title}</b> ({Math.round(r.near.known * 100)}% known). It opens with {r.near.words.length === 1 ? "one more word" : `${r.near.words.length} more words`}:{" "}
+          Closest story: <b className="text-white">{r.near.title}</b> ({Math.round(r.near.known * 100)}% known). {r.near.words.length === 1 ? "One more word brings" : `${r.near.words.length} more words bring`} it to 90%:{" "}
           {r.near.words.slice(0, 6).map((w, i) => <span key={w.id}>{i ? ", " : ""}<span lang={mode === "lo" ? "lo" : "th"} className="text-base text-white" style={{ fontFamily: FONT_STACKS.loop[mode === "lo" ? "lo" : "th"] }}>{w.text}</span> <span className="text-slate-400">({w.meaning})</span></span>)}
           {r.near.words.length > 6 ? " and more" : ""}. Lessons lean toward these words.
         </p>
@@ -16725,56 +17048,162 @@ function ReadReach({ mode, srs, album, streetOpen = true, onOpenAlbum }) {
   );
 }
 
-function LanternLibrary({ mode, srs, sandbox, library = {}, setLibrary, logActivity, startId = null, onStamp }) {
+/** Faces for reading a story (RDG-8): the looped textbook face and the street faces of the sign packs. */
+const STORY_FACES = { th: ["loop", "street", "mitr", "sriracha", "itim"], lo: ["loop", "street", "sarabun"] };
+const storyFaceName = (face, script) => ({ loop: "Looped", street: script === "lo" ? "Sans" : "Kanit", mitr: "Mitr", sriracha: "Sriracha", itim: "Itim", sarabun: "Looped sans" }[face] || face);
+const storyFont = (face, script) => (FONT_STACKS[face] || FONT_STACKS.loop)[script] || FONT_STACKS.loop[script];
+/** Best letters a minute for each face a story was read in, when there is more than one. */
+function readsByFace(reads = []) {
+  const best = {};
+  reads.forEach((r) => { const f = r.face || "loop"; best[f] = Math.max(best[f] || 0, r.cpm); });
+  return Object.keys(best).length > 1 ? best : null;
+}
+
+function BandChip({ band, className = "" }) {
+  const c = ink(band.color);
+  return <span data-story-band={band.id} className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${className}`} style={{ color: c, borderColor: `${c}88`, background: `${band.color}1a` }}>{band.label}</span>;
+}
+
+function StoryCard({ story, label, script, srs, sandbox, library, near, fontFam, onOpen, wide = false }) {
+  const cov = storyCoverage(story, script, srs, sandbox);
+  const key = `${story.readKey || story.id}:${script}`;
+  const reads = realReads(library.reads?.[key]);
+  const check = library.checks?.[key];
+  return (
+    <button type="button" onClick={onOpen} data-story-card={story.readKey || story.id} data-band={cov.band.id}
+      className={`rounded-3xl border p-4 text-left transition active:scale-[0.99] ${cov.pct >= LIBRARY_OPEN_AT ? "border-amber-300/30 bg-amber-300/[0.06]" : "border-white/10 bg-white/[0.03]"} ${wide ? "sm:col-span-2" : ""}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-amber-300/80"><BookOpen size={12} /> {label}</span>
+        <BandChip band={cov.band} />
+      </div>
+      <div className="mt-1 text-2xl text-white" lang={script} style={{ fontFamily: fontFam }}>{script === "lo" ? story.lo : story.th}</div>
+      <div className="text-sm text-slate-300">{story.title}</div>
+      <div className="mt-2 flex items-center gap-2">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-emerald-400" style={{ width: `${cov.pct * 100}%` }} /></div>
+        <span className="text-[11px] tabular-nums text-slate-400" data-story-known>{Math.round(cov.pct * 100)}% known{cov.fresh ? ` · ${cov.fresh} new word${cov.fresh === 1 ? "" : "s"}` : ""}</span>
+      </div>
+      {(reads.length > 0 || check) && (
+        <div className="mt-1 text-[11px] text-slate-400">
+          {reads.length > 0 && `Read ${reads.length}× · best ${Math.max(...reads.map((r) => r.cpm))} letters/min`}
+          {reads.length > 0 && check ? " · " : ""}
+          {check && <span data-story-checked>Questions {check.right} of {check.of} right</span>}
+        </div>
+      )}
+      {near?.story.id === story.id && near.need.length > 0 && <div className="mt-1 text-[11px] font-semibold text-amber-200" data-story-next>{near.need.length} more word{near.need.length === 1 ? " brings" : "s bring"} it to 90%.</div>}
+    </button>
+  );
+}
+
+function LanternLibrary({ mode, font = "loop", srs, sandbox, library = {}, setLibrary, logActivity, startId = null, onStamp }) {
   const script = mode === "lo" ? "lo" : "th";
   const prefs = usePrefs();
   const [openId, setOpenId] = useState(startId);
   const near = useMemo(() => (sandbox ? null : nextStory(srs, script)), [srs, script, sandbox]);
-  const story = LIBRARY.find((s) => s.id === openId);
-  if (story) return <StoryReader story={story} script={script} srs={srs} prefs={prefs} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={onStamp} onBack={() => setOpenId(null)} />;
+  const today = useMemo(() => frameStory(srs, Math.floor(Date.now() / DAY), sandbox), [srs, sandbox]);
+  const soon = useMemo(() => (today || sandbox ? [] : frameSoon(srs)), [today, srs, sandbox]);
+  const face = font === "street" ? "street" : "loop";
+  const fontFam = storyFont(face, script);
+  const story = openId === "today" ? today : LIBRARY.find((s) => s.id === openId);
+  if (story) return <StoryReader story={story} script={script} srs={srs} prefs={prefs} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={onStamp} startFace={face} sandbox={sandbox} onBack={() => setOpenId(null)} />;
+  const cardProps = { script, srs, sandbox, library, near, fontFam };
+  const levels = LIBRARY.filter((s) => s.level);
+  const stories = LIBRARY.filter((s) => !s.level);
   return (
-    <div className="space-y-4">
-      <SectionTitle icon={Library} title="Lantern Library" sub="Short stories written from words in the course and the Word Garden. A story opens when you know 90% of its words." color="#FFD166" />
+    <div className="space-y-4" data-library>
+      <SectionTitle icon={Library} title="Lantern Library" sub="Short stories made from words in the course and the Word Garden. Best at 95%+ known; open any story to study it." color="#FFD166" />
+      {today ? (
+        <div className="grid gap-3 sm:grid-cols-2" data-today-story={today.frame}>
+          <StoryCard story={today} label="Today's story" wide {...cardProps} onOpen={() => setOpenId("today")} />
+        </div>
+      ) : !sandbox && (
+        <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-slate-300" data-today-story-soon>Today's story: a new short story every day, made only from words you know.{soon.length ? <> It starts once you know {soon.slice(0, 4).map((w, i) => <span key={w}>{i ? ", " : ""}<span lang="th" className="text-base text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>{w}</span></span>)}{soon.length > 4 ? " and more" : ""}.</> : " It starts once you know a few more words for people, food and drink."}</p>
+      )}
+      <h3 className="text-xs font-bold uppercase tracking-widest text-slate-400">Level stories</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        {LIBRARY.map((s, i) => {
-          const pct = storyKnown(s, script, srs);
-          const open = sandbox || pct >= LIBRARY_OPEN_AT;
-          const reads = realReads(library.reads?.[`${s.id}:${script}`]);
-          return (
-            <button key={s.id} onClick={() => setOpenId(s.id)} className={`rounded-3xl border p-4 text-left transition ${open ? "border-amber-300/30 bg-amber-300/[0.06]" : "border-white/10 bg-white/[0.03]"}`}>
-              <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-amber-300/80">{open ? <BookOpen size={12} /> : <Lock size={12} />} Story {i + 1}</div>
-              <div className="mt-1 text-2xl text-white" lang={script} style={{ fontFamily: FONT_STACKS.loop[script] }}>{script === "lo" ? s.lo : s.th}</div>
-              <div className="text-sm text-slate-300">{s.title}</div>
-              <div className="mt-2 flex items-center gap-2">
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-emerald-400" style={{ width: `${pct * 100}%` }} /></div>
-                <span className="text-[11px] tabular-nums text-slate-400">{Math.round(pct * 100)}% known</span>
-              </div>
-              {reads.length > 0 && <div className="mt-1 text-[11px] text-slate-400">Read {reads.length}× · best {Math.max(...reads.map((r) => r.cpm))} letters/min</div>}
-              {!open && near?.story.id === s.id && near.need.length > 0 && <div className="mt-1 text-[11px] font-semibold text-amber-200" data-story-next>Opens in {near.need.length} more word{near.need.length === 1 ? "" : "s"}.</div>}
-            </button>
-          );
-        })}
+        {levels.map((s) => <StoryCard key={s.id} story={s} label={`Level ${s.level}`} {...cardProps} onOpen={() => setOpenId(s.id)} />)}
       </div>
-      {script === "lo" && <p className="text-xs text-slate-400">The Lao versions are a first draft and still need a check by a native speaker.</p>}
+      <h3 className="text-xs font-bold uppercase tracking-widest text-slate-400">Stories</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {stories.map((s, i) => <StoryCard key={s.id} story={s} label={`Story ${i + 1}`} {...cardProps} onOpen={() => setOpenId(s.id)} />)}
+      </div>
+      <p className="text-xs text-slate-400">Easy read: 98% of the words known or more. Good read: 95%. Stretch: 90%. A word counts once you have answered it right since its lesson.</p>
+      {script === "lo" && <p className="text-xs text-slate-400">The Lao versions are a first draft and still need a check by a native speaker. The Lao of the level stories and today's story is built word for word.</p>}
     </div>
   );
 }
 
-function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivity, onBack, onStamp }) {
+/** Questions after a read (RDG-4): no reviews change, whatever you answer. */
+function StoryCheck({ questions, script, fontFam, onDone, onClose }) {
+  const order = useMemo(() => questions.map((q) => shuffle(q.options)), [questions]);
+  const [i, setI] = useState(0);
+  const [picked, setPicked] = useState(null);
+  const [right, setRight] = useState(0);
+  const [done, setDone] = useState(false);
+  const q = questions[i];
+  const pick = (o) => {
+    if (picked) return;
+    setPicked(o);
+    const ok = o === q.answer;
+    haptic(ok ? "ok" : "bad");
+    if (ok) setRight((n) => n + 1);
+  };
+  const next = () => {
+    const total = right;
+    if (i + 1 >= questions.length) { setDone(true); onDone(total, questions.length); return; }
+    setI(i + 1);
+    setPicked(null);
+  };
+  if (done) {
+    return (
+      <Card className="p-4" data-story-check="done">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Check yourself</div>
+        <div className="mt-1 text-lg font-bold text-white" data-story-check-score>{right} of {questions.length} right</div>
+        <p className="text-sm text-slate-300">{right === questions.length ? "You followed the story." : "Read it again and look for the answer."} Answers here don't change your reviews.</p>
+        <button type="button" onClick={onClose} className="mt-3 rounded-xl bg-white/10 px-3 py-2 text-sm font-semibold text-white">Close</button>
+      </Card>
+    );
+  }
+  return (
+    <Card className="p-4" data-story-check={i}>
+      <div className="flex items-center justify-between">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Check yourself · {i + 1} of {questions.length}</div>
+        <button type="button" onClick={onClose} className="-m-2 flex h-11 w-11 items-center justify-center text-slate-400" aria-label="Close"><X size={16} /></button>
+      </div>
+      <div className="mt-1 text-base font-semibold text-white" data-story-q>{q.q}</div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {order[i].map((o) => {
+          const state = !picked ? "" : o === q.answer ? "border-emerald-400 bg-emerald-500/20" : o === picked ? "border-rose-400 bg-rose-500/20" : "opacity-50";
+          return <button key={o} type="button" onClick={() => pick(o)} data-story-opt={o === q.answer ? "right" : "wrong"} className={`min-h-[52px] rounded-2xl border border-white/10 px-3 py-2 text-2xl text-white transition ${state}`} lang={script} style={{ fontFamily: fontFam }}>{o}</button>;
+        })}
+      </div>
+      {picked && <button type="button" onClick={next} data-story-check-next className="mt-3 w-full rounded-xl bg-amber-500 px-3 py-2 text-sm font-bold text-black">{i + 1 >= questions.length ? "See how you did" : "Next question"}</button>}
+    </Card>
+  );
+}
+
+function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivity, onBack, onStamp, startFace = "loop", sandbox = false }) {
   const sentences = storyText(story, script);
-  const fontFam = FONT_STACKS.loop[script];
+  const faces = STORY_FACES[script];
+  const [face, setFace] = useState(faces.includes(startFace) ? startFace : "loop");
+  const fontFam = storyFont(face, script);
+  useEffect(() => { if (face !== "loop" && face !== "street") loadGauntletFonts(); }, [face]);
   const [sel, setSel] = useState(null); // [si, ti]
   const [shownEn, setShownEn] = useState({});
   const [playing, setPlaying] = useState(-1);
   const [timer, setTimer] = useState(null);
   const [, tick] = useState(0);
   const [toast, setToast] = useState("");
+  const [checking, setChecking] = useState(null); // null, or { fromRead }
   const playRef = useRef({ on: false });
-  const key = `${story.id}:${script}`;
+  const key = `${story.readKey || story.id}:${script}`;
   const reads = realReads(library.reads?.[key]);
+  const byFace = readsByFace(reads);
   const mined = library.mined || [];
+  // Today's story changes daily and a level story's Lao is a draft, so neither joins the Sentence deck.
+  const canMine = !story.frame && !(script === "lo" && story.autoLao);
+  const questions = useMemo(() => storyQuestions(story, script), [story, script]);
   const letters = sentences.reduce((n, s) => n + s.tokens.reduce((m, tk) => m + [...tk.t].filter((c) => /[ก-๛຀-໿]/.test(c)).length, 0), 0);
-  const known = Math.round(storyKnown(story, script, srs) * 100);
+  const cov = storyCoverage(story, script, srs, sandbox);
   useEffect(() => () => { playRef.current.on = false; getAudio().cancelSpeech(); }, []);
   useEffect(() => { if (!timer) return undefined; const id = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(id); }, [timer]);
   const speakSentence = (s) => { const a = getAudio(); const tts = s.tokens.map((tk) => tk.tts || tk.t).join(" "); return script === "lo" ? a.speakHumanVoice(tts, s.tokens.map((tk) => tk.t).join("")) : a.speakHumanVoice(tts); };
@@ -16805,12 +17234,25 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
     }
     setTimer(null);
     const cpm = Math.round(letters / (secs / 60));
-    setLibrary?.((l) => ({ ...l, reads: { ...(l.reads || {}), [key]: [...(l.reads?.[key] || []), { at: Date.now(), secs: Math.round(secs * 10) / 10, cpm }].slice(-20) } }));
+    setLibrary?.((l) => ({ ...l, reads: { ...(l.reads || {}), [key]: [...(l.reads?.[key] || []), { at: Date.now(), secs: Math.round(secs * 10) / 10, cpm, face }].slice(-20) } }));
     logActivity?.({ reads: 1 });
-    // The album stamps a read once 90% of the words are in your reviews (G7).
-    if (storyKnown(story, script, srs) >= ALBUM_STAMP_AT) onStamp?.(`story:${key}`, secs, { title: story.title, glyph: script === "lo" ? story.lo : story.th, script });
+    // The album stamps a read once 90% of the words are known (G7). Today's story isn't in the album.
+    if (!story.frame && storyKnown(story, script, srs) >= ALBUM_STAMP_AT) onStamp?.(`story:${key}`, secs, { title: story.title, glyph: script === "lo" ? story.lo : story.th, script });
+    // Then the questions, to check the read was understood (RDG-4).
+    if (questions.length) setChecking({ fromRead: true });
+  };
+  const finishCheck = (right, of) => {
+    const fromRead = checking?.fromRead;
+    setLibrary?.((l) => {
+      const next = storyCheck(l, key, right, of);
+      const list = next.reads?.[key];
+      if (!fromRead || !list?.length) return next;
+      // The questions after a timed read are kept with that read.
+      return { ...next, reads: { ...next.reads, [key]: [...list.slice(0, -1), { ...list[list.length - 1], comp: [right, of] }] } };
+    });
   };
   const mine = (i) => {
+    if (!canMine) return;
     const id = `${story.id}:${i}:${script}`;
     if (!mined.includes(id)) setLibrary?.((l) => ({ ...l, mined: [...(l.mined || []), id] }));
     haptic("ok");
@@ -16820,22 +17262,33 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
   const press = useRef(null);
   const selTok = sel ? sentences[sel[0]].tokens[sel[1]] : null;
   return (
-    <div className="space-y-4 pb-40">
+    <div className="space-y-4 pb-40" data-story-reader={story.readKey || story.id}>
       <button onClick={onBack} className="inline-flex items-center gap-1 text-sm text-slate-300"><ChevronLeft size={16} /> Library</button>
       <div>
         <div className="text-3xl text-white" lang={script} style={{ fontFamily: fontFam }}>{script === "lo" ? story.lo : story.th}</div>
-        <div className="text-sm text-slate-400">{story.title} · you know {known}% of the words</div>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-400">
+          <span>{story.frame ? "Today's story" : story.level ? `Level ${story.level}` : story.title}{story.frame || story.level ? ` · ${story.title}` : ""} · you know {Math.round(cov.pct * 100)}% of the words</span>
+          <BandChip band={cov.band} />
+        </div>
       </div>
       <div className="flex flex-wrap gap-2 text-sm">
         <button onClick={readAloud} className={`rounded-xl px-3 py-2 font-semibold ${playing >= 0 ? "bg-rose-500 text-white" : "bg-white/10 text-white"}`}><Volume2 size={14} className="mr-1 inline" />{playing >= 0 ? "Stop" : "Read aloud"}</button>
         <button onClick={toggleTimer} className={`rounded-xl px-3 py-2 font-bold ${timer ? "bg-rose-500 text-white" : "bg-amber-500 text-black"}`}>{timer ? `Done · ${((Date.now() - timer) / 1000).toFixed(0)} s` : "Time my reading"}</button>
+        {questions.length > 0 && !checking && <button type="button" onClick={() => setChecking({ fromRead: false })} data-story-check-open className="rounded-xl bg-white/10 px-3 py-2 font-semibold text-white"><Check size={14} className="mr-1 inline" />Check yourself</button>}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5" data-story-faces>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Face</span>
+        {faces.map((f) => (
+          <button key={f} type="button" onClick={() => setFace(f)} data-story-face={f} aria-pressed={face === f}
+            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${face === f ? "border-amber-300/70 bg-amber-300/15 text-white" : "border-white/10 text-slate-300"}`}>{storyFaceName(f, script)}</button>
+        ))}
       </div>
       <Card className="p-5">
         <div className="space-y-1 text-[1.9rem] leading-[1.9]" lang={script} style={{ fontFamily: fontFam }}>
           {sentences.map((s, si) => (
             <div key={si} className={`rounded-xl px-1 transition ${playing === si ? "bg-amber-400/15" : ""}`}
-              onContextMenu={(e) => { e.preventDefault(); mine(si); }}
-              onPointerDown={() => { clearTimeout(press.current); press.current = setTimeout(() => mine(si), 600); }}
+              onContextMenu={(e) => { if (!canMine) return; e.preventDefault(); mine(si); }}
+              onPointerDown={() => { if (!canMine) return; clearTimeout(press.current); press.current = setTimeout(() => mine(si), 600); }}
               onPointerUp={() => clearTimeout(press.current)} onPointerLeave={() => clearTimeout(press.current)} onPointerMove={() => clearTimeout(press.current)}>
               <span className="select-none">
                 {s.tokens.map((tk, ti) => (
@@ -16845,12 +17298,15 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
                 ))}
               </span>
               <button onClick={() => setShownEn((m) => ({ ...m, [si]: !m[si] }))} className="ml-2 align-middle text-[11px] font-semibold text-slate-500" style={{ fontFamily: UI_FONT }}>EN</button>
-              {shownEn[si] && <div className="pb-1 text-sm leading-snug text-slate-400" style={{ fontFamily: UI_FONT }}>{s.en} <button onClick={() => mine(si)} className="ml-1 text-amber-300 underline">+ card</button></div>}
+              {shownEn[si] && <div className="pb-1 text-sm leading-snug text-slate-400" style={{ fontFamily: UI_FONT }}>{s.en} {canMine && <button onClick={() => mine(si)} className="ml-1 text-amber-300 underline">+ card</button>}</div>}
             </div>
           ))}
         </div>
       </Card>
-      <p className="text-xs text-slate-400">Tap a word for its meaning. Press and hold a sentence, or tap EN then + card, to add it to the Sentence deck.</p>
+      {checking && <StoryCheck questions={questions} script={script} fontFam={fontFam} onDone={finishCheck} onClose={() => setChecking(null)} />}
+      <p className="text-xs text-slate-400">
+        Tap a word for its meaning.{canMine ? " Press and hold a sentence, or tap EN then + card, to add it to the Sentence deck." : story.frame ? " Today's story changes every day, so its lines don't join the Sentence deck." : " This Lao is a word-for-word draft, so its lines don't join the Sentence deck."}
+      </p>
       {reads.length > 0 && (
         <Card className="p-4">
           <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Your reading speed</div>
@@ -16858,6 +17314,7 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
             {reads.map((r, k) => <div key={k} className="flex-1 rounded-t bg-amber-400/70" style={{ height: `${(r.cpm / Math.max(...reads.map((x) => x.cpm))) * 100}%` }} title={`${r.cpm}/min`} />)}
           </div>
           <div className="mt-1 text-xs text-slate-300">First {reads[0].cpm} letters a minute{reads.length > 1 ? `, latest ${reads[reads.length - 1].cpm}` : ""}.</div>
+          {byFace && <div className="mt-1 text-xs text-slate-300" data-story-by-face>Best by face: {Object.entries(byFace).map(([f, cpm]) => `${storyFaceName(f, script)} ${cpm}`).join(" · ")} letters a minute.</div>}
         </Card>
       )}
       {toast && <div className="fixed inset-x-0 bottom-28 z-40 mx-auto w-max rounded-full bg-emerald-500 px-4 py-2 text-sm font-semibold text-black">{toast}</div>}
@@ -16935,7 +17392,7 @@ function RideTheLine({ mode, drills = {}, setDrills, logActivity, srs = {}, sand
   const choose = (o) => {
     if (!run || run.picks[run.i] !== undefined) return;
     const ok = o === run.stops[run.i].answer;
-    haptic(ok ? "ok" : "miss");
+    haptic(ok ? "ok" : "bad");
     setRun({ ...run, picks: [...run.picks, o] });
   };
   const next = () => {
@@ -19016,4 +19473,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
