@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.54.0";
+const APP_VERSION = "0.55.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -2325,7 +2325,11 @@ function trialOutcome(results, lanterns, total) {
 
 const FSRS_FACTOR = 19 / 81;
 const TARGET_RETENTION = 0.9;
-const BURN_STABILITY_DAYS = 120;
+// A word is done for good once its weakest memory lasts about six months, after about 7 right
+// answers, as on WaniKani (S3, SRS-5). Stages: Novice Monk under 21 days, Naga Adept 21 to 60,
+// Temple Guardian 60 to 180.
+const BURN_STABILITY_DAYS = 180;
+const STAGE_STABILITY = [1, 21, 60];
 const LEECH_LAPSES = 4;
 
 const clampD = (d) => Math.min(10, Math.max(1, d));
@@ -2352,9 +2356,9 @@ function fsrsUpdate(track, g, now = Date.now()) {
 /** Map memory stability onto the six named stages shown in the Shrine. */
 function stageFromStability(S) {
   if (S >= BURN_STABILITY_DAYS) return 5;
-  if (S >= 30) return 4;
-  if (S >= 7) return 3;
-  if (S >= 1) return 2;
+  if (S >= STAGE_STABILITY[2]) return 4;
+  if (S >= STAGE_STABILITY[1]) return 3;
+  if (S >= STAGE_STABILITY[0]) return 2;
   return 1;
 }
 
@@ -2409,7 +2413,9 @@ function scheduleItem(cur, ratings, now = Date.now(), { ladder: useLadder = fals
     return { ...out, stage: 1, next };
   }
   const fromS = stageFromStability(weakest);
-  const stage = firstMiss.length && !lapse && cur.stage ? cur.stage : grad ? Math.max(2, fromS) : fromS;
+  // A right answer never lowers the stage of a graduated item (S3): only a miss can.
+  const base = grad ? Math.max(2, fromS) : fromS;
+  const stage = firstMiss.length && !lapse && cur.stage ? cur.stage : !lapse && (cur.stage || 0) >= 2 ? Math.max(cur.stage, base) : base;
   // A lapse sends the item back for a same-session relearn after 10 minutes.
   let next = stage >= 5 ? Infinity : lapse ? now + RELEARN_MS : Math.min(...tracks.map((t) => t.last + fsrsInterval(t.S) * DAY));
   // After a first miss on a new skill, that skill comes back in about half a day, not the reading straight away.
@@ -3448,6 +3454,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.55.0", title: "A day that fits your minutes", points: [
+    "Stages mean more: Novice Monk until a word lasts 3 weeks, Naga Adept to 2 months, Temple Guardian to 6 months. A word is done for good after about 7 right answers over six months, and a right answer never moves it down.",
+    "New lessons pause when last week's reviews already fill your daily minutes, and shrink as you get close. The Learn tab follows the same rule: a first tap tells you why, a second adds them anyway.",
+    "Back after a break? A welcome-back card lets you spread the pile out, or catch up a day's worth at a time, the ones you're likeliest to have forgotten first.",
+    "Due sentences and Thai patterns are now a step in the daily session, and a story you can read joins the rotation.",
+    "The plan keeps steps in order of importance, so the Ear set isn't dropped for a sprint. Letters you've never traced no longer take the practice slot every day.",
+    "Vacation now pauses writing and Mekong law reviews too.",
+  ] },
   { v: "0.54.0", title: "Lao, checked and cleaned", points: [
     "Lao tones are right on 34 more words: ◌ວ◌ (ຄວນ, ຊ່ວຍ), ເ◌ືອ (ເສືອ, ເຮືອ) and ຫ before ງ ຍ ນ ມ ລ ວ (ໃຫຍ່, ແຫວນ).",
     "Lao cards no longer show Thai tone tricks next to a Lao tone, and Lao letters use Lao name words: ນ is ນົກ (bird), ຕ is ຕາ (eye).",
@@ -4688,9 +4702,23 @@ function vacationShift(deck, since, now = Date.now()) {
 }
 
 /**
+ * Write and Mekong-law tracks ({ S, last }) work out their due date from `last`. Time away stores a
+ * `due` moved on by the gap (S6, ARC-5), and the next review drops it. `last` stays true, so FSRS
+ * still sees how long it really was.
+ */
+function trackShift(t, dueAt, since, now = Date.now()) {
+  if (!t || !(t.last < since)) return t;
+  const due = dueAt(t);
+  return due > since ? { ...t, due: due + Math.max(0, now - since) } : t;
+}
+const writeShift = (srs, since, now) => Object.fromEntries(Object.entries(srs).map(([k, v]) => [k, v?.write ? { ...v, write: trackShift(v.write, writeDueAt, since, now) } : v]));
+const lawShift = (sched, since, now) => Object.fromEntries(Object.entries(sched).map(([k, v]) => [k, trackShift(v, lawDueAt, since, now)]));
+
+/**
  * What counts as studying (X11): one list for the streak, the Ledger and Today. A day with any of
  * these is a study day. `a` marks a studied day older than a year, kept small (see pruneLog).
- * Not counted: `secs` (time in the app), and sub-counts such as `reviewsRight`, `leech` and `trial`.
+ * Not counted: `secs` (time in the app), and sub-counts such as `reviewsRight`, `leech`, `trial`
+ * and `lines` (sentence and pattern cards, already inside `reviews`).
  */
 const ACTIVITY_KEYS = ["reviews", "lessons", "ear", "shadow", "traces", "bridge", "signs", "drills", "reads", "decode", "prod", "sprint", "a"];
 const dayActivity = (d) => (d ? ACTIVITY_KEYS.reduce((n, k) => n + (Number(d[k]) || 0), 0) : 0);
@@ -4739,14 +4767,54 @@ function pruneLog(log) {
   return next;
 }
 
+/**
+ * Course reviews on a day: `reviews` less the sentence and pattern cards (`lines`), so whole-line
+ * cards can't pause lessons or count toward a catch-up (INS-4, GAM-1).
+ */
+const mainReviews = (d) => Math.max(0, (d?.reviews || 0) - (d?.lines || 0));
+const mainReviewsRight = (d) => Math.max(0, (d?.reviewsRight || 0) - (d?.linesRight || 0));
 function weekAccuracy(log, now = Date.now()) {
   let right = 0;
   let total = 0;
   for (let i = 0; i < 7; i += 1) {
     const d = log[todayKey(calendarDay(now, -i))];
-    if (d) { right += d.reviewsRight || 0; total += d.reviews || 0; }
+    if (d) { right += mainReviewsRight(d); total += mainReviews(d); }
   }
   return total >= 10 ? right / total : null;
+}
+
+/** The app's own guess at one review: 12 seconds. */
+const REVIEW_SECS = 12;
+/** Course reviews a day the chosen minutes hold: three quarters of them, so the Ear set still fits (SRS-6). 45 for 12 minutes. */
+const reviewBudget = (minutes) => Math.max(10, Math.round((minutes * 60 * 0.75) / REVIEW_SECS));
+/** Course reviews done a day, averaged over the study days of the week before today. Null under 3 such days. */
+function reviewLoad(log, now = Date.now()) {
+  const days = [];
+  for (let i = 1; i <= 7; i += 1) { const d = log[todayKey(calendarDay(now, -i))]; if (isStudyDay(d)) days.push(mainReviews(d)); }
+  return days.length >= 3 ? days.reduce((a, b) => a + b, 0) / days.length : null;
+}
+/**
+ * Catch-up order (S5, SRS-7): items still on the 4h–2d ladder or in a relearn first, then the
+ * lowest chance of recall now on their weakest track. Late right answers earn bigger memory gains,
+ * so FSRS itself needs no change.
+ */
+function catchUpOrder(queue, srs, now = Date.now()) {
+  const risk = (it) => {
+    const s = srs[it.id] || {};
+    if (s.ladder != null || s.relearn) return -1;
+    const tracks = Object.values(s.fsrs || {}).filter((t) => t && t.S > 0);
+    if (!tracks.length) return -1;
+    return Math.min(...tracks.map((t) => fsrsRetrievability(Math.max(0, (now - t.last) / DAY), t.S)));
+  };
+  return queue.map((it) => [it, risk(it)]).sort((a, b) => a[1] - b[1]).map(([it]) => it);
+}
+/** The last study day before today: its key, how many days ago, and the midnight that ended it. */
+function lastStudy(log, now = Date.now()) {
+  for (let n = 1; n <= 400; n += 1) {
+    const k = todayKey(calendarDay(now, -n));
+    if (isStudyDay(log[k])) { const end = new Date(calendarDay(now, -n + 1)); end.setHours(0, 0, 0, 0); return { key: k, days: n, end: end.getTime() }; }
+  }
+  return null;
 }
 
 function forecast(srs, now) {
@@ -4782,15 +4850,19 @@ function ForecastChart({ days }) {
 }
 
 
-const PRACTICE_GOALS = { trace: 3, mekong: 4, sign: 1, shadow: 5 };
+const PRACTICE_GOALS = { trace: 3, mekong: 4, sign: 1, shadow: 5, story: 1 };
+const PRACTICE_KINDS = ["trace", "mekong", "sign", "shadow", "story"];
+const PRACTICE_LOG = { trace: "traces", mekong: "bridge", sign: "signs", shadow: "shadow", story: "reads" };
 /**
- * The fourth Today Path step rotates by day so writing, the Mekong laws, street signs and
- * speaking each come round. What is due wins the day: write reviews first, then Mekong laws.
- * Once picked, today's activity stays put even after its due list empties.
+ * The rotating Today Path step, so writing, the Mekong laws, street signs, speaking and stories
+ * each come round. What is due wins the day: write reviews first, then Mekong laws. Only letters
+ * on their write schedule count, not letters never traced, or Trace would win every day (IA-3).
+ * A story joins once one is 90% known (RDG-5). Once picked, today's activity stays put.
  */
-function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Date.now(), streetOpen = true, ear = null, prefer = null }) {
+function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Date.now(), streetOpen = true, ear = null, prefer = null, storyOpen = false }) {
   const today = log[todayKey(now)] || {};
   const writes = writeDue(srs, mode, now);
+  const writesDue = writes.filter((t) => srs[t.id]?.write);
   // Mekong laws and street signs only come round once you have letters for them.
   const bridgeOpen = bridgeAccess(srs, mode, sandbox).open;
   const laws = lawsDue(bridgeSched, now, bridgeOpen);
@@ -4800,16 +4872,17 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
   const dayNo = Math.floor(new Date(todayKey(now)).getTime() / DAY);
   // Shadowing opens tone by tone from the Ear Dojo, so it joins the rotation once one tone is open (ONB-1).
   const shadowOpen = sandbox || TONE_ORDER.some((t) => (ear?.tones?.[t]?.[1] || 0) >= SHADOW_UNLOCK.trials && earAccuracy(ear, t) >= SHADOW_UNLOCK.acc);
-  const rotation = ["trace", "mekong", "sign", "shadow"].filter((k) => (k !== "trace" || startedGlyphs) && (k !== "mekong" || bridgeOpen.size) && (k !== "sign" || signsOpen) && (k !== "shadow" || shadowOpen));
+  const rotation = PRACTICE_KINDS.filter((k) => (k !== "trace" || startedGlyphs) && (k !== "mekong" || bridgeOpen.size) && (k !== "sign" || signsOpen) && (k !== "shadow" || shadowOpen) && (k !== "story" || storyOpen));
   // Keep whatever was already started today, or the step the day's plan already holds.
-  const begun = ["trace", "mekong", "sign", "shadow"].find((k) => (today[{ trace: "traces", mekong: "bridge", sign: "signs", shadow: "shadow" }[k]] || 0) > 0);
+  // A story read outside the plan doesn't take the step over.
+  const begun = PRACTICE_KINDS.filter((k) => k !== "story").find((k) => (today[PRACTICE_LOG[k]] || 0) > 0);
   if (!rotation.length && !begun) return null;
   let kind = rotation[dayNo % rotation.length];
   if (begun) kind = begun;
   else if (prefer && rotation.includes(prefer)) kind = prefer;
-  else if (writes.length >= 3) kind = "trace";
+  else if (writesDue.length >= 3) kind = "trace";
   else if (laws.length) kind = "mekong";
-  const count = today[{ trace: "traces", mekong: "bridge", sign: "signs", shadow: "shadow" }[kind]] || 0;
+  const count = today[PRACTICE_LOG[kind]] || 0;
   const goal = PRACTICE_GOALS[kind];
   const done = count >= goal;
   if (kind === "trace") {
@@ -4821,6 +4894,7 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
     return { kind, label: `Mekong law: ${law ? law.name : "review"}`, done, note: `${Math.min(count, goal)} / ${goal} words${laws.length ? ` · ${laws.length} law${laws.length > 1 ? "s" : ""} due` : law ? " · new law" : ""}` };
   }
   if (kind === "sign") return { kind, label: "Read a street sign against the clock", done, note: done ? "Read today" : "Street Reader" };
+  if (kind === "story") return { kind, label: "Read a story", done, note: done ? "Read today" : "Lantern Library" };
   return { kind, label: "Shadow 5 syllables", done, note: `${Math.min(count, goal)} / ${goal} attempts` };
 }
 
@@ -4829,20 +4903,58 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
  * Each step has `onClick` (opens a review-style sheet) or `tool` (a practice tool shown inside the
  * daily session: "ear", "trace", "mekong", "sign" or "shadow").
  */
-/** Which steps a short day keeps first. Steps not listed come last, in screen order. */
-const PLAN_PRIORITY = ["reviews", "trial", "lessons", "leech", "ear", "sprint", "decode", "prod"];
-const planRank = (id) => { const i = PLAN_PRIORITY.indexOf(id); return i < 0 ? PLAN_PRIORITY.length : i; };
+/**
+ * Which steps a short day keeps first (IA-3). The fill stops at the first step that doesn't fit,
+ * so a lower step never takes the place of a higher one; only the fillers (Sound it out, Sprint)
+ * are skipped past. The rotating practice step goes ahead of the fillers every other day.
+ */
+const PLAN_PRIORITY = ["reviews", "trial", "lessons", "ear", "prod", "leech", "lines", "practice", "sprint", "decode"];
+const PLAN_FILLERS = new Set(["sprint", "decode"]);
+const planRank = (id, practiceLast = false) => {
+  const key = id.startsWith("practice-") ? "practice" : id;
+  if (key === "practice" && practiceLast) return PLAN_PRIORITY.length;
+  const i = PLAN_PRIORITY.indexOf(key);
+  return i < 0 ? PLAN_PRIORITY.length + 1 : i;
+};
 /** Which log key shows a step ran today, for a step the day's plan holds that has since gone. */
-const STEP_LOG = { lessons: "lessons", leech: "leech", trial: "trial", decode: "decode", sprint: "sprint", prod: "prod", ear: "ear", "practice-trace": "traces", "practice-mekong": "bridge", "practice-sign": "signs", "practice-shadow": "shadow" };
+const STEP_LOG = { lessons: "lessons", leech: "leech", trial: "trial", decode: "decode", sprint: "sprint", prod: "prod", ear: "ear", lines: "lines", "practice-trace": "traces", "practice-mekong": "bridge", "practice-sign": "signs", "practice-shadow": "shadow", "practice-story": "reads" };
 /** The day's plan as it was when the session first opened: which steps, with their labels. */
 const planPinFor = (plan, mode, minutes, now = Date.now()) => ({ day: todayKey(now), mode, minutes, steps: plan.planned.map(({ id, label, short, min, thai }) => ({ id, label, short, min, thai: !!thai })) });
-function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, onReviews, onLessons, onLeech, practice, trial, prod, decode = false, sprint = false, pinned = null }) {
+/** New items a day: fewer on a 5-minute day. */
+const lessonBase = (minutes) => (minutes <= 5 ? 3 : 5);
+/**
+ * Lessons (S4): paused while catching up, while 30 reviews wait, when the week's course accuracy
+ * is under 80%, or when the reviews of the last week already fill the day's minutes. Near that
+ * line the batch shrinks instead of switching off.
+ */
+function lessonGuard({ reviewCount, log, dailyMinutes, catchUp = false, queueSize = Infinity, now = Date.now() }) {
+  const acc = weekAccuracy(log, now);
+  const budget = reviewBudget(dailyMinutes);
+  const load = reviewLoad(log, now);
+  const base = Math.min(queueSize, lessonBase(dailyMinutes));
+  let note = null;
+  if (catchUp) note = "Paused while you catch up";
+  else if (reviewCount >= 30) note = "Paused until reviews are under 30";
+  else if (acc != null && acc < 0.8) note = `Paused: ${Math.round(acc * 100)}% this week, aim for 80%`;
+  else if (load != null && load >= budget) note = `Paused: about ${Math.round(load)} reviews a day lately, more than ${dailyMinutes} minutes hold`;
+  let batch = base;
+  if (!note && load != null && load > budget * 0.8) batch = Math.max(1, Math.min(base, Math.round((base * (budget - load)) / (budget * 0.2))));
+  return { paused: !!note, note, batch, base, acc, load, budget };
+}
+function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, onReviews, onLessons, onLeech, practice, trial, prod, lines = null, decode = false, sprint = false, pinned = null, comeback = false }) {
   const today = log[todayKey()] || {};
-  const acc = weekAccuracy(log);
-  const lessonBatch = Math.min(lessonQueue.length, dailyMinutes <= 5 ? 3 : 5);
-  const lessonsPaused = (acc != null && acc < 0.8) || reviewCount >= 30;
+  const budget = reviewBudget(dailyMinutes);
+  // Catch-up (S5): when more than two days' worth is due (or a comeback is still under way), today's
+  // reviews are the day's budget, most at risk first, and the rest wait.
+  const catchUp = reviewCount > 2 * budget || (comeback && reviewCount > budget);
+  const left = Math.max(0, budget - mainReviews(today));
+  const guard = lessonGuard({ reviewCount, log, dailyMinutes, catchUp, queueSize: lessonQueue.length });
+  const { acc, batch: lessonBatch, paused: lessonsPaused } = guard;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const steps = [
-    { id: "reviews", label: reviewCount ? `${reviewCount} review${reviewCount > 1 ? "s" : ""}` : "Reviews", short: reviewCount ? `${reviewCount} review${reviewCount > 1 ? "s" : ""}` : "Reviews", min: Math.max(1, Math.ceil((reviewCount * 12) / 60)), done: reviewCount === 0, note: reviewCount === 0 ? (today.reviews ? `${today.reviews} done today` : "Nothing due") : null, onClick: onReviews, disabled: !reviewCount },
+    catchUp
+      ? { id: "reviews", label: left ? `Catch-up: ${Math.min(left, reviewCount)} of ${reviewCount}` : "Catch-up done for today", short: "Catch-up", min: Math.max(1, Math.ceil((Math.min(left || budget, reviewCount) * REVIEW_SECS) / 60)), done: left === 0, note: left ? `About ${Math.ceil(reviewCount / budget)} days to clear · most at risk first` : `${reviewCount} still due · more tomorrow`, onClick: onReviews }
+      : { id: "reviews", label: reviewCount ? plural(reviewCount, "review") : "Reviews", short: reviewCount ? plural(reviewCount, "review") : "Reviews", min: Math.max(1, Math.ceil((reviewCount * REVIEW_SECS) / 60)), done: reviewCount === 0, note: reviewCount === 0 ? (today.reviews ? `${today.reviews} done today` : "Nothing due") : null, onClick: onReviews, disabled: !reviewCount },
   ];
   const earStep = { id: "ear", label: "Ear set", short: "Ear", min: 3, done: (today.ear || 0) >= EAR_DAILY_TRIALS, note: `${Math.min(today.ear || 0, EAR_DAILY_TRIALS)} / ${EAR_DAILY_TRIALS} trials`, tool: "ear" };
   // A ready Guardian Trial comes straight after reviews.
@@ -4852,15 +4964,16 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
   const lessonsDone = today.lessons || 0;
   if (lessonsDone > 0) {
     // Once today's lessons are done the step keeps their number (ONB-8).
-    steps.push({ id: "lessons", label: `${lessonsDone} new item${lessonsDone > 1 ? "s" : ""}`, short: `${lessonsDone} new`, min: 3, done: true, note: `Added about ${lessonsDone * 4} short reviews this week`, onClick: onLessons });
+    steps.push({ id: "lessons", label: plural(lessonsDone, "new item"), short: `${lessonsDone} new`, min: 3, done: true, note: `About ${lessonsDone * 8} reviews over the next month`, onClick: onLessons });
   } else if (lessonQueue.length) {
     steps.push({
       id: "lessons",
-      label: `${lessonBatch} new item${lessonBatch > 1 ? "s" : ""}`,
+      label: plural(lessonBatch, "new item"),
       short: `${lessonBatch} new`,
       min: 3,
       done: false,
-      note: lessonsPaused ? (reviewCount >= 30 ? "Paused until reviews are under 30" : `Paused: ${Math.round(acc * 100)}% this week, aim for 80%`) : `Adds about ${lessonBatch * 4} short reviews this week`,
+      // Each new item comes back about 8 times in its first month (SRS-6).
+      note: lessonsPaused ? guard.note : `${lessonBatch < guard.base ? "Fewer today: reviews are near your minutes · " : ""}About ${lessonBatch * 8} reviews over the next month`,
       onClick: onLessons,
       disabled: lessonsPaused,
     });
@@ -4871,13 +4984,17 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
   if (sprint) steps.push({ id: "sprint", label: "One-minute sprint", short: "Sprint", min: 2, done: (today.sprint || 0) >= 1, note: (today.sprint || 0) >= 1 ? "Done today" : "60 seconds, as many as you can", tool: "sprint" });
   // 0.33: new items come before the Ear set, so a first session starts with letters.
   steps.push(earStep);
+  // Sentence deck and Thai patterns (S6, IA-2, GRM-4): due lines reach the session, not only the Learn tab.
+  if (lines && (lines.count || today.lines)) {
+    const bits = [lines.sent && plural(lines.sent, "line"), lines.pat && plural(lines.pat, "pattern")].filter(Boolean).join(" · ");
+    steps.push({ id: "lines", label: lines.count ? `Sentences: ${bits}` : "Sentences", short: "Sentences", thai: false, min: Math.max(2, Math.ceil((Math.max(lines.count, 1) * 15) / 60)), done: !lines.count, note: lines.count ? `${lines.due} due · ${lines.fresh} new` : "Done today", onClick: lines.onClick, disabled: !lines.count });
+  }
   // Opt-in production track: about ten English-to-Thai cards a day.
   if (prod) steps.push({ id: "prod", label: prod.label, short: "Build and say", min: 3, done: prod.done, note: prod.note, onClick: prod.onClick });
-  if (practice) steps.push({ id: `practice-${practice.kind}`, label: practice.label, short: { trace: "Trace", mekong: "Mekong", sign: "Sign", shadow: "Shadow" }[practice.kind], thai: practice.thai, min: 3, done: practice.done, note: practice.note, tool: practice.kind });
-  // 0.44.2: the budget is filled by priority, not by screen order, so the Ear set (the only
-  // daily tone-listening) isn't pushed out by the newer read-faster steps on a 12-minute day.
-  // Paused lessons are shown but cost nothing.
+  if (practice) steps.push({ id: `practice-${practice.kind}`, label: practice.label, short: { trace: "Trace", mekong: "Mekong", sign: "Sign", shadow: "Shadow", story: "Story" }[practice.kind], thai: practice.thai, min: 3, done: practice.done, note: practice.note, tool: practice.kind });
+  // The budget is filled by priority, not by screen order. Paused lessons are shown but cost nothing.
   const cost = (st) => (st.disabled ? 0 : st.min);
+  const practiceLast = Math.floor(new Date(todayKey()).getTime() / DAY) % 2 === 0;
   let planned;
   if (pinned) {
     // The day's steps stay put once the session has opened (IA-1, ONB-8): each step keeps its place
@@ -4892,15 +5009,19 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
     });
     if (!planned.some((st) => st.id === "reviews")) planned.unshift(steps[0]);
     let spare = dailyMinutes - planned.reduce((n, st) => n + cost(st), 0);
-    [...steps].filter((st) => !pinned.steps.some((p) => p.id === st.id)).sort((x, y) => planRank(x.id) - planRank(y.id)).forEach((st) => {
+    [...steps].filter((st) => !pinned.steps.some((p) => p.id === st.id)).sort((x, y) => planRank(x.id, practiceLast) - planRank(y.id, practiceLast)).forEach((st) => {
       if (st.id === "trial") { planned.splice(1, 0, st); return; }
       if (spare - cost(st) >= 0) { planned.push({ ...st, note: st.note ? `New today · ${st.note}` : "New today" }); spare -= cost(st); }
     });
   } else {
-    let budget = dailyMinutes;
+    let spare = dailyMinutes;
+    let full = false;
     const keep = new Set();
-    [...steps].sort((x, y) => planRank(x.id) - planRank(y.id)).forEach((st) => {
-      if (st.id === "reviews" || st.id === "trial" || budget - cost(st) >= 0) { keep.add(st.id); budget -= cost(st); }
+    [...steps].sort((x, y) => planRank(x.id, practiceLast) - planRank(y.id, practiceLast)).forEach((st) => {
+      const filler = PLAN_FILLERS.has(st.id);
+      if (st.id === "reviews" || st.id === "trial") { keep.add(st.id); spare -= cost(st); return; }
+      if (full && !filler) return;
+      if (spare - cost(st) >= 0) { keep.add(st.id); spare -= cost(st); } else if (!filler) full = true;
     });
     planned = steps.filter((st) => keep.has(st.id));
   }
@@ -4908,7 +5029,7 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
   const doneMin = planned.filter((st) => st.done).reduce((n, st) => n + cost(st), 0);
   const nextStep = planned.find((st) => !st.done && !st.disabled) || null;
   const complete = planned.every((st) => st.done || st.disabled);
-  return { planned, total, doneMin, nextStep, complete, acc };
+  return { planned, total, doneMin, nextStep, complete, acc, budget, lessonBatch, lessonsPaused, pauseNote: guard.note, catchUp: catchUp ? { left, budget, due: reviewCount, days: Math.ceil(reviewCount / budget) } : null };
 }
 
 /** One step of the plan as a row: a tick box, the label, its note and minutes. */
@@ -4995,7 +5116,6 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
   const toolStep = view.kind === "tool" ? planned.find((st) => st.id === view.step) || view.snap : null;
   const today = log[todayKey()] || {};
   const position = toolStep ? Math.max(1, planned.findIndex((st) => st.id === toolStep.id) + 1) : planned.filter((st) => st.done).length;
-  const right = today.reviewsRight || 0;
   return (
     <div role="dialog" aria-modal="true" aria-label="Today's session" className="fixed inset-0 z-40 flex flex-col" style={{ backgroundColor: "rgb(var(--sk-bg))", backgroundImage: "var(--sk-glow)" }} data-session>
       <div className="flex items-center gap-3 border-b border-white/5 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
@@ -5028,9 +5148,10 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
             <p className="mt-1 text-sm text-slate-400">{total} minutes planned, all done.</p>
             <div className="mt-6 grid grid-cols-2 gap-3 text-left">
               {[
-                ["Reviews", today.reviews ? `${today.reviews} · ${Math.round((right / today.reviews) * 100)}% right` : "None due"],
+                ["Reviews", mainReviews(today) ? `${mainReviews(today)} · ${Math.round((mainReviewsRight(today) / mainReviews(today)) * 100)}% right` : "None due"],
                 ["New items", today.lessons ? String(today.lessons) : "None today"],
                 ["Ear trials", String(today.ear || 0)],
+                ...(today.lines ? [["Sentences", `${today.lines} · ${Math.round(((today.linesRight || 0) / today.lines) * 100)}% right`]] : []),
                 ["Streak", `${streak} day${streak === 1 ? "" : "s"}`],
                 ...(letters ? [["Letters learned", `${letters.done} of ${letters.total}`]] : []),
               ].map(([k, v]) => (
@@ -5352,7 +5473,7 @@ function RiverButton({ n, tried, onRun, compact }) {
   );
 }
 
-function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, renderTool, onGoLearn, sessionOnOpen, onSessionOpened, drills = {}, planPin = null, setPlanPin }) {
+function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, renderTool, onGoLearn, sessionOnOpen, onSessionOpened, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack }) {
   const prefs = usePrefs();
   const course = useMemo(() => courseItems(mode), [mode]);
   const [trialRun, setTrialRun] = useState(null);
@@ -5366,6 +5487,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const [practiceLevel, setPracticeLevel] = useState("all");
   const practiceAnswered = useRef(0);
   const [session, setSession] = useState(null); // { start: step | null } while the daily session is open
+  const [linesRun, setLinesRun] = useState(null); // { step: "pat" | "sent", pat, sent } for the plan's Sentences step
+  const [lessonAnyway, setLessonAnyway] = useState(false); // Learn tile: first tap on paused lessons only asks
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30000);
@@ -5452,6 +5575,22 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     const done = prodToday.doneToday >= goal;
     return { label: `Build and say ${goal} word${goal === 1 ? "" : "s"}`, done, note: `${Math.min(prodToday.doneToday, goal)} / ${goal} today`, onClick: () => prodToday.queue.length && setProdOpen(true) };
   })() : null;
+
+  // Sentence deck and Thai patterns for the day's plan (S6): due patterns first, then due lines, then new ones, 10 at most.
+  const lineCards = useMemo(() => sentenceCards({ mode, saved: decoderSaved, course, stageOf, mined }), [mode, decoderSaved, course, stageOf, mined]);
+  const patCards = useMemo(() => (mode === "lo" ? [] : patternCards(stageOf)), [mode, stageOf]);
+  const lineDay = sentenceSession(lineCards, sentSrs, now, sandbox);
+  const patDay = patternSession(patCards, sentSrs, now, sandbox);
+  const linesToday = (() => {
+    const picks = [...patDay.due.map((c) => ["pat", c]), ...lineDay.due.map((c) => ["sent", c]), ...patDay.fresh.map((c) => ["pat", c]), ...lineDay.fresh.map((c) => ["sent", c])].slice(0, 10);
+    const pat = picks.filter(([k]) => k === "pat").map(([, c]) => c);
+    const sent = picks.filter(([k]) => k === "sent").map(([, c]) => c);
+    const due = picks.filter(([k, c]) => sentSrs[c.id]).length;
+    return { pat, sent, count: picks.length, due, fresh: picks.length - due };
+  })();
+  const openLines = () => { if (linesToday.count) setLinesRun({ step: linesToday.pat.length ? "pat" : "sent", pat: linesToday.pat, sent: linesToday.sent }); };
+  // A story joins the practice rotation once one is 90% known (RDG-5).
+  const storyOpen = useMemo(() => !sandbox && Object.values(srs).some((x) => x?.stage >= 1) && LIBRARY.some((st) => storyKnown(st, mode === "lo" ? "lo" : "th", srs) >= LIBRARY_OPEN_AT), [srs, mode, sandbox]);
 
   const finishLessons = (ids) => {
     setSrs((prev) => {
@@ -5589,18 +5728,35 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     leeches,
     log,
     dailyMinutes,
+    comeback: !!comeback,
     onReviews: () => setReviewOpen(true),
     onLessons: () => setLessonOpen(true),
     onLeech: () => setLeechOpen(true),
-    practice: todayPractice({ srs, mode, bridgeSched, log, sandbox, streetOpen: unlockedLevels.has(7), ear, prefer: pin?.steps.find((p) => p.id.startsWith("practice-"))?.id.slice(9) }),
+    practice: todayPractice({ srs, mode, bridgeSched, log, sandbox, streetOpen: unlockedLevels.has(7), ear, storyOpen, prefer: pin?.steps.find((p) => p.id.startsWith("practice-"))?.id.slice(9) }),
     trial: readyTrial ? { label: `Guardian Trial · Level ${readyTrial}`, onClick: () => startTrial(readyTrial) } : null,
     prod: prodStep,
+    lines: { ...linesToday, onClick: openLines },
     decode: readFaster.decode,
     sprint: readFaster.sprint,
   });
   const todayLog = log[todayKey()] || {};
   const startedToday = isStudyDay(todayLog);
   const streak = computeStreak(log);
+  // Catch-up: the reviews sheet takes the day's budget, most at risk first (S5).
+  const reviewSheetOrder = plan.catchUp ? (q) => catchUpOrder(q, srs).slice(0, plan.catchUp.left || plan.catchUp.budget) : (q) => reviewOrder(q, srs);
+  // Welcome back (GAM-1): three or more days away with more than two days' reviews waiting.
+  const away = useMemo(() => lastStudy(log, now), [log, now]);
+  const welcome = !sandbox && !prefs.vacation && !startedToday && welcomeBack !== todayKey(now) && away && away.days >= 3 && reviewQueue.length > 2 * plan.budget ? away : null;
+  // A comeback runs until the pile is under one day's budget, then says so once.
+  useEffect(() => {
+    if (sandbox || welcome || prefs.vacation) return;
+    const n = reviewQueue.length;
+    if (!comeback && n > 2 * plan.budget) setComeback?.({ start: todayKey(), size: n });
+    else if (comeback && n <= plan.budget) {
+      setComeback?.(null);
+      celebrate({ kind: "lamps", label: "Back on track", title: "The backlog is cleared", sub: "Reviews are back to a normal day. New lessons are open again.", lamps: 5 });
+    }
+  }, [reviewQueue.length, plan.budget, !!welcome]); // eslint-disable-line react-hooks/exhaustive-deps
   // Outside the session, a tool step opens its tab; inside, it runs in the session.
   const runStepAlone = (st) => { if (st.tool === "ear") onOpenEar?.(); else if (st.tool) onPractice?.(st.tool); else st.onClick?.(); };
   const openSession = (start = null) => {
@@ -5631,8 +5787,10 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       <GuardianTrial run={trialRun} mode={mode} font={font} onClose={() => setTrialRun(null)} onFinish={finishTrial} />
       {prodOpen && prodToday && <ProductionSession open={prodOpen} onClose={() => setProdOpen(false)} queue={prodToday.queue} deck={prodSrs} setDeck={setProdSrs} logActivity={logActivity} />}
       <Ledger open={ledgerOpen} onClose={() => setLedgerOpen(false)} log={log} srs={srs} ear={ear} mode={mode} />
-      <LessonModal open={lessonOpen} queue={lessonQueue.slice(0, dailyMinutes <= 5 ? 3 : 5)} mode={mode} font={font} srs={srs} onClose={() => setLessonOpen(false)} onFinish={finishLessons} />
-      <ReviewModal open={reviewOpen} queue={reviewQueue} directions={reviewDirections} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={() => setReviewOpen(false)} onAnswer={answer} order={(q) => reviewOrder(q, srs)} />
+      <LessonModal open={lessonOpen} queue={lessonQueue.slice(0, plan.lessonsPaused ? lessonBase(dailyMinutes) : plan.lessonBatch)} mode={mode} font={font} srs={srs} onClose={() => setLessonOpen(false)} onFinish={finishLessons} />
+      <ReviewModal open={reviewOpen} queue={reviewQueue} directions={reviewDirections} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={() => setReviewOpen(false)} onAnswer={answer} order={reviewSheetOrder} />
+      {linesRun?.step === "pat" && <PatternSession onClose={() => setLinesRun((r) => (r?.sent.length ? { ...r, step: "sent" } : null))} queue={linesRun.pat} deck={sentSrs} setDeck={setSentSrs} logActivity={logActivity} />}
+      {linesRun?.step === "sent" && <SentenceSession open onClose={() => setLinesRun(null)} cards={lineCards} queue={linesRun.sent} deck={sentSrs} setDeck={setSentSrs} mode={mode} font={font} logActivity={logActivity} />}
       <ReviewModal practice open={!!practiceRun} queue={practiceRun?.queue || []} directions={practiceRun?.directions || {}} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={closePractice} onAnswer={practiceAnswer} order={(q) => q} />
       <LeechDrill open={leechOpen} leeches={leeches} mode={mode} font={font} onClose={() => setLeechOpen(false)} onFinish={finishLeechDrill} />
       <SessionSheet open={!!session} startStep={session?.start} onClose={() => setSession(null)} plan={plan} renderTool={renderTool || (() => null)} log={log} streak={streak} tomorrow={tomorrowDue} letters={lettersLearned} nextUp={nextTool?.text} />
@@ -5642,6 +5800,28 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   if (view === "today") {
     return (
       <div className="space-y-4" data-view="today">
+        {welcome && (
+          <Card className="border-cyan-400/30 p-4 sm:p-5" data-welcome-back>
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-cyan-300">Welcome back</p>
+            <h2 className="mt-1 text-lg font-bold text-white">{reviewQueue.length} reviews piled up in {welcome.days} days</h2>
+            <p className="mt-1 text-sm text-slate-300">Spread them out to pick up where you left off: everything due while you were away moves on by {welcome.days - 1} day{welcome.days === 2 ? "" : "s"}. Or catch up: {plan.budget} a day, the ones you're likeliest to have forgotten first, with new lessons paused until the pile is down.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" data-welcome-spread onClick={() => onWelcomeBack?.("spread", welcome.end)} className="rounded-xl bg-cyan-400 px-4 py-2 text-sm font-bold text-black">Spread them out</button>
+              <button type="button" data-welcome-catchup onClick={() => { setComeback?.({ start: todayKey(), size: reviewQueue.length }); onWelcomeBack?.("catchup"); }} className="rounded-xl border border-white/15 px-4 py-2 text-sm font-semibold text-slate-200">Catch up</button>
+            </div>
+          </Card>
+        )}
+        {comeback && !welcome && reviewQueue.length > plan.budget && (() => {
+          const span = Math.max(1, comeback.size - plan.budget);
+          const frac = Math.min(1, Math.max(0, (comeback.size - reviewQueue.length) / span));
+          const days = Math.ceil(reviewQueue.length / plan.budget);
+          return (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3" data-comeback>
+              <div className="flex items-center justify-between gap-3 text-sm"><span className="font-semibold text-white">Backlog {comeback.size} → {reviewQueue.length}</span><span className="text-xs text-slate-400">about {days} more day{days === 1 ? "" : "s"}</span></div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true"><div className="h-full rounded-full bg-cyan-400" style={{ width: `${frac * 100}%` }} /></div>
+            </div>
+          );
+        })()}
         <SessionCard plan={plan} streak={streak} started={startedToday} onStart={() => openSession(plan.nextStep)} onRunStep={(st) => openSession(st)} onExtra={startPractice} extraCount={practiceCount} />
         {currentLvl && (
           <Card className="p-4 sm:p-5" data-home-level>
@@ -5672,9 +5852,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               {readyTrial === currentLvl.n && <button type="button" onClick={() => startTrial(readyTrial)} className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Face the guardian</button>}
+              {/* Lessons and reviews start from the session (or the Learn tab), so the day's guard holds (IA-6). */}
               <button type="button" onClick={onGoLearn} className="rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-white/5">Course map <ChevronRight size={14} className="inline" /></button>
-              <button type="button" onClick={() => setLessonOpen(true)} disabled={!lessonQueue.length} data-home-lessons className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-300 disabled:opacity-40">{lessonQueue.length} lesson{lessonQueue.length === 1 ? "" : "s"}</button>
-              <button type="button" onClick={() => setReviewOpen(true)} disabled={!reviewQueue.length} data-home-reviews className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-300 disabled:opacity-40">{reviewQueue.length} review{reviewQueue.length === 1 ? "" : "s"}</button>
             </div>
             <p className="mt-2 text-xs text-slate-400">
               {reviewQueue.length ? "Reviews are waiting." : nextReview ? `Next review in ${fmtWait(nextReview)}.` : "Reviews start after your first lesson."}
@@ -5736,12 +5915,16 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
           <div className="mt-3 grid grid-cols-2 gap-3 sm:max-w-md">
             <button
               disabled={!lessonQueue.length}
-              onClick={() => setLessonOpen(true)}
+              data-learn-lessons
+              // The same guard as the day's plan (IA-6): while lessons are paused the first tap only asks.
+              onClick={() => { if (plan.lessonsPaused && !lessonAnyway) { setLessonAnyway(true); return; } setLessonAnyway(false); setLessonOpen(true); }}
               className="rounded-2xl border border-pink-400/40 bg-gradient-to-br from-pink-500/30 to-pink-500/5 p-4 text-left transition active:scale-[0.98] disabled:opacity-40"
             >
               <BookOpen size={18} className="text-pink-300" />
-              <div className="mt-2 text-3xl font-black text-white">{lessonQueue.length}</div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-pink-200">Lessons</div>
+              <div className="mt-2 text-3xl font-black text-white">{lessonQueue.length ? (plan.lessonsPaused ? lessonBase(dailyMinutes) : plan.lessonBatch) : 0}</div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-pink-200">Lessons today</div>
+              {lessonQueue.length > 0 && <div className="mt-1 text-[11px] text-pink-100/70">{lessonQueue.length} waiting</div>}
+              {lessonQueue.length > 0 && plan.lessonsPaused && <div className="mt-1 text-[11px] font-semibold text-pink-100" data-lessons-paused>{lessonAnyway ? `Tap again to add ${Math.min(lessonQueue.length, lessonBase(dailyMinutes))} anyway` : plan.pauseNote}</div>}
               {waitingCount > 0 && <div className="mt-1 text-[11px] text-pink-100/70" data-waiting-count>+{waitingCount} waiting on letters</div>}
               {scriptFirst && (() => { const all = scriptOrder(mode); const started = all.filter((i) => stageOf(i.id) > 0).length; return <div className="mt-1 text-[11px] text-pink-100/70" data-script-first-progress>Script first: {started} of {all.length} letter cards started</div>; })()}
             </button>
@@ -5753,6 +5936,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
               <RotateCcw size={18} className="text-cyan-300" />
               <div className="mt-2 text-3xl font-black text-white">{reviewQueue.length}</div>
               <div className="text-xs font-semibold uppercase tracking-wider text-cyan-200">Reviews</div>
+              {plan.catchUp && reviewQueue.length > 0 && <div className="mt-1 text-[11px] text-cyan-100/80" data-learn-catchup>Catch-up: {plan.catchUp.left || plan.catchUp.budget} at a time, most at risk first</div>}
             </button>
           </div>
           <div className="mt-3 flex items-center gap-2 sm:max-w-md" data-practice>
@@ -6367,7 +6551,7 @@ function SentenceSession({ open, onClose, cards, queue, deck, setDeck, mode, log
       logReview(card.id, "sentence", ok ? 3 : 1);
       return { ...d, [card.id]: next, ...(fresh ? { __new: { day, n: n + 1 } } : {}) };
     });
-    logActivity?.({ reviews: 1, reviewsRight: ok ? 1 : 0 });
+    logActivity?.({ reviews: 1, reviewsRight: ok ? 1 : 0, lines: 1, linesRight: ok ? 1 : 0 });
   };
   const next = () => { setPick(null); setIdx(idx + 1); };
   return (
@@ -6727,7 +6911,7 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity }) {
       logReview(card.id, "pattern", ok ? 3 : 1);
       return { ...d, [card.id]: next, ...(!cur ? { __pnew: { day, n: n + 1 } } : {}) };
     });
-    logActivity?.({ reviews: 1, reviewsRight: ok ? 1 : 0 });
+    logActivity?.({ reviews: 1, reviewsRight: ok ? 1 : 0, lines: 1, linesRight: ok ? 1 : 0 });
   };
   return (
     <Modal open onClose={onClose} title={`Thai patterns · ${idx + 1} / ${line.length}`} dismissible={false}>
@@ -8895,10 +9079,11 @@ const fmtDue = (t) => {
   const d = Math.round((t - Date.now()) / DAY);
   return d <= 0 ? "now" : d === 1 ? "tomorrow" : `in ${d} days`;
 };
-const writeDueAt = (w) => (w ? w.last + fsrsInterval(w.S) * DAY : 0);
-/** Started glyphs whose write track is due, or that have never been traced cleanly. */
+const writeDueAt = (w) => (w ? w.due ?? w.last + fsrsInterval(w.S) * DAY : 0);
+/** Started glyphs whose write track is due, or that have never been traced cleanly. Vacation freezes the clock (S6). */
 function writeDue(srs, mode, now = Date.now()) {
-  return traceTargets(mode).filter((t) => srs[t.id] && writeDueAt(srs[t.id].write) <= now);
+  const at = Math.min(now, runtimePrefs.vacationSince ?? Infinity);
+  return traceTargets(mode).filter((t) => srs[t.id] && writeDueAt(srs[t.id].write) <= at);
 }
 
 function renderGlyphMask(g, script, extraStroke = 0, px = TRACE_FONT_PX, base = TRACE_BASELINE) {
@@ -10631,8 +10816,8 @@ const laoTileHint = (ch) => {
 
 const emptyBridge = () => Object.fromEntries(BRIDGE_LAWS.map((l) => [l.id, [0, 0]]));
 // Each law gets an FSRS track once you first try it; due laws come back like any review.
-const lawDueAt = (t) => t.last + fsrsInterval(t.S) * DAY;
-const lawsDue = (sched, now = Date.now(), open = null) => BRIDGE_LAWS.filter((l) => sched[l.id] && lawDueAt(sched[l.id]) <= now && (!open || open.has(l.id))).sort((a, b) => lawDueAt(sched[a.id]) - lawDueAt(sched[b.id]));
+const lawDueAt = (t) => t.due ?? t.last + fsrsInterval(t.S) * DAY;
+const lawsDue = (sched, now = Date.now(), open = null) => { const at = Math.min(now, runtimePrefs.vacationSince ?? Infinity); return BRIDGE_LAWS.filter((l) => sched[l.id] && lawDueAt(sched[l.id]) <= at && (!open || open.has(l.id))).sort((a, b) => lawDueAt(sched[a.id]) - lawDueAt(sched[b.id])); };
 const nextNewLaw = (sched, open = null) => BRIDGE_LAWS.find((l) => !sched[l.id] && (!open || open.has(l.id))) || null;
 
 /**
@@ -15101,18 +15286,25 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "decode") { setTab("lab"); setLabTab("decode"); }
     if (kind === "sprint") { setTab("lab"); setLabTab("sprint"); }
     if (kind === "passport") { setTab("lab"); setLabTab("passport"); }
+    if (kind === "story") { setTab("read"); setReadTab("library"); }
     window.scrollTo?.(0, 0);
   };
   const [inspect, setInspect] = useState(null);
   // Vacation (B3): reviews stop coming due and the streak holds. Coming back moves every due date
   // forward by the time away, and marks those days as rest days.
+  // Every schedule store moves on by the time away: cards, sentences, production, and the write and
+  // Mekong-law tracks (S6).
+  const shiftAway = (since, now) => {
+    setSrs((d) => writeShift(vacationShift(d, since, now), since, now));
+    setSentSrs((d) => vacationShift(d, since, now));
+    setProdSrs((d) => vacationShift(d, since, now));
+    setBridgeSched((d) => lawShift(d || {}, since, now));
+  };
   const toggleVacation = () => {
     const since = prefs.vacation?.since;
     if (since == null) { setPref("vacation", { since: Date.now() }); return; }
     const now = Date.now();
-    setSrs((d) => vacationShift(d, since, now));
-    setSentSrs((d) => vacationShift(d, since, now));
-    setProdSrs((d) => vacationShift(d, since, now));
+    shiftAway(since, now);
     setLog((prev) => {
       const next = { ...prev };
       for (let i = 0; todayKey(calendarDay(since, i)) < todayKey(now); i += 1) { const k = todayKey(calendarDay(since, i)); next[k] = { ...(next[k] || {}), rest: 1 }; }
@@ -15129,6 +15321,7 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "sprint") return <OneMinuteSprint mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />;
     if (kind === "decode") return <SoundItOut mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />;
     if (kind === "sign") return <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} />;
+    if (kind === "story") return <LanternLibrary mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} />;
     return null;
   };
 
@@ -15267,6 +15460,8 @@ function SuvarnaKaniApp({ boot }) {
       <main className="mx-auto max-w-6xl px-4 py-5">
         {["today", "learn", "me"].includes(tab) && (
           <Shrine key={tab} view={tab} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
+            comeback={marks.comeback || null} setComeback={(c) => setMarks((m) => ({ ...m, comeback: c }))} welcomeBack={marks.welcomeBack || null}
+            onWelcomeBack={(choice, since) => { if (choice === "spread") { shiftAway(since, Date.now()); setMarks((m) => ({ ...m, comeback: null, welcomeBack: todayKey() })); } else setMarks((m) => ({ ...m, welcomeBack: todayKey() })); }}
             renderTool={renderTool} onGoLearn={() => { setTab("learn"); window.scrollTo?.(0, 0); }} sessionOnOpen={tab === "today" && sessionNow} onSessionOpened={() => setSessionNow(false)} />
         )}
         {tab === "me" && (
@@ -15378,4 +15573,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
