@@ -1897,7 +1897,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   const lapses = (n) => ({ fsrs: { read: { S: 1, D: 5, last: 0, lapses: n } } });
   check(T.isLeech({ stage: 2, ...lapses(T.LEECH_LAPSES) }) && !T.isLeech({ stage: 2, ...lapses(T.LEECH_LAPSES - 1) }), `${T.LEECH_LAPSES} misses make a leech, one fewer doesn't`);
   check(!T.isLeech({ stage: 5, ...lapses(9) }) && !T.isLeech({ stage: 2, leechCleared: true, ...lapses(9) }), "a burned or cleared card isn't a leech");
-  eq(T.lapsesOf({ fsrs: { read: { lapses: 2 }, second: { lapses: 3 } } }), 5, "misses count across tracks");
+  eq(T.lapsesOf({ fsrs: { read: { lapses: 2 }, second: { lapses: 3 } } }), 3, "misses count on the most-missed track, not summed (SRS-4)");
   // 5. Tone diagnosis names the right tone for every word and every wrong pick.
   const toned = T.courseItems("th").filter((i) => i.tier !== "glyph" && i.tone?.length && T.TONES[i.tone[0]]);
   const badDiag = [];
@@ -2355,6 +2355,91 @@ for (const mode of ["th", "lo"]) {
   eq(JSON.parse(store["suvarnakani.v1"]).a, 2, "K4: and this window's older copy isn't written over it");
   check(T.checkStale(), "K4: the window stays stopped until it reloads");
   globalThis.window = prevWindow;
+}
+
+// Wave 4, PR 1 (0.64): smarter grading (S8), personal memory (S9) and session steps (S7).
+{
+  const DAY = 86400000;
+  const at = new Date(2026, 10, 20, 9, 0).getTime();
+  // S8, SRS-11: answer speed. Your usual time per kind of card is the median of your last right readings.
+  const usual = Array(12).fill(3000);
+  eq(T.speedClass(1000, [3000]), "normal", "S8: under 10 timed answers, speed doesn't change the grade");
+  eq(T.speedClass(1000, usual), "fast", "S8: well under your usual time is fast");
+  eq(T.speedClass(3200, usual), "normal", "S8: about your usual time is normal");
+  eq(T.speedClass(7000, usual), "slow", "S8: over twice your usual time is slow");
+  eq(T.speedClass(12000, []), "slow", "S8: over 10 seconds is slow even with no history");
+  eq(T.speedClass(undefined, usual), "normal", "S8: an untimed answer is normal");
+  let sp = {};
+  for (let i = 0; i < 50; i += 1) sp = T.noteSpeed(sp, "vocab", 1000 + i);
+  check(sp.vocab.length === T.SPEED_KEEP && sp.vocab[0] === 1010, `S8: the last ${T.SPEED_KEEP} times are kept`);
+  eq(T.noteSpeed({}, "glyph", 90000), {}, "S8: an answer left on screen for minutes isn't a time");
+  eq(T.reviewGrades({ read: true }, { speed: "fast" }).read, 4, "S8: a fast right reading is Easy");
+  eq(T.reviewGrades({ read: true }, { speed: "normal" }).read, 3, "S8: a right reading is Good");
+  eq(T.reviewGrades({ read: true }, { speed: "slow" }).read, 2, "S8: a slow right reading is Hard");
+  eq(T.reviewGrades({ read: true, guessed: true }, { speed: "fast" }).read, 2, "S8: I guessed stays Hard, however fast");
+  eq(T.reviewGrades({ read: true, typo: true }).read, 2, "S8: I mistyped stays Hard");
+  eq(T.reviewGrades({ read: false }, { speed: "fast" }).read, 1, "S8: a miss is Again");
+  eq(T.reviewGrades({ second: true }, { kind: "length" }).second, 2, "S8: a right two-way pick (long or short) is Hard: half of guesses land");
+  eq(T.reviewGrades({ second: true }, { kind: "length", speed: "fast" }).second, 3, "S8: a fast two-way pick is Good");
+  eq(T.reviewGrades({ second: true }, { kind: "tone" }).second, 3, "S8: a right tone pick is Good");
+  eq(T.reviewGrades({ spell: true, guessed: true }).spell, 2, "S8: a guessed spelling is Hard");
+  eq(T.reviewGrades({ read: true }), { read: 3, second: null, spell: null }, "S8: a track not asked has no grade");
+  // S8, SRS-4: misses. The first answer on a new card isn't a lapse; a relearn or a second miss the same day isn't either.
+  eq(T.fsrsUpdate(null, 1, at).lapses, 0, "S8: missing a brand-new card isn't a lapse");
+  const tr = { S: 10, D: 5, last: at - 10 * DAY, lapses: 0 };
+  eq(T.fsrsUpdate(tr, 1, at).lapses, 1, "S8: missing a known card is a lapse");
+  eq(T.fsrsUpdate(tr, 1, at, { lapse: false }).lapses, 0, "S8: unless the caller says not to count it");
+  const known = { stage: 3, next: 0, ladder: null, grad: true, fsrs: { read: tr } };
+  const m1 = T.scheduleItem(known, { read: 1 }, at, { ladder: true });
+  eq(m1.fsrs.read.lapses, 1, "S8: a review miss counts one lapse");
+  const m2 = T.scheduleItem(m1, { read: 1 }, at + 11 * 60000, { ladder: true });
+  eq(m2.fsrs.read.lapses, 1, "S8: missing the 10-minute relearn too doesn't count again");
+  const m3 = T.scheduleItem({ ...m2, relearn: false }, { read: 1 }, at + 3 * 3600000, { ladder: true });
+  eq(m3.fsrs.read.lapses, 1, "S8: nor does a third miss the same day");
+  const m4 = T.scheduleItem({ ...m3, relearn: false }, { read: 1 }, at + DAY, { ladder: true });
+  eq(m4.fsrs.read.lapses, 2, "S8: a miss on another day counts");
+  // S8, BUGR-11: a cleared leech comes back after 2 more misses, not never.
+  const lap = (n, extra = {}) => ({ stage: 2, fsrs: { read: { S: 1, D: 5, last: 0, lapses: n } }, ...extra });
+  check(!T.isLeech(lap(5, { leechAt: 4 })) && T.isLeech(lap(4 + T.LEECH_AGAIN, { leechAt: 4 })), `S8: a cleared leech is flagged again after ${T.LEECH_AGAIN} more misses`);
+  check(!T.isLeech(lap(9, { leechCleared: true })), "S8: an old cleared flag alone doesn't flag the card");
+  eq(T.migrateLeech(lap(9, { leechCleared: true })), lap(9, { leechAt: 9 }), "S8: an old cleared flag becomes a count of misses so far");
+  eq(T.migrateLeech(lap(3)), lap(3), "S8: other cards are left alone");
+  // S8, SRS-10: a Mekong law moves once per sitting of 4 words.
+  eq([T.lawGrade(4, 4), T.lawGrade(3, 4), T.lawGrade(2, 4), T.lawGrade(1, 1), T.lawGrade(0, 0)], [3, 2, 1, 3, 0], "S8: a sitting is Good when all right, Hard at 3 in 4, Again below");
+  check(T.LAW_SITTING === 4, "S8: a sitting is 4 words, the step's goal");
+  // S9, SRS-8: the memory as it stood is logged with each answer.
+  eq(JSON.stringify(T.reviewExtra({ stage: 3, fsrs: { read: { S: 12.3, D: 5, last: at - 2.5 * DAY } } }, "th", {}, "read", at)), JSON.stringify({ st: 3, sc: "th", S: 12.3, e: 2.5 }), "S9: an answer logs the card's stability and days since");
+  check(T.scheduledAnswer({ S: 5, e: 4, st: 3 }) && !T.scheduledAnswer({ S: 5, e: 4, st: 3, rl: 1 }) && !T.scheduledAnswer({ S: 5, e: 4, st: 1, lad: 1 }) && !T.scheduledAnswer({ st: 3 }), "S9: only settled, scheduled answers fit the model");
+  // Synthetic learners: one forgets twice as fast as the default model, one matches it.
+  let seed = 7;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const learner = (k, n, track = "read") => Array.from({ length: n }, () => {
+    const S = 2 + rand() * 30;
+    const e = S * (0.2 + rand() * 3);
+    return { track, g: rand() < T.fsrsRetrievability(e, k * S) ? 3 : 1, S, e, st: 3 };
+  });
+  eq(T.fitMemory(learner(0.5, T.K_MIN_N - 1)), {}, `S9: under ${T.K_MIN_N} answers there's no fit`);
+  const fast = T.fitMemory(learner(0.5, 1200));
+  check(fast.read && fast.read.k >= 0.35 && fast.read.k <= 0.7, `S9: a learner who forgets faster gets shorter gaps (k ${fast.read?.k})`);
+  const fair = T.fitMemory(learner(1, 1200));
+  check(fair.read && Math.abs(fair.read.k - 1) <= 0.3, `S9: a learner who matches the model keeps about its gaps (k ${fair.read?.k})`);
+  const half = T.fitMemory(learner(0.5, 400));
+  check(half.read.k > fast.read.k && half.read.k < 1, `S9: with fewer answers the fit stays nearer the default (k ${half.read?.k})`);
+  const cal = T.calibration(learner(0.5, 600), {});
+  check(cal[0].track === "read" && cal[0].buckets.every((b) => b.n > 50 && b.obs < b.pred - 0.05), "S9: calibration shows real recall under the expected for that learner, in every bucket");
+  check(T.calibration(learner(0.5, 600), { read: fast.read.k })[0].buckets.every((b) => !b.n || Math.abs(b.obs - b.pred) < 0.12), "S9: with the fitted factor, expected and real recall agree");
+  const due = (k) => { T.setPersonalK(k ? { read: { k } } : {}); const r = T.scheduleItem({ stage: 3, next: 0, ladder: null, grad: true, fsrs: { read: { S: 20, D: 5, last: at - 20 * DAY, lapses: 0 } } }, { read: 3 }, at, { ladder: true }).next; return r; };
+  const gapK = due(0.6) - at;
+  const gap1 = due(null) - at;
+  check(gapK < gap1 * 0.75 && T.trackK("spell") === 1, "S9: a fitted factor shortens that track's gaps and leaves others alone");
+  T.setPersonalK({});
+  // S7, IA-5, IA-10: session steps.
+  const planned = [{ id: "reviews", label: "12 reviews", done: true }, { id: "leech", label: "Tricky items drill: ก ข ค", short: "Tricky items", thai: true, done: false }, { id: "ear", label: "Ear set", short: "Ear", done: false }];
+  eq(T.nextOpenStep(planned, "reviews")?.id, "leech", "S7: after reviews, the next step not done");
+  eq(T.nextOpenStep([{ ...planned[0] }, { ...planned[1], disabled: true }, planned[2]], "reviews")?.id, "ear", "S7: a step that can't run is skipped");
+  eq(T.nextOpenStep([planned[0]], "reviews"), null, "S7: no next step at the end");
+  eq([T.stepButtonLabel(planned[1]), T.stepButtonLabel(planned[2])], ["Tricky items", "Ear set"], "S7: the finish button names the next step briefly, without Thai");
+  check(Object.values(T.STEP_TOOL_ID).every((id) => T.PRACTICE_TOOLS.some((t) => t.id === id && t.intro)), "S7: every session tool has an intro to show once");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
