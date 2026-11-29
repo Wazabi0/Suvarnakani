@@ -44,7 +44,8 @@ async function session(browser, url, label, state, steps) {
   const step = async (name, fn) => {
     where = name;
     try { await fn(); await page.waitForTimeout(300); visited += 1; } catch (e) { problems.push(`${label} @ ${name}: ${e.message.split("\n")[0]}`); }
-    const st = await page.evaluate(() => ({ text: (document.getElementById("root")?.innerText || "").trim().length, sw: document.documentElement.scrollWidth, w: innerWidth, rescue: document.querySelector("[data-recovery]")?.dataset.recovery || "" }));
+    // A phone-sized page widens its layout to fit what overflows, so innerWidth grows with it: measure against the screen.
+    const st = await page.evaluate((w) => ({ text: (document.getElementById("root")?.innerText || "").trim().length, sw: document.documentElement.scrollWidth, w, rescue: document.querySelector("[data-recovery]")?.dataset.recovery || "" }), page.viewportSize().width);
     if (st.text < 20) problems.push(`${label} @ ${name}: the screen is blank`);
     if (st.rescue && !label.startsWith("unreadable")) problems.push(`${label} @ ${name}: the rescue screen opened (${st.rescue})`);
     if (st.sw > st.w + 1) problems.push(`${label} @ ${name}: the page scrolls sideways (${st.sw}px in a ${st.w}px screen)`);
@@ -58,8 +59,22 @@ async function session(browser, url, label, state, steps) {
   const url = `http://127.0.0.1:${server.address().port}/`;
   const browser = await chromium.launch();
   try {
-    await session(browser, url, "fresh", null, async (page, step) => {
+    // A first run: the three questions, the sound check, then the first lesson with its tone
+    // primer and the letter-picking Try beat (S11, H7, L12).
+    await session(browser, url, "fresh", null, async (page, step, label) => {
       await step("onboarding", () => page.getByText(/./).first().waitFor());
+      for (const v of ["th", "none", "12"]) await step(`onboarding ${v}`, () => page.click(`[data-onb-opt="${v}"]`, { timeout: 2000 }));
+      await step("sound check", async () => { await page.click("[data-sound-play]"); await page.click("[data-sound-heard]"); });
+      await step("first lesson", async () => {
+        await page.click("[data-nav=learn]");
+        await page.click("[data-learn-lessons]", { timeout: 2000 });
+        await page.waitForSelector("[data-tone-primer]", { timeout: 2000 });
+        for (let i = 0; i < 3; i += 1) await page.click("[data-primer-next]");
+        await page.click("[data-lesson-try]", { timeout: 2000 });
+        if (!(await page.locator('[data-lesson-try-beat="glyph"]').count())) problems.push(`${label}: the first letter's Try beat doesn't show letters`);
+        await page.click('[data-try-opt="wrong"]');
+        if (!(await page.locator("[data-try-compare]").count())) problems.push(`${label}: a wrong letter isn't shown beside the right one`);
+      });
     });
     // A save with damaged parts opens the app with the damage repaired; an unreadable one opens
     // the rescue screen, which must not overwrite the saved data (K1).
