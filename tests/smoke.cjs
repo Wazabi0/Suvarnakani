@@ -117,6 +117,33 @@ async function session(browser, url, label, state, steps) {
         }
         await page.click("[data-nav=read]");
         for (const r of READ) await step(`read ${r}`, () => page.getByRole("button", { name: r, exact: true }).first().click());
+        // Real sign text (L1, L2, L5): abbreviations and times in the Decoder, written prices and dates, real spacing.
+        if (mode === "th") {
+          await step("decoder signs", async () => {
+            await page.click("[data-nav=read]");
+            await page.getByRole("button", { name: "Decoder", exact: true }).first().click();
+            await page.fill("#decoder-input", "เปิด จ.-ศ. 08.30-16.30 น.");
+            const sp = page.locator("[data-decoder-special]");
+            if ((await sp.count()) < 5) { problems.push(`${label}: the Decoder marked ${await sp.count()} of 5 abbreviations and times`); return; }
+            await sp.nth(1).click();
+            if (!(await page.locator('[data-sign-card="abbr"]').count())) problems.push(`${label}: tapping an abbreviation in the Decoder shows no card`);
+          });
+          await step("clock on the sign", async () => {
+            await page.click("[data-nav=practice]");
+            await page.click("[data-tool=clock]");
+            await page.click('[data-clock-show="sign"]', { timeout: 2000 });
+            if (!(await page.waitForSelector("[data-clock-sign]", { timeout: 2000 }).catch(() => null))) problems.push(`${label}: Market Clock's On the sign view shows no tag`);
+            await page.click('[data-clock-kind="date"]');
+            await page.locator("[data-clock-opt]").first().click({ timeout: 2000 });
+          });
+          await step("street reader spacing", async () => {
+            await page.click("[data-nav=read]");
+            await page.getByRole("button", { name: "Street Reader", exact: true }).first().click();
+            const chip = page.locator("[data-real-spacing]").first();
+            if (!(await chip.count())) { problems.push(`${label}: Street Reader has no Real spacing chip`); return; }
+            await chip.click();
+          });
+        }
         await step("daily session", async () => {
           await page.click("[data-nav=today]");
           const b = page.locator("[data-start-session]").first();

@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.58.0";
+const APP_VERSION = "0.59.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -298,9 +298,10 @@ const TH_FINAL = (c) => {
   if ("จชซฌฎฏฐฑฒดตถทธศษส".includes(c)) return "t";
   return null; // อ ห ฮ never close a syllable
 };
-const TH_CLUSTERS = { กร: "kr", กล: "kl", กว: "kw", ขร: "khr", ขล: "khl", ขว: "khw", คร: "khr", คล: "khl", คว: "khw", ปร: "pr", ปล: "pl", พร: "phr", พล: "phl", ตร: "tr", ดร: "dr", บล: "bl", ฟร: "fr", ฟล: "fl", ทร: "s", จร: "j", ซร: "s", สร: "s", ศร: "s" };
-/* จร reads j only in จริง; elsewhere (จราจร) จ and ร are two syllables (TONE-7). */
-const TH_CLUSTER_ONLY_BEFORE = { จร: "ิง" };
+const TH_CLUSTERS = { กร: "kr", กล: "kl", กว: "kw", ขร: "khr", ขล: "khl", ขว: "khw", คร: "khr", คล: "khl", คว: "khw", ปร: "pr", ปล: "pl", พร: "phr", พล: "phl", ตร: "tr", ดร: "dr", บล: "bl", ฟร: "fr", ฟล: "fl", ทร: "s", จร: "j", ซร: "s", สร: "s", ศร: "s", ผล: "phl" };
+/* จร reads j only in จริง; elsewhere (จราจร) จ and ร are two syllables (TONE-7). ผล is a cluster in
+ * ผลัก (push) but not in ผลิต (phà-lìt) or ผลไม้. */
+const TH_CLUSTER_ONLY_BEFORE = { จร: "ิง", ผล: "ัก" };
 
 /* Vowel templates. O = onset, T = optional tone mark, F = optional final, ! = final required. */
 const TH_TEMPLATES = [
@@ -330,6 +331,8 @@ const TH_SPLITS = {
   เสมอ: ["เส", "มอ"], เฉพาะ: ["เฉ", "พาะ"], เสด็จ: ["เส", "ด็จ"], แผนก: ["แผ", "นก"], อังกฤษ: ["อัง", "กฤษ"], ทฤษฎี: ["ทฤษ", "(ษ)", "ฎี"],
   ประพฤติ: ["ประ", "พฤติ"], ธรรมดา: ["ธรรม", "(ม)", "ดา"], ธรรมชาติ: ["ธรรม", "(ม)", "ชาติ"], บริการ: ["บ", "ริ", "การ"], ไปรษณีย์: ["ไปร", "ษ", "ณีย์"],
   จราจร: ["จ", "รา", "จร"],
+  // Signs (L1, L3)
+  อันตราย: ["อัน", "ต", "ราย"], กรุงเทพมหานคร: ["กรุง", "เทพ", "ม", "หา", "น", "คร"],
 };
 /* Common words outside the course that the spelling rules read wrong (TONE-8, TONE-9), so the
  * Decoder knows them. Their syllables are in TH_SPLITS. */
@@ -1622,7 +1625,24 @@ const GARDEN_SRC = `#food
 วิธี|ວິທີ|wí-thii|way / method|วิธีทำ|how to make it
 ค่า|ຄ່າ|khâa|fee / cost|ค่าแท็กซี่|the taxi fare
 โอกาส|ໂອກາດ|oo-kàat|chance|มีโอกาส|have a chance
-คืน|ຄືນ|khʉʉn|night / give back|คืนนี้|tonight`;
+คืน|ຄືນ|khʉʉn|night / give back|คืนนี้|tonight
+#signs
+ทางเข้า|ທາງເຂົ້າ|thaang-khâo|entrance|ทางเข้าอยู่ไหน|where's the entrance?
+ชาย|ຊາຍ|chaai|men, male (on signs)|ห้องน้ำชาย|men's toilet
+หญิง|ຍິງ|yǐng|women, female (on signs)|ห้องน้ำหญิง|women's toilet
+ดึง|ດຶງ|dʉng|pull|ดึงประตู|pull the door
+ผลัก|ຍູ້|phlàk|push|ผลักประตู|push the door
+ชั้น|ຊັ້ນ|chán|floor, storey|ชั้นสอง|the second floor
+เต็ม|ເຕັມ|tem|full|รถเมล์เต็ม|the bus is full
+ถอด|ຖອດ|thɔ̀ɔt|take off|ถอดรองเท้า|take off your shoes
+ป้าย|ປ້າຍ|pâai|sign, (bus) stop|ป้ายรถเมล์|a bus stop
+กรุณา|ກະລຸນາ|kà-rú-naa|please (on notices)|กรุณารอ|please wait
+โปรด|ໂປດ|pròot|please (formal notices)|โปรดระวัง|please be careful
+ฉุกเฉิน|ສຸກເສີນ|chùk-chə̌ən|emergency|ทางออกฉุกเฉิน|emergency exit
+อันตราย|ອັນຕະລາຍ|an-tà-raai|danger|ห้ามเข้า อันตราย|no entry, danger
+ทิ้ง|ຖິ້ມ|thíng|throw away|ห้ามทิ้งขยะ|no littering
+ขยะ|ຂີ້ເຫຍື້ອ|khà-yà|rubbish|ถุงขยะ|a rubbish bag
+ต้อนรับ|ຕ້ອນຮັບ|tɔ̂ɔn-ráp|welcome, receive|ยินดีต้อนรับ|welcome`;
 
 /* The beds you see, each split into boxes of about 8 to 15 words on one topic,
  * most useful words first. `#bed|title|Thai|Lao|colour`, then `+Box title|words`;
@@ -1690,7 +1710,10 @@ const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳ�
 #work|School and work|โรงเรียนและงาน|ໂຮງຮຽນແລະວຽກ|#818CF8
 +Learning a language|ภาษา คำ ความหมาย ประโยค โรงเรียน แปล ภาษาไทย ฝึก ภาษาอังกฤษ ห้องเรียน สอบ การบ้าน
 +At work|งาน ทำงาน บริษัท ประชุม ลูกค้า เจ้านาย ที่ทำงาน เงินเดือน
-+Ideas and problems|เรื่อง ปัญหา วิธี ตัวอย่าง โอกาส ค่า เสียง ทราบ`;
++Ideas and problems|เรื่อง ปัญหา วิธี ตัวอย่าง โอกาส ค่า เสียง ทราบ
+#signs|Signs and notices|ป้ายและประกาศ|ປ້າຍແລະປະກາດ|#EAB308
++On the door|ทางเข้า ชาย หญิง ดึง ผลัก ชั้น เต็ม ถอด
++Please and don't|ป้าย กรุณา โปรด ฉุกเฉิน อันตราย ทิ้ง ขยะ ต้อนรับ`;
 
 /** Lao spelling written with Thai letters, for the Thai voice and the Thai reading engine. */
 const LAO_TO_THAI = { ກ: "ก", ຂ: "ข", ຄ: "ค", ງ: "ง", ຈ: "จ", ສ: "ส", ຊ: "ซ", ຍ: "ย", ດ: "ด", ຕ: "ต", ຖ: "ถ", ທ: "ท", ນ: "น", ບ: "บ", ປ: "ป", ຜ: "ผ", ຝ: "ฝ", ພ: "พ", ຟ: "ฟ", ມ: "ม", ຢ: "อย", ຣ: "ร", ລ: "ล", ວ: "ว", ຫ: "ห", ອ: "อ", ຮ: "ฮ", ໜ: "หน", ໝ: "หม",
@@ -3610,6 +3633,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.59.0", title: "Real Thai on signs", points: [
+    "The Decoder reads what signs actually print: abbreviations like ถ. ซ. จ.-ศ. พ.ศ. ม.ค. รพ. กทม., prices like ฿350 and 120.-, times like 08.30-16.30 น., dates like 29 พ.ย. 69, and phone numbers. Tap one to see what it stands for and hear it said.",
+    "Market Clock has an On the sign view for prices and times as tags and boards print them, and a new Dates drill: Thai month abbreviations, Buddhist-era years and expiry dates.",
+    "Ten new signs for your first week: doors and lifts, taxis, staff-only doors, fire exits, cash machines, the 7-Eleven shelf, opening hours, a mall, a restroom and a wet floor. Plus a LINE chat with a driver and the Grab app screen.",
+    "A new Word Garden bed, Signs and notices, teaches the 16 words on those signs, from ทางเข้า (entrance) and ดึง / ผลัก (pull / push) to กรุณา (please) and อันตราย (danger).",
+    "Real spacing: once you know 70% of a sign, Street Reader shows it as printed, with no spaces between words. Ride the line always does, and a ride is now ten stops.",
+    "Speech keeps the digits and dots it used to drop, so ราคา 120 บาท is no longer read as ราคา บาท.",
+  ] },
   { v: "0.58.0", title: "When the next level opens", points: [
     "Your level card and the course map now say when the guardian could be ready, for example “Thu ~21:00 if you do each review on time and take 3 more lessons”. It plans around the hours you usually review.",
     "The Ledger has a Pace section: days per level, and when you'd pass Level 9 and start every A1 word at your current pace.",
@@ -4077,7 +4108,7 @@ class SuvarnaMobileAudioEngine {
     const synth = window.speechSynthesis;
     return new Promise((resolve) => {
       const lv = e.lo ? this.laoVoice() : null;
-      const text = lv ? sanitizeLao(e.lo) : sanitizeThai(e.th);
+      const text = lv ? ttsClean(e.lo, "lo") : ttsClean(e.th, "th");
       if (!text || !live()) { resolve(false); return; }
       const u = new SpeechSynthesisUtterance(text);
       this.dress(u, e, !!lv);
@@ -11566,7 +11597,7 @@ const STREET_PACKS = [
   { id: "bts", script: "th", title: "Skytrain station", place: "Bangkok", style: "transit", lines: [
     [{ t: "สถานี", r: "sà-thǎa-nii", m: "station", tone: ["low", "rising", "mid"] }, { t: "สยาม", r: "sà-yǎam", m: "Siam", tone: ["low", "rising"] }],
     [{ t: "ทางออก", id: "v-exit" }, { t: "๓", id: "n-3" }],
-    [{ t: "ห้องน้ำ", id: "v-toilet" }, { t: "ชาย", r: "chaai", m: "men", tone: ["mid"] }, { t: "หญิง", r: "yǐng", m: "women", tone: ["rising"] }],
+    [{ t: "ห้องน้ำ", id: "v-toilet" }, { t: "ชาย", id: "w-signs-2" }, { t: "หญิง", id: "w-signs-3" }],
   ] },
   { id: "shop", script: "th", title: "Convenience store", place: "Bangkok", style: "shop", lines: [
     [{ t: "น้ำ", id: "v-naam" }, { t: "ดื่ม", r: "dʉ̀ʉm", m: "drinking", tone: ["low"] }, { price: true, t: "๑๐", r: "sìp", m: "10", tts: "สิบ" }, { price: true, t: "บาท", id: "v-baht" }],
@@ -11574,7 +11605,7 @@ const STREET_PACKS = [
     [{ t: "เปิด", id: "v-open" }, { price: true, t: "๒๔", r: "yîi-sìp-sìi", m: "24", tts: "ยี่สิบสี่" }, { t: "ชั่วโมง", r: "chûa-moong", m: "hours", tone: ["falling", "mid"] }],
   ] },
   { id: "temple", script: "th", title: "Temple notice", place: "Chiang Mai", style: "temple", lines: [
-    [{ t: "กรุณา", r: "kà-rú-naa", m: "please", tone: ["low", "high", "mid"] }, { t: "ถอด", r: "thɔ̀ɔt", m: "take off", tone: ["low"] }, { t: "รองเท้า", r: "rɔɔng-tháaw", m: "shoes", tone: ["mid", "high"] }],
+    [{ t: "กรุณา", id: "w-signs-10" }, { t: "ถอด", id: "w-signs-8" }, { t: "รองเท้า", r: "rɔɔng-tháaw", m: "shoes", tone: ["mid", "high"] }],
     [{ t: "ห้าม", id: "v-forbid" }, { t: "ถ่าย", r: "thàai", m: "take (a photo)", tone: ["low"] }, { t: "รูป", r: "rûup", m: "picture", tone: ["falling"] }],
   ] },
   { id: "market", script: "lo", title: "Morning market", place: "Vientiane", style: "market", lines: [
@@ -11590,6 +11621,21 @@ const STREET_PACKS = [
     [{ t: "ขอบคุณ", id: "v-thanks" }, { t: "ครับ", id: "p-khrap" }],
     [{ t: "ไม่เป็นไร", id: "p-mai-pen-rai" }, { t: "ค่ะ", id: "p-kha" }],
   ] },
+  // Screens (L3, RWB-6): a LINE chat with a driver, with the spellings people type, and the Grab app.
+  { id: "line-th", script: "th", title: "LINE chat", place: "Your phone", style: "chat", speakers: ["Driver", "You", "Driver", "You", "Driver"], lines: [
+    [{ t: "ถึง", id: "s-thueng" }, { t: "แล้ว", id: "w-grammar-10" }, { t: "ครับ", id: "p-khrap" }],
+    [{ t: "รอ", id: "w-verbs-19" }, { t: "แป๊บ", r: "pɛ́p", m: "a moment (casual)", tone: ["high"] }, { t: "นะ", id: "p-na" }, { t: "ครับ", id: "p-khrap" }],
+    [{ t: "คับ", r: "kháp", m: "ครับ as people type it in chats", tone: ["high"] }, { t: "โอเค", r: "oo-khee", m: "OK", tone: ["mid", "mid"] }],
+    [{ t: "ขอบคุณ", id: "v-thanks" }, { t: "ครับ", id: "p-khrap" }, { t: "555", r: "hâa-hâa-hâa", m: "hahaha (5 is ห้า, hâa)", tts: "ฮ่าฮ่าฮ่า", num: true }],
+    [{ t: "ได้", id: "p-dai" }, { t: "เลย", id: "w-core-10" }, { t: "จ้า", r: "jâa", m: "sure, OK (casual)", tone: ["falling"] }],
+  ] },
+  { id: "grab-th", script: "th", title: "Grab app", place: "Your phone", style: "chat", lines: [
+    [{ t: "ยืนยัน", r: "yʉʉn-yan", m: "confirm", tone: ["mid", "mid"] }, { t: "การ", r: "kaan", m: "the act of (makes a noun)", tone: ["mid"] }, { t: "จอง", r: "jɔɔng", m: "book, reserve", tone: ["mid"] }],
+    [{ t: "ยกเลิก", r: "yók-lə̂ək", m: "cancel", tone: ["high", "falling"] }],
+    [{ t: "คนขับ", r: "khon-khàp", m: "driver", tone: ["mid", "low"] }, { t: "กำลัง", id: "w-grammar-12" }, { t: "มา", id: "v-maa" }],
+    [{ t: "คนขับ", r: "khon-khàp", m: "driver", tone: ["mid", "low"] }, { t: "ถึง", id: "s-thueng" }, { t: "แล้ว", id: "w-grammar-10" }],
+    [{ t: "ค่า", id: "w-core-49" }, { t: "โดยสาร", r: "dooi-sǎan", m: "passenger", tone: ["mid", "rising"] }, { price: true, t: "120", r: "nʉ̀ng-rɔ́ɔi-yîi-sìp", m: "120", tts: "หนึ่งร้อยยี่สิบ", num: true }, { price: true, t: "บาท", id: "v-baht" }],
+  ] },
   { id: "talk-lo", script: "lo", title: "Market chat", place: "Luang Prabang", style: "chat", speakers: ["You", "Seller", "You", "Seller", "You"], lines: [
     [{ t: "ສະບາຍດີ", id: "v-hello" }, { t: "ເຈົ້າ", id: "p-khrap", m: "polite particle / yes" }],
     [{ t: "ສະບາຍດີ", id: "v-hello" }, { t: "ແຊບ", id: "v-saep" }, { t: "ເດີ", id: "p-na" }],
@@ -11602,15 +11648,17 @@ const STREET_PACKS = [
 /* ---------------------------------------------------------------------------
  * More signs (D24). Written compactly: words separated by spaces; a word the
  * course or the garden knows needs nothing else, others are word=reading=meaning.
- * $50 is a price in Thai or Lao digits, #50 a plain number, and "::" starts the
- * line's English gloss (used by Ride the line).
+ * $50 is a price as most tags print it, in 0-9; $$50 in Thai or Lao digits, as
+ * old carts and temples write it (RWB-2); #50 a plain number. A word with dots or
+ * digits (จ.-ศ., 08.30-16.30, ฿35, 120.-) is read by readSignText. "::" starts
+ * the line's English gloss (used by Ride the line).
  * ------------------------------------------------------------------------- */
 const SIGN_SRC = [
   { id: "cart", script: "th", title: "Street food cart", place: "Bangkok", style: "worn", src: `
-ข้าวมันไก่=khâaw-man-kài=chicken rice $50 $บาท :: Chicken rice, 50 baht
-ก๋วยเตี๋ยว หมู $60 $บาท :: Pork noodle soup, 60 baht
-พิเศษ=phí-sèet=large (special) $70 $บาท :: Large size, 70 baht
-น้ำเปล่า=náam-plàao=plain water $10 $บาท :: Plain water, 10 baht` },
+ข้าวมันไก่=khâaw-man-kài=chicken rice $$50 $บาท :: Chicken rice, 50 baht
+ก๋วยเตี๋ยว หมู $$60 $บาท :: Pork noodle soup, 60 baht
+พิเศษ=phí-sèet=large (special) $$70 $บาท :: Large size, 70 baht
+น้ำเปล่า=náam-plàao=plain water $$10 $บาท :: Plain water, 10 baht` },
   { id: "road", script: "th", title: "Road sign", place: "Bangkok", style: "road", src: `
 ถนน สุขุมวิท=sù-khǔm-wít=Sukhumvit :: Sukhumvit Road
 ซอย=sɔɔi=lane (soi) #11 :: Soi 11
@@ -11623,8 +11671,8 @@ const SIGN_SRC = [
 เปิด #8 โมง=moong=o'clock เช้า=cháao=morning :: Opens at 8 in the morning` },
   { id: "hospital", script: "th", title: "Hospital", place: "Bangkok", style: "hospital", src: `
 โรงพยาบาล :: Hospital
-ฉุกเฉิน=chùk-chə̌n=emergency :: Emergency
-ทางเข้า=thaang-khâo=entrance :: Entrance
+ฉุกเฉิน :: Emergency
+ทางเข้า :: Entrance
 แผนก=phà-nɛ̀ɛk=department ทันตกรรม=than-tà-kam=dentistry (teeth) :: Dental department` },
   { id: "nightmarket", script: "th", title: "Night market", place: "Bangkok", style: "neon", src: `
 ตลาด กลางคืน=klaang-khʉʉn=night :: Night market
@@ -11635,7 +11683,7 @@ const SIGN_SRC = [
 ซื้อ #1 แถม=thɛ̌ɛm=get free #1 :: Buy one, get one free
 วันนี้ เท่านั้น=thâo-nán=only :: Today only` },
   { id: "busstop", script: "th", title: "Bus stop", place: "Bangkok", style: "transit", src: `
-ป้าย=pâai=sign / stop รถเมล์=rót-mee=bus :: Bus stop
+ป้าย รถเมล์=rót-mee=bus :: Bus stop
 สาย=sǎai=line / route #29 :: Route 29
 ไป หมอชิต=mɔ̌ɔ-chít=Mo Chit :: To Mo Chit` },
   { id: "hotel", script: "th", title: "Hotel front desk", place: "Krabi", style: "cafe", src: `
@@ -11653,7 +11701,58 @@ const SIGN_SRC = [
   { id: "parking", script: "th", title: "Parking notice", place: "Khon Kaen", style: "road", src: `
 ห้าม จอด รถ :: No parking
 จอด ได้=dâai=can #2 ชั่วโมง :: Parking for two hours
-ที่=thîi=place จอด รถ ชั้น=chán=floor #3 :: Car park on floor 3` },
+ที่=thîi=place จอด รถ ชั้น #3 :: Car park on floor 3` },
+  // The signs of a first week (L3, RWB-6): doors, taxis, no-go doors, fire exits, cash machines,
+  // the 7-Eleven shelf, opening hours, a mall, a restroom and a wet floor.
+  { id: "doors", script: "th", title: "Doors and lifts", place: "Bangkok", style: "hospital", src: `
+ดึง :: Pull
+ผลัก :: Push
+ลิฟต์=líp=lift ชั้น #5 :: Lift to floor 5
+บันได=ban-dai=stairs หนี=nǐi=escape ไฟ :: Fire stairs` },
+  { id: "taxi", script: "th", title: "Taxi", place: "Bangkok", style: "banner", src: `
+ว่าง :: Free, for hire (the red light on a taxi)
+แท็กซี่ มิเตอร์=mí-təə=meter :: Metered taxi
+ค่า โดยสาร=dooi-sǎan=passenger เริ่มต้น=rə̂əm-tôn=starting at ฿35 :: Fares from 35 baht` },
+  { id: "nogo", script: "th", title: "Staff only", place: "Bangkok", style: "road", src: `
+ห้าม เข้า :: No entry
+เฉพาะ พนักงาน=phá-nák-ngaan=staff :: Staff only
+ห้าม สูบ=sùup=smoke บุหรี่=bù-rìi=cigarette :: No smoking
+ปิด ปรับปรุง=pràp-prung=renovate :: Closed for renovation` },
+  { id: "fire", script: "th", title: "Fire exit", place: "Chiang Mai", style: "green", src: `
+ทางออก ฉุกเฉิน :: Emergency exit
+ทางหนีไฟ=thaang-nǐi-fai=fire escape :: Fire escape
+ห้าม ใช้ ลิฟต์=líp=lift เมื่อ เกิด=kə̀ət=happen ไฟไหม้=fai-mâi=fire :: Don't use the lift in a fire` },
+  { id: "atm", script: "th", title: "Cash machine", place: "Pattaya", style: "market", src: `
+ถอน=thɔ̌ɔn=withdraw เงิน :: Withdraw cash
+ฝาก=fàak=deposit เงิน :: Deposit cash
+ยอด=yɔ̂ɔt=total เงิน คงเหลือ=khong-lʉ̌a=remaining :: Balance
+กรุณา ใส่ รหัส=rá-hàt=code (PIN) :: Please enter your PIN` },
+  { id: "seven", script: "th", title: "7-Eleven shelf", place: "Bangkok", style: "shop", src: `
+น้ำ ดื่ม ฿7 :: Drinking water, 7 baht
+ขนมปัง=khà-nǒm-pang=bread 25.- :: Bread, 25 baht
+นม เย็น 15.- :: Cold milk, 15 baht
+ซื้อ #2 ชิ้น ลด #10% :: Buy two, 10% off
+อุ่น=ùn=warm (heat up) ไหม คะ :: Shall I heat it up?
+รับ=ráp=take ถุง ไหม คะ :: Do you want a bag?` },
+  { id: "hours", script: "th", title: "Opening hours", place: "Khon Kaen", style: "cafe", src: `
+เวลา ทำการ=tham-kaan=open for business :: Opening hours
+จ.-ศ. 08.30-16.30 น. :: Monday to Friday, 8:30 a.m. to 4:30 p.m.
+ส. 09.00-12.00 น. :: Saturday, 9 a.m. to noon
+ปิด ทุก วันอาทิตย์ :: Closed every Sunday` },
+  { id: "mall", script: "th", title: "Mall directory", place: "Bangkok", style: "transit", src: `
+ยินดี=yin-dii=glad ต้อนรับ :: Welcome
+ชั้น #1 ร้านค้า=ráan-kháa=shops :: Floor 1: shops
+ชั้น #4 ศูนย์อาหาร=sǔun-aa-hǎan=food court :: Floor 4: food court
+ชั้น #5 โรงหนัง=roong-nǎng=cinema :: Floor 5: cinema` },
+  { id: "toilet", script: "th", title: "Restroom", place: "Ayutthaya", style: "river", src: `
+ห้องน้ำ ชาย :: Men's toilet
+ห้องน้ำ หญิง :: Women's toilet
+กรุณา ทิ้ง กระดาษ ลง ถัง=thǎng=bin :: Please put the paper in the bin
+ห้าม ทิ้ง ขยะ :: No littering` },
+  { id: "careful", script: "th", title: "Wet floor", place: "Phuket", style: "banner", src: `
+ระวัง พื้น=phʉ́ʉn=floor ลื่น=lʉ̂ʉn=slippery :: Caution, slippery floor
+อันตราย ห้าม เข้า :: Danger, no entry
+โปรด ระวัง ขั้น=khân=step บันได=ban-dai=stairs :: Please mind the step` },
   { id: "lo-road", script: "lo", title: "Road sign", place: "Vientiane", style: "road", src: `
 ຖະໜົນ ລ້ານຊ້າງ=laan xang=Lane Xang :: Lane Xang Avenue
 ໄປ ສະໜາມບິນ :: To the airport
@@ -11688,12 +11787,21 @@ const signGlossary = new Map();
 function signToken(raw, script) {
   if (/^[#$]/.test(raw)) {
     const price = raw[0] === "$";
-    const body = raw.slice(1);
+    const own = raw.startsWith("$$");
+    const body = raw.slice(own ? 2 : 1);
     if (!/^\d/.test(body)) return { ...signToken(body, script), price };
     const n = Number(body.replace(/\D/g, ""));
     const pct = body.endsWith("%");
     const words = numberWords(n, script) + (pct ? (script === "lo" ? "ເປີເຊັນ" : "เปอร์เซ็นต์") : "");
-    return { t: price ? toScriptDigits(n, script) + (pct ? "%" : "") : body, r: numberRoman(n, script) + (pct ? " per-sen" : ""), m: body.replace(/\B(?=(\d{3})+(?!\d))/g, ","), tts: script === "lo" ? laoToThai(words) : words, price, num: true };
+    const shown = /^\d{4,}$/.test(body) ? body.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : body;
+    return { t: own ? toScriptDigits(n, script) + (pct ? "%" : "") : shown, r: numberRoman(n, script) + (pct ? " per-sen" : ""), m: body.replace(/\B(?=(\d{3})+(?!\d))/g, ","), tts: script === "lo" ? laoToThai(words) : words, price, num: true };
+  }
+  // Abbreviations, times and written prices (จ.-ศ., 08.30-16.30 น., ฿35, 120.-) read as a sign reads them (L1).
+  if (script === "th" && !raw.includes("=") && /[0-9๐-๙]|[ก-ฮ]\.|ฯ/.test(raw)) {
+    const rd = readSignText(raw);
+    const r = rd.tokens.map((t) => (t.kind === "abbr" ? (t.absorbed ? "" : t.sense?.roman) : t.kind === "dash" ? (t.say ? "thʉ̌ng" : "") : t.roman || "")).filter(Boolean).join(" ");
+    const m = rd.tokens.map((t) => (t.kind === "abbr" ? (t.absorbed ? "" : t.sense?.meaning.replace(/ \(.*\)$/, "")) : t.kind === "dash" ? (t.say ? "to" : "") : t.numKind === "time" ? fmtClock(t.h % 24, t.m) : t.meaning || "")).filter(Boolean).join(" ");
+    return { t: raw, r, m, tts: rd.speech, num: rd.tokens.some((t) => t.kind === "num"), price: rd.tokens.some((t) => t.numKind === "price") };
   }
   const [w, r, m] = raw.split("=");
   if (r) signGlossary.set(w, [r, m]);
@@ -11713,7 +11821,13 @@ function signToken(raw, script) {
 /** Space-separated words; a meaning may hold spaces, so words without Thai or Lao letters join the word before them. */
 function tokenizeLine(body, script) {
   const parts = [];
-  body.trim().split(/\s+/).forEach((x) => { if (parts.length && parts[parts.length - 1].includes("=") && !/[ก-๛຀-໿]/.test(x) && !/^[#$]/.test(x)) parts[parts.length - 1] += ` ${x}`; else parts.push(x); });
+  body.trim().split(/\s+/).forEach((x) => {
+    const last = parts[parts.length - 1];
+    if (parts.length && last.includes("=") && !/[ก-๛຀-໿]/.test(x) && !/^[#$฿0-9]/.test(x)) parts[parts.length - 1] += ` ${x}`;
+    // "16.30 น." is one reading: the น. belongs to the time.
+    else if (parts.length && x === "น." && /[0-9๐-๙]$/.test(last)) parts[parts.length - 1] += ` ${x}`;
+    else parts.push(x);
+  });
   return parts.map((raw) => signToken(raw, script));
 }
 function parseSign(pack) {
@@ -11811,6 +11925,7 @@ const readFloorSecs = (letters) => Math.max(3, (letters / READ_MAX_CPM) * 60);
 /** Story reads that could be real: older saves may hold a double-tap record. */
 const realReads = (reads = []) => reads.filter((r) => r && r.cpm > 0 && r.cpm <= READ_MAX_CPM);
 const STREET_MIN_SECS = 1.5;
+const REAL_SPACING_AT = 70;
 const streetBestOf = (b) => (Number.isFinite(b) && b >= STREET_MIN_SECS ? b : null);
 
 function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, lessonGate = null, pinned = [], onPin }) {
@@ -11825,7 +11940,9 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
   const [sel, setSel] = useState(null);
   const [timer, setTimer] = useState({ start: null, last: null });
   const [, tick] = useState(0);
-  useEffect(() => { setSel(null); setTimer({ start: null, last: null }); }, [pid]);
+  // Real spacing (L5): the sign as printed, one run of Thai. It turns on by itself at 70% known; the chip overrides.
+  const [spacingPick, setSpacingPick] = useState(null);
+  useEffect(() => { setSel(null); setTimer({ start: null, last: null }); setSpacingPick(null); }, [pid]);
   useEffect(() => {
     if (!timer.start) return undefined;
     const id = setInterval(() => tick((n) => n + 1), 200);
@@ -11840,6 +11957,7 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
   const words = tokens.filter((t) => !t.price);
   const known = (t) => t.item && (srs[t.item.id]?.stage || 0) >= 1;
   const knownPct = Math.round((words.filter(known).length / words.length) * 100);
+  const realSpacing = pack.script === "th" && (spacingPick ?? knownPct >= REAL_SPACING_AT);
   const font = pack.script === "lo" ? '"Noto Sans Lao", "Phetsarath OT", sans-serif' : style.font || '"Kanit", "Noto Sans Thai", sans-serif';
   const selTok = sel != null ? tokens[sel] : null;
   const audio = getAudio();
@@ -11878,12 +11996,14 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
           <div className="flex items-center gap-3">
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-emerald-400" style={{ width: `${knownPct}%` }} /></div>
             <span className="text-sm text-slate-300">You can read <b className="text-white">{knownPct}%</b> of this</span>
+            {pack.script === "th" && <button type="button" data-real-spacing={realSpacing ? "1" : "0"} aria-pressed={realSpacing} onClick={() => setSpacingPick(!realSpacing)} className={`min-h-[36px] shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${realSpacing ? "border-amber-400 bg-amber-500/20 text-amber-100" : "border-white/15 text-slate-300"}`}>Real spacing</button>}
           </div>
+          {realSpacing && spacingPick == null && <p className="-mt-1 text-xs text-slate-400">You know most of this sign, so it's shown as printed: no spaces between words. Tap where you think a word starts.</p>}
           <div className="rounded-3xl p-5 shadow-2xl sm:p-7" style={{ background: style.card, border: `1px solid ${style.border}`, fontFamily: font }}>
             <div className="mb-3 text-xs uppercase tracking-[0.2em]" style={{ color: style.accent, fontFamily: UI_FONT }}>{pack.place}</div>
             <div className="space-y-2">
               {pack.lines.map((line, li) => (
-                <div key={li} className="flex flex-wrap items-baseline gap-x-1 gap-y-1 border-b border-dashed pb-2 last:border-0" style={{ borderColor: style.border }}>
+                <div key={li} className={`flex flex-wrap items-baseline ${realSpacing ? "gap-x-0" : "gap-x-1"} gap-y-1 border-b border-dashed pb-2 last:border-0`} style={{ borderColor: style.border }}>
                   {pack.speakers && <span className="mr-2 w-16 shrink-0 text-xs font-bold uppercase tracking-wider" style={{ color: style.accent, fontFamily: UI_FONT }}>{pack.speakers[li]}</span>}
                   {line.map((raw, ri) => {
                     flat += 1;
@@ -11894,11 +12014,12 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
                       <button
                         key={i}
                         onClick={() => { setSel(i); audio.speakHumanVoice(t.tts || t.t, pack.script === "lo" ? t.t : undefined); }}
-                        className={`rounded-md px-0.5 text-3xl leading-[1.6] transition sm:text-4xl ${t.price ? "text-2xl sm:text-3xl" : ""} ${t.price && ri === line.findIndex((x) => x.price) ? "ml-auto" : ""}`}
+                        className={`rounded-md ${realSpacing ? "px-0" : "px-0.5"} text-3xl leading-[1.6] transition sm:text-4xl ${t.price ? "text-2xl sm:text-3xl" : ""} ${t.price && ri === line.findIndex((x) => x.price) ? "ml-auto" : realSpacing && (t.price || t.num) && ri ? "ml-2" : ""}`}
                         style={{
                           color: t.price ? style.accent : style.ink,
                           textShadow: style.glow,
-                          borderBottom: t.price ? "none" : `3px solid ${isKnown ? "#34D399" : "#22D3EE"}`,
+                          // In real spacing only the word you tapped is marked, so the breaks are yours to find.
+                          borderBottom: t.price ? "none" : realSpacing ? `3px solid ${sel === i ? style.accent : "transparent"}` : `3px solid ${isKnown ? "#34D399" : "#22D3EE"}`,
                           background: sel === i ? `${style.accent}33` : "transparent",
                         }}
                       >
@@ -12999,12 +13120,109 @@ function clockPhrase(h, m, script = "th") {
 const fmtClock = (h, m) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 const BE_OFFSET = 543;
 
-function randomPrice() {
-  const r = Math.random();
-  if (r < 0.35) return 5 * (1 + Math.floor(Math.random() * 20));
-  if (r < 0.7) return 10 * (11 + Math.floor(Math.random() * 89));
-  if (r < 0.9) return 50 * (20 + Math.floor(Math.random() * 180));
-  return 100 * (100 + Math.floor(Math.random() * 900));
+function randomPrice(rnd = Math.random) {
+  const r = rnd();
+  if (r < 0.35) return 5 * (1 + Math.floor(rnd() * 20));
+  if (r < 0.7) return 10 * (11 + Math.floor(rnd() * 89));
+  if (r < 0.9) return 50 * (20 + Math.floor(rnd() * 180));
+  return 100 * (100 + Math.floor(rnd() * 900));
+}
+
+/* ---------------------------------------------------------------------------
+ * On the sign (L2, RWB-2): prices, times and dates the way tags, boards and
+ * receipts print them, not spelled out in words. Thai only. Each round says
+ * what to answer, and its reveal reads the text with readSignText.
+ * ------------------------------------------------------------------------- */
+const pad2 = (n) => String(n).padStart(2, "0");
+const pickOf = (rnd, a) => a[Math.floor(rnd() * a.length)];
+function signReading(text) {
+  const r = readSignText(text);
+  const notes = r.tokens.map((t) => t.note).filter(Boolean);
+  return { say: r.speech, roman: r.tokens.map((t) => (t.kind === "abbr" ? (t.absorbed ? "" : t.sense?.roman) : t.roman || (t.kind === "word" ? t.syllables.map((x) => x.roman).filter(Boolean).join("-") : ""))).filter(Boolean).join(" "), tokens: r.tokens, note: notes[0] || "" };
+}
+const SIGN_PRICE_FORMATS = [
+  (n) => `${n} บาท`,
+  (n) => `฿${n}`,
+  (n) => `${n}.-`,
+  (n) => `${toScriptDigits(n)} บาท`,
+  (n) => `${n.toLocaleString("en-US")}.00`,
+];
+function signPriceRound(rnd = Math.random) {
+  const n = randomPrice(rnd);
+  const f = Math.floor(rnd() * SIGN_PRICE_FORMATS.length);
+  const text = SIGN_PRICE_FORMATS[f](n);
+  const rd = signReading(text);
+  const note = f === 3 ? `Thai digits: ${toScriptDigits(n)} is ${n}.` : f === 4 ? "Receipts and tills print satang after the point; .00 means none." : rd.note;
+  return { k: "price", sign: true, answer: String(n), text, say: rd.say, roman: rd.roman, note, sub: "Type the price in baht" };
+}
+/** Four different 24-hour times: the answer, then lookalikes (12 hours off, an hour off, the half hour). */
+function timeOptions(h, m, extra = [], rnd = Math.random) {
+  const opts = [fmtClock(h, m)];
+  const add = (a, b) => { const t = fmtClock(((a % 24) + 24) % 24, b); if (!opts.includes(t) && opts.length < 4) opts.push(t); };
+  extra.forEach(([a, b]) => add(a, b));
+  shuffleWith([[h + 12, m], [h + 1, m], [h, m === 30 ? 0 : 30], [h - 1, m], [h + 6, m]], rnd).forEach(([a, b]) => add(a, b));
+  return shuffleWith(opts, rnd);
+}
+function shuffleWith(list, rnd = Math.random) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i -= 1) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function signTimeRound(rnd = Math.random) {
+  const mins = () => pickOf(rnd, [0, 0, 30, 30, 15, 45]);
+  const hh = (h) => (rnd() < 0.5 ? pad2(h) : String(h));
+  const form = Math.floor(rnd() * 4);
+  let text;
+  let h;
+  let m;
+  let sub;
+  let extra = [];
+  if (form === 0) {
+    h = 6 + Math.floor(rnd() * 6); m = mins();
+    text = `เปิด ${hh(h)}.${pad2(m)} น.`; sub = "When does it open?";
+  } else if (form === 1) {
+    h = Math.floor(rnd() * 24); m = mins();
+    text = `${toScriptDigits(`${pad2(h)}.${pad2(m)}`)} น.`; sub = "Which time is it?";
+  } else if (form === 2) {
+    const h1 = 7 + Math.floor(rnd() * 4);
+    const m1 = pickOf(rnd, [0, 30]);
+    h = 15 + Math.floor(rnd() * 7); m = mins();
+    text = `จ.-ศ. ${hh(h1)}.${pad2(m1)}-${hh(h)}.${pad2(m)} น.`; sub = "When does it close?";
+    extra = [[h1, m1]];
+  } else {
+    h = 17 + Math.floor(rnd() * 7); m = mins();
+    text = `ปิด ${hh(h)}.${pad2(m)} น.`; sub = "When does it close?";
+  }
+  const rd = signReading(text);
+  const t = rd.tokens.filter((x) => x.numKind === "time").pop();
+  return { k: "time", sign: true, h, m, answer: fmtClock(h, m), opts: timeOptions(h, m, extra, rnd), text, sub, say: rd.say, roman: rd.roman, everyday: t?.everyday || null, note: form === 2 ? "จ.-ศ. is Monday to Friday; the dash reads ถึง (to)." : form === 1 ? "Thai digits: the same 24-hour time." : "น. after a time is นาฬิกา: the 24-hour clock." };
+}
+const westernDate = (d, m, y) => `${d ? `${d} ` : ""}${MONTHS[m - 1]} ${y}`;
+/** Months whose short forms look alike (ก.พ. ก.ค. ก.ย., ม.ค. มี.ค. มิ.ย., พ.ค. พ.ย.), for wrong options. */
+const lookalikeMonths = (m) => TH_MONTHS.map((x, i) => i + 1).filter((i) => i !== m && TH_MONTHS[i - 1].abbr[0] === TH_MONTHS[m - 1].abbr[0]);
+function signDateRound(rnd = Math.random) {
+  const ce = 2025 + Math.floor(rnd() * 5);
+  const be = ce + BE_OFFSET;
+  const m = 1 + Math.floor(rnd() * 12);
+  const d = 1 + Math.floor(rnd() * 28);
+  const form = Math.floor(rnd() * 4);
+  const mo = TH_MONTHS[m - 1];
+  const yy = String(be).slice(2);
+  const text = form === 0 ? `${d} ${mo.abbr} ${yy}` : form === 1 ? `วันที่ ${toScriptDigits(d)} ${mo.th} ${toScriptDigits(be)}` : form === 2 ? `EXP ${pad2(m)}/${be}` : `หมดอายุ ${pad2(d)}/${pad2(m)}/${yy}`;
+  const day = form === 2 ? null : d;
+  const answer = westernDate(day, m, ce);
+  const wrong = [
+    ...lookalikeMonths(m).map((x) => westernDate(day, x, ce)),
+    westernDate(day, m, ce + 1), westernDate(day, m, ce - 1),
+    ...(form === 0 || form === 3 ? [westernDate(day, m, 2000 + Number(yy))] : []),
+    ...(form === 3 && d <= 12 && d !== m ? [westernDate(m, d, ce)] : []),
+    westernDate(day, (m % 12) + 1, ce),
+  ];
+  const opts = [answer];
+  shuffleWith(wrong, rnd).forEach((w) => { if (opts.length < 4 && !opts.includes(w)) opts.push(w); });
+  const rd = signReading(text);
+  const note = form === 0 ? `${mo.abbr} is ${mo.th} (${mo.en}); 69-style years are short for 25${yy} BE, which is ${ce}.` : form === 1 ? `${toScriptDigits(be)} is ${be} BE: take away 543 for ${ce}.` : form === 2 ? `EXP gives the month and the year; ${be} BE is ${ce}.` : `หมดอายุ means "expires": day/month/year, with ${yy} short for 25${yy} BE (${ce}).`;
+  return { k: "date", sign: true, answer, opts: shuffleWith(opts, rnd), text, sub: form === 2 || form === 3 ? "When does it expire?" : "Which date is it?", say: rd.say, roman: rd.roman, note };
 }
 
 function ClockFace({ h, m, size = 120 }) {
@@ -13999,11 +14217,17 @@ function MarketClock({ mode, drills = {}, setDrills, logActivity }) {
   const [round, setRound] = useState(null);
   const [input, setInput] = useState("");
   const [result, setResult] = useState(null);
-  const [show, setShow] = useState("ear"); // ear | eye
+  const [show, setShow] = useState("ear"); // ear | eye | sign
   const inputRef = useRef(null);
   const fontFam = script === "lo" ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th;
   const say = (text) => { const a = getAudio(); if (script === "lo") a.speakHumanVoice(laoToThai(text), text); else a.speakHumanVoice(text); };
+  const sayRound = (r) => say(r.say || r.text);
+  const onSign = script === "th" && show === "sign";
   const make = useCallback((k) => {
+    // Written the way signs and receipts write them (L2). Dates are only ever read.
+    if (script === "th" && k === "date") return signDateRound();
+    if (onSign && k === "price") return signPriceRound();
+    if (onSign && k === "time") return signTimeRound();
     if (k === "price") {
       const n = randomPrice();
       const unit = script === "lo" ? "ກີບ" : "บาท";
@@ -14022,40 +14246,42 @@ function MarketClock({ mode, drills = {}, setDrills, logActivity }) {
     const ce = 1950 + Math.floor(Math.random() * 90);
     const toBE = Math.random() < 0.5;
     return { k, answer: String(toBE ? ce + BE_OFFSET : ce), text: toBE ? `ค.ศ. ${ce}` : `พ.ศ. ${toScriptDigits(ce + BE_OFFSET)}`, roman: toBE ? "AD year" : `phɔɔ-sɔ̌ɔ ${ce + BE_OFFSET}`, sub: toBE ? "Type it as a Buddhist-era year (พ.ศ.)" : "Type it as an AD year", year: true };
-  }, [script]);
+  }, [script, onSign]);
   const next = (k = kind) => {
     const r = make(k);
     setRound(r);
     setInput("");
     setResult(null);
-    if (!r.year && show === "ear") setTimeout(() => say(r.text), 200);
-    setTimeout(() => inputRef.current?.focus(), 50);
+    if (!r.year && !r.sign && show === "ear") setTimeout(() => sayRound(r), 200);
+    if (!r.opts) setTimeout(() => inputRef.current?.focus(), 50);
   };
-  useEffect(() => { next(kind); }, [kind, script]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { next(kind); }, [kind, script, onSign]); // eslint-disable-line react-hooks/exhaustive-deps
   const grade = (val) => {
     if (result || !round) return;
-    const ok = String(val).replace(/[^\d:]/g, "") === round.answer.replace(/[^\d:]/g, "");
+    // Picked options match exactly: two dates can share every digit (29 Nov 2026, 29 Dec 2026).
+    const ok = round.opts ? val === round.answer : String(val).replace(/[^\d:]/g, "") === round.answer.replace(/[^\d:]/g, "");
     haptic(ok ? "ok" : "miss");
     setResult({ ok, val });
-    if (show === "eye" && !round.year) say(round.text);
+    if ((show === "eye" || round.sign) && !round.year) sayRound(round);
     setDrills?.((d) => { const c = d.clock || {}; const key = round.k; const cur = c[key] || [0, 0]; return { ...d, clock: { ...c, [key]: [cur[0] + (ok ? 1 : 0), cur[1] + 1] } }; });
     logActivity?.({ drills: 1 });
   };
   const stat = (k) => { const s = drills.clock?.[k]; return s ? `${s[0]}/${s[1]}` : "–"; };
-  const hideText = show === "ear" && !round?.year && !result;
+  const hideText = show === "ear" && !round?.year && !round?.sign && !result;
+  const kinds = [["price", "Prices"], ["time", "Times"], ...(script === "th" ? [["date", "Dates"]] : []), ["year", "Years (พ.ศ.)"]];
   return (
     <div className="space-y-4">
       <Card className="p-4">
         <div className="text-xs font-bold uppercase tracking-widest text-amber-300">Market Clock</div>
-        <p className="mt-1 text-sm text-slate-300">Prices, times and years are where numbers bite. Hear one, type or pick it.</p>
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          {[["price", "Prices"], ["time", "Times"], ["year", "Years (พ.ศ.)"]].map(([k, label]) => (
-            <button key={k} onClick={() => setKind(k)} className={`rounded-xl px-2 py-2 text-xs font-semibold ${kind === k ? "bg-amber-500 text-black" : "bg-white/[0.06] text-slate-200"}`}>{label}<div className={`text-[10px] ${kind === k ? "text-black/70" : "text-slate-400"}`}>{stat(k)}</div></button>
+        <p className="mt-1 text-sm text-slate-300">Prices, times and dates are where numbers bite. Hear one, read it in words, or read it the way tags, boards and receipts print it.</p>
+        <div className={`mt-3 grid gap-2 ${kinds.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
+          {kinds.map(([k, label]) => (
+            <button key={k} data-clock-kind={k} onClick={() => setKind(k)} className={`min-h-[44px] rounded-xl px-1 py-2 text-xs font-semibold ${kind === k ? "bg-amber-500 text-black" : "bg-white/[0.06] text-slate-200"}`}>{label}<div className={`text-[10px] ${kind === k ? "text-black/70" : "text-slate-400"}`}>{stat(k)}</div></button>
           ))}
         </div>
-        {kind !== "year" && (
-          <div className="mt-2 flex gap-2 text-xs">
-            {[["ear", "By ear"], ["eye", "By eye"]].map(([k, label]) => <button key={k} onClick={() => setShow(k)} className={`rounded-lg px-2.5 py-1 ${show === k ? "bg-white/15 text-white" : "text-slate-400"}`}>{label}</button>)}
+        {(kind === "price" || kind === "time") && (
+          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+            {[["ear", "By ear"], ["eye", "In words"], ...(script === "th" ? [["sign", "On the sign"]] : [])].map(([k, label]) => <button key={k} data-clock-show={k} onClick={() => setShow(k)} className={`min-h-[36px] rounded-lg px-2.5 py-1 ${show === k ? "bg-white/15 text-white" : "text-slate-400"}`}>{label}</button>)}
           </div>
         )}
       </Card>
@@ -14064,19 +14290,23 @@ function MarketClock({ mode, drills = {}, setDrills, logActivity }) {
           <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">{round.sub}</div>
           <div className="mt-3 min-h-[3.5rem]">
             {hideText ? (
-              <button onClick={() => say(round.text)} className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-500/20 text-amber-200" aria-label="Play again"><Volume2 size={28} /></button>
+              <button onClick={() => sayRound(round)} className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-500/20 text-amber-200" aria-label="Play again"><Volume2 size={28} /></button>
+            ) : round.sign ? (
+              <div data-clock-sign className="mx-auto inline-block rounded-xl border-2 border-[#E4002B] bg-[#f5f5f0] px-4 py-2 text-3xl leading-[1.6] text-[#1a1a1a] shadow-lg" lang="th" style={{ fontFamily: '"Kanit", "Noto Sans Thai", sans-serif' }}>{round.text}</div>
             ) : (
               <div className="text-3xl leading-[1.6] text-white" lang={script} style={{ fontFamily: fontFam }}>{round.text}</div>
             )}
+            {result && round.sign && round.say && <div className="mt-2 text-lg leading-[1.6] text-white" lang="th" style={{ fontFamily: fontFam }}>{round.say}</div>}
             {result && round.roman && <div className="text-sm text-slate-300">{R(round.roman)}</div>}
+            {result && round.everyday && <div className="mt-1 text-xs text-slate-300">Said in everyday Thai: <span className="text-base text-white" lang="th" style={{ fontFamily: fontFam }}>{round.everyday.th}</span> · {R(round.everyday.roman)}</div>}
             {result && round.note && <div className="mt-1 text-xs text-amber-200/90">{round.note}</div>}
           </div>
-          {round.k === "time" ? (
+          {round.opts ? (
             <div className="mt-4 grid grid-cols-2 gap-2">
               {round.opts.map((o) => {
                 const right = result && o === round.answer;
                 const wrong = result?.val === o && !result.ok;
-                return <button key={o} onClick={() => grade(o)} className={`rounded-2xl border py-3 text-xl font-bold tabular-nums ${right ? "border-emerald-400 bg-emerald-500/20 text-emerald-100" : wrong ? "border-rose-400 bg-rose-500/20 text-rose-100" : "border-white/10 bg-white/[0.04] text-white"}`}>{o}</button>;
+                return <button key={o} data-clock-opt onClick={() => grade(o)} className={`rounded-2xl border py-3 ${round.k === "date" ? "text-base" : "text-xl"} font-bold tabular-nums ${right ? "border-emerald-400 bg-emerald-500/20 text-emerald-100" : wrong ? "border-rose-400 bg-rose-500/20 text-rose-100" : "border-white/10 bg-white/[0.04] text-white"}`}>{o}</button>;
               })}
             </div>
           ) : (
@@ -14090,7 +14320,7 @@ function MarketClock({ mode, drills = {}, setDrills, logActivity }) {
               {round.k === "time" && <div className="flex justify-center"><ClockFace h={round.h} m={round.m} /></div>}
               {!result.ok && <div className="text-sm text-rose-200">It was {round.year || !Number(round.answer) ? round.answer : Number(round.answer).toLocaleString("en-US")}.</div>}
               <div className="flex gap-2">
-                {!round.year && <button onClick={() => say(round.text)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>}
+                {!round.year && <button onClick={() => sayRound(round)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>}
                 <button onClick={() => next()} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">Next</button>
               </div>
             </div>
@@ -14517,7 +14747,7 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
  * each one before the train moves on.
  * ========================================================================== */
 const RIDE_ROUTES = {
-  th: { name: "Bangkok, stop to stop", stops: ["busstop", "road", "pier", "hospital", "pharmacy", "parking", "massage", "sale", "nightmarket", "cart"] },
+  th: { name: "Bangkok, stop to stop", stops: ["taxi", "busstop", "road", "pier", "hospital", "pharmacy", "doors", "mall", "seven", "atm", "toilet", "parking", "nogo", "careful", "fire", "hours", "massage", "sale", "nightmarket", "cart"] },
   lo: { name: "Vientiane to Luang Prabang", stops: ["lo-bus", "lo-road", "lo-pharmacy", "lo-noodle"] },
 };
 /** The route's stops that have at least one line you can read (all of them without a gate). */
@@ -14530,10 +14760,17 @@ function rideStops(script, gate = null) {
   }).filter((s) => s.lines.length);
 }
 const RIDE_MIN_STOPS = 3;
-function rideRun(script, gate = null) {
+/** A ride is ten stops at most: with 20 on the route, a run takes a random ten, still in route order. */
+const RIDE_RUN_MAX = 10;
+function rideRun(script, gate = null, rnd = Math.random) {
   const packs = SIGN_PACKS().filter((p) => p.script === script);
   const allGloss = packs.flatMap((p) => p.glosses.filter(Boolean));
-  return rideStops(script, gate).map(({ pack, lines }) => {
+  let stops = rideStops(script, gate);
+  if (stops.length > RIDE_RUN_MAX) {
+    const keep = new Set(shuffleWith(stops.map((_, k) => k), rnd).slice(0, RIDE_RUN_MAX));
+    stops = stops.filter((_, k) => keep.has(k));
+  }
+  return stops.map(({ pack, lines }) => {
     const k = lines[Math.floor(Math.random() * lines.length)];
     const gloss = pack.glosses[k];
     return { pack, line: pack.lines[k].map((tk) => resolveToken(tk, script)), answer: gloss, opts: shuffle([gloss, ...shuffle(allGloss.filter((g) => g !== gloss)).slice(0, 3)]) };
@@ -14622,8 +14859,9 @@ function RideTheLine({ mode, drills = {}, setDrills, logActivity, srs = {}, sand
       <div className="flex items-center justify-between text-xs text-slate-400"><span>Stop {run.i + 1} · {stop.pack.title}</span><span className="tabular-nums">{answered ? "" : `${(left / 1000).toFixed(1)} s`}</span></div>
       <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400" style={{ width: `${answered ? 0 : (left / limit(run.i)) * 100}%` }} /></div>
       <div className="rounded-3xl p-5 text-center shadow-2xl" style={{ background: style.card, border: `1px solid ${style.border}` }}>
-        <div className="flex flex-wrap items-baseline justify-center gap-x-2">
-          {stop.line.map((tk, k) => <span key={k} className="text-4xl leading-[1.6]" lang={script} style={{ color: tk.price ? style.accent : style.ink, fontFamily: fontFor(style), textShadow: style.glow }}>{tk.t}</span>)}
+        {/* Printed as on the street, with no spaces between Thai words; the breaks show once you've answered (L5). */}
+        <div className="flex flex-wrap items-baseline justify-center" data-ride-flush>
+          {stop.line.map((tk, k) => <span key={k} className={`text-4xl leading-[1.6] ${(tk.price || tk.num) && k ? "ml-3" : ""} ${answered && script === "th" ? "mx-0.5 border-b-2 border-dotted" : ""}`} lang={script} style={{ color: tk.price ? style.accent : style.ink, fontFamily: fontFor(style), textShadow: style.glow, borderColor: style.accent }}>{tk.t}</span>)}
         </div>
         {answered && <div className="mt-1 text-sm" style={{ color: style.accent }}>{stop.line.map((tk) => (script === "th" ? R(tk.r) : tk.r)).filter(Boolean).join(" · ")}</div>}
       </div>
@@ -14898,9 +15136,341 @@ function TintedWord({ text, tones, level = 0, enabled = true, className = "", st
 }
 
 /* ============================================================================
+ * Real sign text (L1, RWB-1): abbreviations and numbers. Thai shortens a word
+ * to its first letters and a dot: ถ. is ถนน (road), พ.ศ. is the Buddhist Era.
+ * Read letter by letter they are nonsense ("thà", "sá"), so the Decoder looks
+ * them up first. Each line is `abbr[,other spelling]|said as|reading|meaning|
+ * full form|when`. A spelling with two senses has two lines, and `when` picks
+ * one from what's around it: `day` next to another day or a time, `place`
+ * before a name, `num-after` after a number (5 ม. is metres), `num-before`
+ * before one (ม. 5 is village 5). Otherwise the first sense with no `when`.
+ * ========================================================================== */
+const ABBR_SRC = `
+#era
+พ.ศ.|พอศอ|phɔɔ-sɔ̌ɔ|Buddhist Era year (AD + 543)|พุทธศักราช
+ค.ศ.|คอศอ|khɔɔ-sɔ̌ɔ|AD year (the Western calendar)|คริสต์ศักราช
+#month
+ม.ค.|มกราคม|mók-kà-raa-khom|January
+ก.พ.|กุมภาพันธ์|kum-phaa-phan|February
+มี.ค.|มีนาคม|mii-naa-khom|March
+เม.ย.|เมษายน|mee-sǎa-yon|April
+พ.ค.|พฤษภาคม|phrʉ́t-sà-phaa-khom|May
+มิ.ย.|มิถุนายน|mí-thù-naa-yon|June
+ก.ค.|กรกฎาคม|kà-rá-kà-daa-khom|July
+ส.ค.|สิงหาคม|sǐng-hǎa-khom|August
+ก.ย.|กันยายน|kan-yaa-yon|September
+ต.ค.|ตุลาคม|tù-laa-khom|October
+พ.ย.|พฤศจิกายน|phrʉ́t-sà-jì-kaa-yon|November
+ธ.ค.|ธันวาคม|than-waa-khom|December
+#day
+จ.|วันจันทร์|wan-jan|Monday||day
+อ.|วันอังคาร|wan-ang-khaan|Tuesday||day
+พ.|วันพุธ|wan-phút|Wednesday
+พฤ.|วันพฤหัส|wan-phá-rʉ́-hàt|Thursday
+ศ.|วันศุกร์|wan-sùk|Friday
+ส.|วันเสาร์|wan-sǎo|Saturday
+อา.|วันอาทิตย์|wan-aa-thít|Sunday
+#place
+จ.|จังหวัด|jang-wàt|province (its name follows)||place
+อ.|อำเภอ|am-phəə|district (its name follows)||place
+ต.|ตำบล|tam-bon|subdistrict (its name follows)
+ถ.|ถนน|thà-nǒn|road (its name follows)
+ซ.|ซอย|sɔɔi|lane, soi (its name or number follows)
+ธ.|ธนาคาร|thá-naa-khaan|bank (its name follows)
+กทม.|กรุงเทพมหานคร|krung-thêep-má-hǎa-ná-khɔɔn|Bangkok
+รพ.,ร.พ.|โรงพยาบาล|roong-phá-yaa-baan|hospital
+รร.,ร.ร.|โรงเรียน|roong-rian|school
+รร.,ร.ร.|โรงแรม|roong-rɛɛm|hotel
+ม.|หมู่|mùu|village number (a number follows)||num-before
+ม.|เมตร|mêet|metre(s)||num-after
+ม.|มหาวิทยาลัย|má-hǎa-wít-thá-yaa-lai|university (its name follows)
+ปณ.,ป.ณ.|ไปรษณีย์|prai-sà-nii|post office
+สน.|สถานีตำรวจ|sà-thǎa-nii tam-rùat|police station
+ตร.|ตำรวจ|tam-rùat|police
+รปภ.|รอปอพอ|rɔɔ-pɔɔ-phɔɔ|security guard|เจ้าหน้าที่รักษาความปลอดภัย
+บขส.|บอขอสอ|bɔɔ-khɔ̌ɔ-sɔ̌ɔ|the long-distance bus company and its stations|บริษัทขนส่ง
+ขสมก.|ขอสอมอกอ|khɔ̌ɔ-sɔ̌ɔ-mɔɔ-kɔɔ|Bangkok city buses (BMTA)|องค์การขนส่งมวลชนกรุงเทพ
+รฟท.|รอฟอทอ|rɔɔ-fɔɔ-thɔɔ|State Railway of Thailand|การรถไฟแห่งประเทศไทย
+ททท.|ทอทอทอ|thɔɔ-thɔɔ-thɔɔ|Tourism Authority of Thailand|การท่องเที่ยวแห่งประเทศไทย
+#unit
+น.|นาฬิกา|naa-lí-kaa|o'clock (after a 24-hour time)
+ชม.|ชั่วโมง|chûa-moong|hour(s)
+กม.,ก.ม.|กิโลเมตร|kì-loo-mêet|kilometre(s)
+กก.,ก.ก.|กิโลกรัม|kì-loo-kram|kilogram(s)
+ซม.|เซนติเมตร|sen-tì-mêet|centimetre(s)
+มม.|มิลลิเมตร|min-lí-mêet|millimetre(s)
+ตร.ม.|ตารางเมตร|taa-raang-mêet|square metre(s)
+บ.|บาท|bàat|baht||num-after
+บ.|บริษัท|bɔɔ-rí-sàt|company (its name follows)
+#title
+น.ส.|นางสาว|naang-sǎao|Miss, Ms
+ด.ช.|เด็กชาย|dèk-chaai|Master (a boy under 15)
+ด.ญ.|เด็กหญิง|dèk-yǐng|Miss (a girl under 15)
+ดร.|ดอกเตอร์|dɔ̀k-təə|Dr (a doctorate)
+นพ.|นายแพทย์|naai-phɛ̂ɛt|Dr (a male physician)
+พญ.|แพทย์หญิง|phɛ̂ɛt-yǐng|Dr (a female physician)
+นศ.|นักศึกษา|nák-sʉ̀k-sǎa|university student
+#company
+บจก.|บริษัทจำกัด|bɔɔ-rí-sàt jam-kàt|Co., Ltd.
+บมจ.|บริษัทมหาชนจำกัด|bɔɔ-rí-sàt má-hǎa-chon jam-kàt|public company (PLC)
+หจก.|ห้างหุ้นส่วนจำกัด|hâang-hûn-sùan jam-kàt|limited partnership
+#misc
+โทร.|โทรศัพท์|thoo-rá-sàp|telephone (a number follows)
+ฯลฯ|และอื่นๆ|lɛ́ ʉ̀ʉn-ʉ̀ʉn|etc., and so on
+กรุงเทพฯ|กรุงเทพ|krung-thêep|Bangkok (ฯ cuts the long name short)|กรุงเทพมหานคร
+`;
+const ABBR_KINDS = { era: "Year", month: "Month", day: "Day", place: "Place", unit: "Unit", title: "Title", company: "Company", misc: "Short form" };
+const { THAI_ABBR, ABBR_KEYS, TH_MONTHS } = (() => {
+  const map = new Map();
+  const months = [];
+  let kind = "";
+  ABBR_SRC.trim().split("\n").forEach((line) => {
+    if (line.startsWith("#")) { kind = line.slice(1).trim(); return; }
+    const [abbrs, say, roman, meaning, full, when] = line.split("|");
+    if (kind === "month") months.push({ abbr: abbrs, th: say, roman, en: meaning });
+    abbrs.split(",").forEach((a) => {
+      if (!map.has(a)) map.set(a, []);
+      map.get(a).push({ abbr: a, say, roman, meaning, full: full || say, kind, when: when || "" });
+    });
+  });
+  return { THAI_ABBR: map, ABBR_KEYS: [...map.keys()].sort((a, b) => b.length - a.length), TH_MONTHS: months };
+})();
+// Full forms the app didn't know (ซอย, จังหวัด, นาฬิกา…) join the reading lexicon, so typed in full they read whole.
+registerThaiWords([...THAI_ABBR.values()].flat().filter((s) => s.full === s.say && ["place", "unit", "title", "company", "misc"].includes(s.kind))
+  .map((s) => ({ th: s.say, thRoman: s.roman, meaning: s.meaning.replace(/ \(.*\)$/, ""), tone: s.roman.split(/[-\s]+/).map(toneOfRoman) })));
+
+const THAI_LETTER_RE = /[ก-ฮะ-ฺเ-ๅ็-๎]/;
+const toArabic = (s) => s.replace(/[๐-๙]/g, (d) => String(d.charCodeAt(0) - 0x0e50));
+const NUM_RUN = /[฿]?[0-9๐-๙]+(?:[.,:/][0-9๐-๙]+)*(?:\.-)?%?/y;
+const DAY_WORDS = new Set(["เปิด", "ปิด", "เวลา", "ตั้งแต่", "ถึง", "จนถึง"]);
+const digitWords = (s, script = "th") => [...s].map((d) => NUM_WORDS[script].digits[Number(d)]).join("");
+const digitRoman = (s) => [...s].map((d) => NUM_ROMAN[NUM_WORDS.th.digits[Number(d)]]).join(" ");
+const MONTH_EN = TH_MONTHS.map((m) => m.en);
+const thaiYear = (y) => (y >= 2400 ? { be: y, ce: y - BE_OFFSET } : { be: y + BE_OFFSET, ce: y });
+/** A short year on a Thai date is Buddhist Era (69 is 2569, so 2026); on a slashed date below 60 it's AD (05/27 is 2027). */
+const shortYear = (yy, slashed) => (slashed && yy < 60 ? thaiYear(2000 + yy) : thaiYear(2500 + yy));
+
+/** The everyday reading of a Thai text: course readings for known words, the rules for the rest. */
+function thaiRomanOf(text) {
+  return segmentThai(text).filter((w) => !w.other).map((w) => w.roman || w.syllables.map((x) => x.roman).filter(Boolean).join("-")).join(" ");
+}
+
+/** One number as it is written on a sign, read in the light of what's around it. */
+function readNumber(tok, prev, next, ctx) {
+  const raw = toArabic(tok.text);
+  const thaiDigits = /[๐-๙]/.test(tok.text);
+  const body = raw.replace(/^฿/, "").replace(/\.-$/, "").replace(/%$/, "");
+  const withThai = (m) => (thaiDigits ? `${m} (Thai digits)` : m);
+  const plain = (n) => ({ say: numberWords(n), roman: numberRoman(n) });
+  const time = body.match(/^(\d{1,2})[.:](\d{2})$/);
+  const nextWord = next?.kind === "word" ? next.text : next?.kind === "abbr" ? next.sense?.say : "";
+  if (ctx.phone) return { numKind: "phone", say: digitWords(body.replace(/\D/g, "")), roman: digitRoman(body.replace(/\D/g, "")), meaning: withThai("a phone number: say it digit by digit") };
+  if (time && Number(time[1]) <= 24 && Number(time[2]) < 60 && (body.includes(":") || ctx.timeNext || ctx.timeRange || (prev?.kind === "abbr" && prev.sense?.kind === "day") || (prev?.kind === "word" && DAY_WORDS.has(prev.text)))) {
+    const h = Number(time[1]);
+    const m = Number(time[2]);
+    const formal = `${numberWords(h)}นาฬิกา${m ? `${numberWords(m)}นาที` : ""}`;
+    const everyday = clockPhrase(h % 24, m);
+    const twelve = `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h % 24 < 12 ? "a.m." : "p.m."}`;
+    return { numKind: "time", h, m, say: formal, roman: `${numberRoman(h)} naa-lí-kaa${m ? ` ${numberRoman(m)} naa-thii` : ""}`, meaning: withThai(`${fmtClock(h % 24, m)}, ${twelve}`), everyday: { th: everyday.text, roman: thaiRomanOf(everyday.text), note: everyday.note } };
+  }
+  if (body.includes("/")) {
+    const parts = body.split("/").map(Number);
+    const say = body.split("/").map((p) => numberWords(Number(p))).join("ทับ");
+    const roman = body.split("/").map((p) => numberRoman(Number(p))).join(" tháp ");
+    const yr = (y, s) => (String(s).length <= 2 ? shortYear(y, true) : thaiYear(y));
+    const ys = body.split("/");
+    let when = "";
+    if (parts.length === 3 && parts[1] >= 1 && parts[1] <= 12) {
+      const y = yr(parts[2], ys[2]);
+      when = `${parts[0]} ${MONTH_EN[parts[1] - 1]} ${y.ce} (${y.be} BE)`;
+    } else if (parts.length === 2 && parts[0] >= 1 && parts[0] <= 12 && ys[1].length !== 1) {
+      const y = yr(parts[1], ys[1]);
+      when = `${MONTH_EN[parts[0] - 1]} ${y.ce} (${y.be} BE)`;
+    }
+    return { numKind: "date", say, roman, meaning: withThai(when ? `the date ${when}` : "numbers split by a slash (ทับ)"), date: when || null, note: "Thai reads the slash as ทับ (tháp)." };
+  }
+  const value = Number(body.replace(/,/g, ""));
+  // Money: ฿ before, .- after, บาท next, or a till's two decimals (960.00, 1,290.00).
+  const price = raw.startsWith("฿") || raw.endsWith(".-") || nextWord === "บาท" || /^\d+\.00$|^\d{1,3}(,\d{3})+(\.\d{2})?$/.test(body);
+  if (raw.endsWith("%")) return { numKind: "percent", say: `${numberWords(value)}เปอร์เซ็นต์`, roman: `${numberRoman(value)} pəə-sen`, meaning: withThai(`${value} per cent`) };
+  if (price && Number.isFinite(value)) {
+    const baht = Math.floor(value);
+    const satang = Math.round((value - baht) * 100);
+    const unit = nextWord === "บาท" ? "" : "บาท";
+    const note = raw.endsWith(".-") ? "The .- after a price means whole baht, no satang." : raw.startsWith("฿") ? "฿ is the baht sign, said บาท after the number." : "";
+    return { numKind: "price", value, say: `${numberWords(baht)}${unit}${satang ? `${numberWords(satang)}สตางค์` : ""}`, roman: `${numberRoman(baht)}${unit ? " bàat" : ""}${satang ? ` ${numberRoman(satang)} sà-taang` : ""}`, meaning: withThai(`${baht.toLocaleString("en-US")} baht${satang ? ` ${satang} satang` : ""}`), note };
+  }
+  if (ctx.year && /^\d+$/.test(body)) {
+    const y = body.length <= 2 ? shortYear(Number(body), false) : thaiYear(Number(body));
+    const ad = ctx.year === "ce";
+    return { numKind: "year", ...plain(Number(body)), meaning: withThai(ad ? `the year ${body} AD (${Number(body) + BE_OFFSET} BE)` : `the year ${y.be} BE, which is ${y.ce} AD`), note: body.length <= 2 ? `A two-digit year is short for ${y.be}.` : "" };
+  }
+  if (/^\d+\.\d+$/.test(body)) {
+    const [a, b] = body.split(".");
+    return { numKind: "decimal", say: `${numberWords(Number(a))}จุด${digitWords(b)}`, roman: `${numberRoman(Number(a))} jùt ${digitRoman(b)}`, meaning: withThai(`${a}.${b}`), note: "After the point (จุด) each digit is said on its own." };
+  }
+  if (!Number.isFinite(value)) return { numKind: "number", say: digitWords(body.replace(/\D/g, "")), roman: digitRoman(body.replace(/\D/g, "")), meaning: withThai(body) };
+  return { numKind: ctx.dayOfMonth ? "day" : "number", ...plain(value), meaning: withThai(ctx.dayOfMonth ? `day ${value} of the month` : value.toLocaleString("en-US")) };
+}
+
+/**
+ * Thai text as it's printed on signs, menus and receipts, read token by token. Abbreviations and
+ * numbers get their own tokens; the rest goes through segmentThai. Returns { tokens, speech }:
+ * each token has `kind` (word, other, abbr, num, dash) and `gap` when a space came before it;
+ * `speech` is the text with every abbreviation and number written out, for the voice (TTS-9).
+ */
+function readSignText(text) {
+  const tokens = [];
+  const src = (text || "").normalize("NFC").replace(/฿\s+(?=[0-9๐-๙])/g, "฿");
+  src.split(/\s+/).filter(Boolean).forEach((chunk, ci) => {
+    let run = "";
+    let first = true;
+    const push = (t) => { tokens.push({ ...t, gap: ci > 0 && first }); first = false; };
+    const flush = () => {
+      if (!run) return;
+      segmentThai(run).forEach((w) => push({ ...w, kind: w.other ? "other" : "word" }));
+      run = "";
+    };
+    const s = chunk;
+    let i = 0;
+    while (i < s.length) {
+      const boundary = i === 0 || !THAI_LETTER_RE.test(s[i - 1]);
+      NUM_RUN.lastIndex = i;
+      const nm = NUM_RUN.exec(s);
+      if (nm && nm.index === i && /[0-9๐-๙]/.test(nm[0])) { flush(); push({ kind: "num", text: nm[0], syllables: [] }); i += nm[0].length; continue; }
+      if (boundary) {
+        const key = ABBR_KEYS.find((k) => s.startsWith(k, i));
+        if (key) { flush(); push({ kind: "abbr", text: key, senses: THAI_ABBR.get(key), syllables: [] }); i += key.length; continue; }
+        const um = /^[ก-ฮ]{1,2}\.(?:[ก-ฮ]{1,2}\.)*/.exec(s.slice(i));
+        if (um && (um[0].split(".").length > 2 || um[0].length === 2)) { flush(); push({ kind: "abbr", text: um[0], unknown: true, syllables: [] }); i += um[0].length; continue; }
+      }
+      if (s[i] === "-" || s[i] === "–") { flush(); push({ kind: "dash", text: s[i], syllables: [] }); i += 1; continue; }
+      run += s[i];
+      i += 1;
+    }
+    flush();
+  });
+  const isMonth = (t) => (t?.kind === "abbr" && t.senses?.[0]?.kind === "month") || (t?.kind === "word" && TH_MONTHS.some((m) => m.th === t.text));
+  const monthIndex = (t) => TH_MONTHS.findIndex((m) => (t.kind === "abbr" ? m.abbr === t.text : m.th === t.text));
+  const isDayAbbr = (t) => t?.kind === "abbr" && t.senses?.some((x) => x.kind === "day");
+  const timeShape = (t) => t?.kind === "num" && /^(\d{1,2})[.:](\d{2})$/.test(toArabic(t.text));
+  // Abbreviation senses first: a day sits next to a dash, another day or a time; a place comes before a name.
+  tokens.forEach((t, k) => {
+    if (t.kind !== "abbr" || t.unknown) return;
+    const prev = tokens[k - 1];
+    const next = tokens[k + 1];
+    const ok = (w) => (w === "day" ? (prev?.kind === "dash" && isDayAbbr(tokens[k - 2])) || (next?.kind === "dash" && isDayAbbr(tokens[k + 2])) || timeShape(next) || (prev?.kind === "word" && /วัน$|ทุก$/.test(prev.text))
+      : w === "place" ? next?.kind === "word"
+        : w === "num-after" ? prev?.kind === "num"
+          : w === "num-before" ? next?.kind === "num" && !/^0/.test(toArabic(next.text)) && !prev?.kind?.startsWith("num") : false);
+    const sense = t.senses.find((x) => x.when && ok(x.when)) || t.senses.find((x) => !x.when) || t.senses[0];
+    t.sense = sense;
+    t.alt = t.senses.filter((x) => x !== sense);
+    const lx = thaiLexicon().get(sense.say) || thaiLexicon().get(sense.full);
+    if (lx?.id) t.id = lx.id;
+  });
+  // Then numbers, which can lean on the abbreviations: น. after a time, a month before a year, โทร. before a phone number.
+  let phone = false;
+  tokens.forEach((t, k) => {
+    if (t.kind === "abbr" && t.text === "โทร.") { phone = true; return; }
+    if (t.kind !== "num" && t.kind !== "dash") { if (t.kind !== "other") phone = false; return; }
+    if (t.kind === "dash") return;
+    const prev = tokens[k - 1];
+    const next = tokens[k + 1];
+    const raw = toArabic(t.text);
+    const chained = (prev?.kind === "dash" && tokens[k - 2]?.numKind === "phone");
+    const ctx = {
+      phone: phone || chained || (/^0\d{1,2}$/.test(raw) && next?.kind === "dash" && /^\d{3,4}$/.test(toArabic(tokens[k + 2]?.text || ""))) || /^0\d{8,9}$/.test(raw),
+      timeNext: next?.kind === "abbr" && next.text === "น.",
+      timeRange: (next?.kind === "dash" && timeShape(tokens[k + 2])) || (prev?.kind === "dash" && timeShape(tokens[k - 2])),
+      year: prev?.kind === "abbr" && prev.text === "ค.ศ." ? "ce" : (prev?.kind === "abbr" && prev.text === "พ.ศ.") || isMonth(prev) ? "be" : null,
+      dayOfMonth: isMonth(next) && Number(raw) >= 1 && Number(raw) <= 31,
+    };
+    Object.assign(t, readNumber(t, prev, next, ctx));
+  });
+  // A whole date (29 พ.ย. 69): every part says which day it is.
+  tokens.forEach((t, k) => {
+    if (!isMonth(t)) return;
+    const d = tokens[k - 1]?.numKind === "day" ? Number(toArabic(tokens[k - 1].text)) : null;
+    const yTok = tokens[k + 1]?.numKind === "year" ? tokens[k + 1] : null;
+    if (!d && !yTok) return;
+    const yRaw = yTok ? toArabic(yTok.text) : "";
+    const y = yTok ? (yRaw.length <= 2 ? shortYear(Number(yRaw), false) : thaiYear(Number(yRaw))) : null;
+    const date = `${d ? `${d} ` : ""}${MONTH_EN[monthIndex(t)]}${y ? ` ${y.ce}` : ""}`;
+    [tokens[k - 1], t, yTok].forEach((x) => { if (x && (x === t || x.numKind)) x.date = date; });
+  });
+  // How each token is said. น. after a time is part of the time; a dash between times or days is ถึง (to).
+  tokens.forEach((t, k) => {
+    const prev = tokens[k - 1];
+    const next = tokens[k + 1];
+    if (t.kind === "abbr") t.say = t.unknown ? t.text.replace(/\./g, "") : prev?.numKind === "time" && t.text === "น." ? "" : t.sense.say;
+    else if (t.kind === "dash") t.say = prev && next && prev.numKind !== "phone" && ((prev.numKind && next.numKind) || (isDayAbbr(prev) && isDayAbbr(next))) ? "ถึง" : "";
+    else if (t.kind === "num") { /* set by readNumber */ } else if (t.kind === "word") t.say = t.text;
+    else t.say = "";
+    if (t.kind === "abbr" && prev?.numKind === "time" && t.text === "น.") t.absorbed = true;
+  });
+  const speech = tokens.reduce((acc, t) => (t.say ? acc + (t.gap && acc ? " " : "") + t.say : acc), "").trim();
+  return { tokens, speech };
+}
+
+/**
+ * Text for the speech engine (TTS-9). sanitizeThai keeps only letters, so "ราคา 120 บาท" was spoken
+ * "ราคา บาท" and "8.00 น." as a letter name. This keeps digits and the . , : % - / that sit next to
+ * a digit or a letter, drops Latin letters and ◌, and composes ํ+า into ำ. Voice keys keep sanitizeThai.
+ */
+function ttsClean(s, script = "th") {
+  const L = script === "lo" ? "\\u0E80-\\u0EFF" : "\\u0E00-\\u0E7F";
+  let t = (s || "").normalize("NFC").replace(/ํ([่-๋]?)า/g, "$1ำ");
+  t = t.replace(new RegExp(`[^${L}0-9\\s.,:%/\\-]`, "g"), " ");
+  t = t.replace(new RegExp(`(^|[^${L}0-9])[.,:%/\\-]+(?=[^${L}0-9]|$)`, "g"), "$1 ");
+  return t.replace(/\s+/g, " ").trim();
+}
+
+/* ============================================================================
  * Decoder: paste any Thai or Lao and see how every syllable is read.
  * ========================================================================== */
-const DECODER_EXAMPLES = ["ข้าวผัดกุ้ง", "ห้องน้ำอยู่ที่ไหน", "ร้านกาแฟเปิดกี่โมง", "ขนมไทยอร่อยมาก", "ສະບາຍດີ", "ຕະຫຼາດເຊົ້າ"];
+const DECODER_EXAMPLES = ["ข้าวผัดกุ้ง", "ห้องน้ำอยู่ที่ไหน", "ร้านกาแฟเปิดกี่โมง", "ถ.สุขุมวิท ซ.11", "เปิด จ.-ศ. 08.30-16.30 น.", "29 พ.ย. 69", "ສະບາຍດີ", "ຕະຫຼາດເຊົ້າ"];
+const NUM_KIND_LABEL = { time: "Time", price: "Price", percent: "Per cent", year: "Year", date: "Date", phone: "Phone number", decimal: "Number", day: "Day of the month", number: "Number" };
+const isSignSpecial = (w) => w.kind === "abbr" || w.kind === "num";
+
+/** The card for an abbreviation or a number in the Decoder: what it stands for and how it's said. */
+function SignTokenCard({ t, onInspect, course = [] }) {
+  const prefs = usePrefs();
+  const audio = getAudio();
+  const sense = t.sense;
+  const say = t.kind === "abbr" && sense ? sense.say : t.say;
+  const roman = t.kind === "abbr" ? sense?.roman : t.roman;
+  const item = t.id ? course.find((c) => c.id === t.id) : null;
+  const label = t.kind === "abbr" ? (t.unknown ? "Abbreviation?" : `Abbreviation · ${ABBR_KINDS[sense.kind]}`) : NUM_KIND_LABEL[t.numKind] || "Number";
+  return (
+    <Card className="space-y-3 p-4" glow>
+      <div className="flex flex-wrap items-baseline justify-between gap-2" data-sign-card={t.kind}>
+        <div className="min-w-0">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">{label}</div>
+          <div className="text-4xl leading-[1.6] text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{t.text}</div>
+          {t.unknown ? (
+            <p className="text-sm text-slate-300">A letter and a dot usually mark a shortened word. This one isn't in the app's list, so don't read it letter by letter: ask, or look for the full word nearby.</p>
+          ) : (
+            <>
+              <div className="text-sm text-slate-200">Said <span className="text-lg text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{say}</span>{roman && <> · {romanize(roman, prefs.roman)}</>}</div>
+              <div className="text-sm text-slate-300">{t.kind === "abbr" ? sense.meaning : t.meaning}</div>
+              {t.kind === "abbr" && sense.full !== sense.say && <div className="text-xs text-slate-400">Short for <span className="text-base text-slate-200" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{sense.full}</span>, said by its letters.</div>}
+              {t.absorbed && <div className="text-xs text-slate-400">Here it belongs to the time before it, which is read with นาฬิกา.</div>}
+              {t.alt?.length > 0 && <div className="text-xs text-slate-400">Elsewhere it can be {t.alt.map((x) => `${x.say} (${x.meaning})`).join(" or ")}. The words around it decide.</div>}
+              {t.date && <div className="text-sm text-amber-100">{t.date}</div>}
+              {t.everyday && <div className="text-xs text-slate-300">Everyday: <span className="text-base text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{t.everyday.th}</span> · {romanize(t.everyday.roman, prefs.roman)} <span className="text-slate-400">({t.everyday.note})</span></div>}
+              {t.note && <div className="text-xs text-amber-200/90">{t.note}</div>}
+            </>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {!t.unknown && <button onClick={() => audio.speakHumanVoice(say)} className="flex items-center gap-1 rounded-xl border border-cyan-400/40 bg-cyan-400/10 px-3 py-1.5 text-sm font-semibold text-cyan-200"><Volume2 size={14} /> Listen</button>}
+          {item && <button onClick={() => onInspect?.(item)} className="flex items-center gap-1 rounded-xl border border-white/15 px-3 py-1.5 text-sm font-semibold text-slate-100"><Eye size={14} /> Inspect</button>}
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 function decodeLao(text) {
   return text.split(/\s+/).filter(Boolean).map((w) => {
@@ -14956,10 +15526,12 @@ function Decoder({ srs, initialText, onInspect, saved = [], setSaved }) {
   const [text, setText] = useState(initialText || DECODER_EXAMPLES[0]);
   useEffect(() => { if (initialText) setText(initialText); }, [initialText]);
   const isLao = /[຀-໿]/.test(text) && !/[ก-๛]/.test(text);
-  const words = useMemo(() => {
+  // Thai goes through the sign reader, so abbreviations and numbers are read as such (L1).
+  const read = useMemo(() => {
     const clean = text.slice(0, 400);
-    return isLao ? decodeLao(clean) : segmentThai(clean);
+    return isLao ? { tokens: decodeLao(clean), speech: "" } : readSignText(clean);
   }, [text, isLao]);
+  const words = read.tokens;
   const [open, setOpen] = useState(0);
   useEffect(() => setOpen(0), [text]);
   const romanOf = (w, sy) => romanize(sy.roman || "", prefs.roman);
@@ -14967,8 +15539,10 @@ function Decoder({ srs, initialText, onInspect, saved = [], setSaved }) {
   const levelOf = (w) => (w.id ? tintLevel(srs[w.id]) : 0);
   const isSaved = (w) => saved.some((x) => x.th === w.text);
   const save = (w) => setSaved?.((list) => (list.some((x) => x.th === w.text) ? list : [...list, { th: w.text, roman: w.syllables.map((x) => x.roman).filter(Boolean).join("-"), tone: w.syllables.map((x) => x.tone).filter(Boolean), script: isLao ? "lo" : "th", at: Date.now() }]));
-  const readable = words.filter((w) => !w.other);
-  const knownCount = readable.filter((w) => w.known).length;
+  const readable = words.filter((w) => !w.other && w.kind !== "dash");
+  const plainWords = readable.filter((w) => !isSignSpecial(w));
+  const specials = readable.length - plainWords.length;
+  const knownCount = plainWords.filter((w) => w.known).length;
   return (
     <div className="space-y-4">
       <SectionTitle icon={Search} title="Decoder" sub="Type or paste any Thai or Lao: a menu, a sign, a message. Every syllable is read from its spelling." color={COLORS.gold} />
@@ -14994,21 +15568,23 @@ function Decoder({ srs, initialText, onInspect, saved = [], setSaved }) {
       {readable.length > 0 && (
         <Card className="p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-            <span>{readable.length} {readable.length === 1 ? "word" : "words"} · {knownCount} from your course</span>
-            <button onClick={() => (isLao ? audio.speakHumanVoice(laoToThai(text), text) : audio.speakHumanVoice(text))} className="flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 font-semibold text-slate-200"><Volume2 size={13} /> Read it all</button>
+            <span>{plainWords.length} {plainWords.length === 1 ? "word" : "words"} · {knownCount} from your course{specials ? ` · ${specials} ${specials === 1 ? "abbreviation or number" : "abbreviations and numbers"}` : ""}</span>
+            <button onClick={() => (isLao ? audio.speakHumanVoice(laoToThai(text), text) : audio.speakHumanVoice(read.speech || text))} className="flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 font-semibold text-slate-200"><Volume2 size={13} /> Read it all</button>
           </div>
           <div className="flex flex-wrap items-baseline gap-x-1 gap-y-1">
-            {words.map((w, i) => (w.other ? <span key={i} className="text-2xl text-slate-400">{w.text}</span> : (
+            {words.map((w, i) => (w.other || w.kind === "dash" ? <span key={i} className="text-2xl text-slate-400">{w.text}</span> : isSignSpecial(w) ? (
+              <button key={i} data-decoder-special={w.kind} onClick={() => setOpen(i)} className={`rounded-lg px-1 text-3xl leading-[1.7] text-amber-200 underline decoration-amber-400/70 decoration-dotted decoration-2 underline-offset-8 transition ${open === i ? "bg-white/10" : "hover:bg-white/5"}`} style={{ fontFamily: FONT_STACKS.loop.th }}>{w.text}</button>
+            ) : (
               <button key={i} onClick={() => setOpen(i)} className={`rounded-lg px-1 text-3xl leading-[1.7] transition ${open === i ? "bg-white/10" : "hover:bg-white/5"} ${w.known ? "" : "border-b border-dashed border-white/20"}`} style={{ fontFamily: isLao ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th }}>
                 <TintedSyllables syllables={w.syllables} level={levelOf(w)} enabled={prefs.tint} script={isLao ? "lo" : "th"} />
               </button>
             )))}
           </div>
-          <p className="mt-2 text-[11px] text-slate-400">Colours show each syllable's tone and fade as you learn the word. Dashed words aren't in your course yet.</p>
+          <p className="mt-2 text-[11px] text-slate-400">Colours show each syllable's tone and fade as you learn the word. Dashed words aren't in your course yet. Dotted amber marks an abbreviation or a number: tap it to see how it's said.</p>
         </Card>
       )}
 
-      {words.map((w, i) => (i !== open || w.other ? null : (
+      {words.map((w, i) => (i !== open || w.other || w.kind === "dash" ? null : isSignSpecial(w) ? <SignTokenCard key={i} t={w} course={course} onInspect={onInspect} /> : (
         <Card key={i} className="space-y-3 p-4" glow>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
@@ -16142,4 +16718,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };

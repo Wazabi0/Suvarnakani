@@ -249,7 +249,7 @@ check(T.SENTENCES.filter((s) => s.script === "lo").every((s) => s.words.every((w
 // 9. Word Garden: unique ids, no clash with the course, tones from the reading agree with the engine.
 // Read by segmentation, or spoken against the spelling (ตำรวจ tam-rùat, ประโยค prà-yòok).
 const GARDEN_KNOWN = new Set(["มีความสุข", "ภูมิใจ", "ตำรวจ", "ประโยค"]);
-check(T.GARDEN_BEDS.length === 13, "thirteen garden beds");
+check(T.GARDEN_BEDS.length === 14, "fourteen garden beds (Signs and notices is the 14th, 0.59)");
 check(T.GARDEN_ITEMS.length >= 450, `at least 450 garden words (got ${T.GARDEN_ITEMS.length})`);
 eq(T.GARDEN_CHECK, { missing: [], unplaced: [] }, "every garden word sits in exactly one box");
 for (const b of T.GARDEN_BEDS) for (const x of b.boxes) check(x.size >= 5 && x.size <= 15, `box ${b.id}/${x.title} has 5 to 15 words (${x.size})`);
@@ -489,6 +489,83 @@ for (const s of T.LIBRARY) for (const sc of ["th", "lo"]) T.storyText(s, sc).for
 const mined = T.sentenceCards({ mode: "th", mined: ["morning:0:th", "morning:1:lo"] });
 check(mined.some((c) => c.id === "lib-morning:0:th") && !mined.some((c) => c.id === "lib-morning:1:lo"), "library sentences join the Thai deck by script");
 
+// Real sign text (L1, RWB-1, TTS-9): abbreviations and numbers read as Thai reads them.
+{
+  const say = (s) => T.readSignText(s).speech;
+  const kinds = (s) => T.readSignText(s).tokens.map((t) => t.numKind || (t.kind === "abbr" ? `abbr:${t.sense?.say}` : t.kind)).join(" ");
+  eq(say("พ.ศ. ๒๕๖๙"), "พอศอ สองพันห้าร้อยหกสิบเก้า", "พ.ศ. is said by its letters and the year as a number");
+  eq(say("ถ.สุขุมวิท ซ.11"), "ถนนสุขุมวิท ซอยสิบเอ็ด", "road and soi");
+  eq(say("รพ."), "โรงพยาบาล", "รพ. is hospital, not róp");
+  eq(say("กทม."), "กรุงเทพมหานคร", "กทม. is Bangkok");
+  eq(say("เปิด จ.-ศ. 08.30-16.30 น."), "เปิด วันจันทร์ถึงวันศุกร์ แปดนาฬิกาสามสิบนาทีถึงสิบหกนาฬิกาสามสิบนาที", "opening hours: days, a range read ถึง, น. folded into the time");
+  eq(say("ฯลฯ"), "และอื่นๆ", "ฯลฯ is etc.");
+  eq(say("฿350"), "สามร้อยห้าสิบบาท", "฿ before a price");
+  eq(say("120.-"), "หนึ่งร้อยยี่สิบบาท", ".- after a price");
+  eq(say("35 บาท"), "สามสิบห้า บาท", "a price before บาท doesn't say บาท twice");
+  eq(say("ลด 20%"), "ลด ยี่สิบเปอร์เซ็นต์", "per cent");
+  eq(say("1.5 กม."), "หนึ่งจุดห้า กิโลเมตร", "a decimal and a unit");
+  eq(say("โทร. 02-123-4567"), "โทรศัพท์ ศูนย์สองหนึ่งสองสามสี่ห้าหกเจ็ด", "a phone number digit by digit");
+  eq(say("กรุงเทพมหานคร"), "กรุงเทพมหานคร", "the long name of Bangkok reads whole");
+  eq(T.segmentThai("กรุงเทพมหานคร").length, 1, "and segments as one word");
+  eq(kinds("อ.เมือง จ.เชียงใหม่"), "abbr:อำเภอ word abbr:จังหวัด word", "อ. and จ. before a name are district and province");
+  eq(kinds("จ.-ศ."), "abbr:วันจันทร์ dash abbr:วันศุกร์", "จ. next to another day is Monday");
+  eq(kinds("500 ม."), "number abbr:เมตร", "ม. after a number is metres");
+  eq(kinds("ม.5"), "abbr:หมู่ number", "ม. before a number is a village number");
+  eq(kinds("ม.เกษตร"), "abbr:มหาวิทยาลัย word", "ม. before a name is a university");
+  eq(kinds("100 บ."), "price abbr:บาท", "บ. after a number is baht, and makes it a price");
+  eq(kinds("บ.สยาม"), "abbr:บริษัท word", "บ. before a name is a company");
+  check(T.readSignText("ร.ร.").tokens[0].alt.some((x) => x.say === "โรงแรม"), "a spelling with two senses shows the other one");
+  check(T.readSignText("ข.ค.").tokens[0].unknown, "an unknown letter-dot pattern is flagged, not read letter by letter");
+  const d = T.readSignText("29 พ.ย. 69").tokens;
+  eq(d.map((t) => t.date), ["29 November 2026", "29 November 2026", "29 November 2026"], "29 พ.ย. 69 is 29 November 2026");
+  eq(T.readSignText("หมดอายุ 25/11/69").tokens.pop().date, "25 November 2026 (2569 BE)", "a slashed date with a short Buddhist-era year");
+  eq(T.readSignText("EXP 05/27").tokens.pop().date, "May 2027 (2570 BE)", "a slashed date with a short AD year");
+  const tm = T.readSignText("๑๔.๓๐ น.").tokens[0];
+  check(tm.numKind === "time" && tm.h === 14 && tm.m === 30 && tm.everyday.th === "บ่ายสองโมงครึ่ง", "a time in Thai digits, with the everyday reading");
+  eq(T.readSignText("16.30").tokens[0].numKind, "decimal", "a number with a point and no time around it is a decimal");
+  eq(T.ttsClean("ราคา 120 บาท"), "ราคา 120 บาท", "speech keeps digits");
+  eq(T.ttsClean("เปิด 8:00-17:00 น."), "เปิด 8:00-17:00 น.", "and times with their dots and dashes");
+  eq(T.ttsClean("ລາຄາ 25,000 ກີບ", "lo"), "ລາຄາ 25,000 ກີບ", "and Lao prices");
+  eq(T.ttsClean("ก ◌่ abc - ข"), "ก ่ ข", "but drops Latin letters, ◌ and loose punctuation");
+  check(T.TH_MONTHS.length === 12 && [...T.THAI_ABBR.values()].flat().length >= 60, "twelve months and about 60 abbreviation senses");
+}
+// Written prices, times and dates in Market Clock (L2, RWB-2).
+{
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let k = 0; k < 60; k += 1) {
+    const p = T.signPriceRound(rnd);
+    const tok = T.readSignText(p.text).tokens.find((t) => t.kind === "num");
+    check(tok && Math.floor(tok.value ?? Number(String(tok.text).replace(/[^\d]/g, ""))) === Number(p.answer) || /^[๐-๙]/.test(p.text), `price tag ${p.text} reads as ${p.answer}`);
+    check(p.say.length > 0 && !/[0-9]/.test(p.say), `price tag ${p.text} is said in words`);
+    const t = T.signTimeRound(rnd);
+    check(t.opts.length === 4 && new Set(t.opts).size === 4 && t.opts.includes(t.answer), `time board ${t.text}: four different options with the answer`);
+    check(!/[0-9๐-๙]/.test(t.say) && t.say.includes("นาฬิกา"), `time board ${t.text} is said with นาฬิกา`);
+    const dt = T.signDateRound(rnd);
+    check(dt.opts.length === 4 && new Set(dt.opts).size === 4 && dt.opts.includes(dt.answer), `date ${dt.text}: four different options with the answer`);
+    const ce = Number(dt.answer.slice(-4));
+    check(ce >= 2025 && ce <= 2029, `date ${dt.text} answers with an AD year (${dt.answer})`);
+  }
+}
+// Signs (L3, L5): first-week packs, chat screens, $ in 0-9 and $$ in Thai digits, the Signs bed.
+{
+  const packs = T.SIGN_PACKS();
+  for (const id of ["doors", "taxi", "nogo", "fire", "atm", "seven", "hours", "mall", "toilet", "careful"]) check(packs.some((p) => p.id === id) && T.RIDE_ROUTES.th.stops.includes(id), `sign pack ${id} exists and is a ride stop`);
+  check(["line-th", "grab-th"].every((id) => T.STREET_PACKS.some((p) => p.id === id && p.style === "chat")), "LINE and Grab screens");
+  const cart = packs.find((p) => p.id === "cart").lines[0].find((t) => t.price && t.num);
+  const beer = packs.find((p) => p.id === "nightmarket").lines[1].find((t) => t.price && t.num);
+  check(cart.t === "๕๐" && beer.t === "90", "$$ prices keep Thai digits, $ prices print 0-9 as most tags do");
+  const hours = packs.find((p) => p.id === "hours").lines[1];
+  check(hours.length === 2 && hours[1].t === "08.30-16.30 น." && !/นาฬิกา.*นาฬิกา.*นาฬิกา/.test(hours[1].tts), "a time and its น. are one token, said once");
+  const signs = T.GARDEN_ITEMS.filter((i) => i.garden === "signs");
+  eq(signs.map((i) => i.id), Array.from({ length: 16 }, (_, k) => `w-signs-${k + 1}`), "the Signs bed has 16 words in its own section");
+  check(signs.every((i) => i.lo && i.example?.th), "every sign word has Lao and an example");
+  check(T.STREET_PACKS.find((p) => p.id === "bts").lines[2].slice(1).every((t) => t.id?.startsWith("w-signs-")), "ชาย and หญิง on the Skytrain are cards now");
+  const run = T.rideRun("th");
+  check(run.length <= 10, `a ride is ten stops at most (got ${run.length})`);
+  const order = run.map((s) => T.RIDE_ROUTES.th.stops.indexOf(s.pack.id));
+  check(order.every((x, k) => !k || x > order[k - 1]), "and keeps the route order");
+}
 // 12. Wave E: Sound Dojo sets keep one tone; Talk Path lines read the way the engine reads them.
 for (const s of T.SOUND_SETS) {
   // A length pair differs only in length (EAR-1: ขน/ขาน also differed in vowel).
