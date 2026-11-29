@@ -1293,6 +1293,70 @@ for (const mode of ["th", "lo"]) {
   check(Date.now() - t0 < 1500, `examplesFor over 400 words runs fast (${Date.now() - t0} ms)`);
 }
 
+// 0.50 (X13): sprint, ear and passport numbers that mean what they say.
+{
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // BUGM-6: a deck that isn't ready is skipped, not a free pass for the next one.
+  const fake = [["letters", true], ["vowels", false], ["marks", false], ["syllables", true], ["words", false]].map(([id, ready]) => ({ id, ready }));
+  eq([...T.sprintOpen(fake, {}, false)], ["letters"], "syllables wait for fluent letters when vowels and marks aren't ready");
+  eq([...T.sprintOpen(fake, { fluent: { letters: ["2026-11-01", "2026-11-02"] } }, false)], ["letters", "syllables"], "two fluent letter days open syllables");
+  // EAR-2, PRD-9, INS-7, BUGM-5: speeds per deck and mode, least recently timed dropped first.
+  const legacy = { speed: { a: { ms: 700, n: 2 }, z: { ms: 900, n: 1 } } };
+  let st = T.sprintRecord(legacy, { deck: "letters", mode: "hear", score: 30, misses: 0, times: [], speed: { a: { ms: 2100, n: 1 } }, day: "2026-11-20", target: 40, keys: ["a", "b"] });
+  eq(st.speeds["letters:hear"].a.ms, 2100, "a Hear it time is kept for Hear it");
+  eq(T.sprintSpeeds(st, "letters", "see", ["a", "b"]).a.ms, 700, "See it keeps its own time for the same letter");
+  st = T.sprintRecord(st, { deck: "letters", mode: "see", score: 30, misses: 0, times: [], speed: { b: { ms: 650, n: 1 } }, day: "2026-11-20", target: 40, keys: ["a", "b"] });
+  check(st.speeds["letters:see"].a?.ms === 700 && st.speeds["letters:see"].b?.ms === 650 && !st.speeds["letters:see"].z, "the old shared map seeds See it with the deck's own items only");
+  const many = { speeds: { "letters:see": Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`k${i}`, { ms: 800, n: 1 }])) } };
+  const lru = T.sprintRecord(many, { deck: "letters", mode: "see", score: 1, misses: 0, times: [], speed: { k0: { ms: 500, n: 2 }, k200: { ms: 900, n: 1 } }, day: "2026-11-20", target: 40 });
+  const m = lru.speeds["letters:see"];
+  check(m.k0?.ms === 500 && m.k200 && !m.k1 && Object.keys(m).length === 200, "a key timed again stays; the least recently timed one goes");
+  const wordsMap = T.sprintRecord({}, { deck: "words", mode: "see", score: 1, misses: 0, times: [], speed: Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`w${i}`, { ms: 800, n: 1 }])), day: "2026-11-20", target: 20 });
+  eq(Object.keys(wordsMap.speeds["words:see"]).length, 600, "the words deck keeps up to 600 timings");
+  const say = T.sprintRecord({}, { deck: "letters", mode: "say", score: 50, misses: 0, times: [], speed: {}, day: "2026-11-22", target: 40 });
+  check(!say.days?.letters && say.sayDays.letters["2026-11-22"] === 50, "Say-it bests go to their own chart");
+  // EAR-2: by ear, a word that differs only in tone is offered first; identical sounds never are.
+  const all = T.sprintDecks({}, true, rnd);
+  const words = all.find((d) => d.id === "words");
+  const near = words.items.find((x) => x.text === "ใกล้");
+  const far = words.items.find((x) => x.text === "ไกล");
+  if (near && far) {
+    let hits = 0;
+    for (let i = 0; i < 30; i += 1) if (T.sprintOptions(words, near, "hear", rnd).some((o) => o.label === "ไกล")) hits += 1;
+    check(hits >= 25, `Hear it offers ไกล against ใกล้ (${hits} of 30)`);
+    check(!T.sprintOptions(words, near, "see", rnd).some((o) => o.label === far.answer && !o.right), "See it never shows the same plain reading twice");
+  } else check(false, "ใกล้ and ไกล are in the words deck");
+  let same = 0;
+  for (const d of all) for (let i = 0; i < 30; i += 1) {
+    const it = T.sprintPick(d.items, {}, null, rnd);
+    const o = T.sprintOptions(d, it, "hear", rnd);
+    o.filter((x) => !x.right).forEach((x) => { const y = d.items.find((z) => z.text === x.label); if (y && ((y.roman ?? y.answer) === (it.roman ?? it.answer) || T.sprintHearAudio(y) === T.sprintHearAudio(it))) same += 1; });
+  }
+  eq(same, 0, "Hear it never offers a sound identical to the one played");
+  // TTS-3: Hear it says the bare letter name unless two known letters share it.
+  const letters = all.find((d) => d.id === "letters").items;
+  eq(T.sprintHearAudio(letters.find((x) => x.text === "ก")), "กอ", "ก is heard as กอ");
+  const kho = letters.find((x) => x.text === "ค");
+  let paired = 0;
+  for (let i = 0; i < 40; i += 1) if (T.sprintOptions(all[0], kho, "hear", rnd).some((o) => ["ฆ", "ข"].includes(o.label))) paired += 1;
+  eq(paired, 0, "letters with the same sound (ค, ฆ, ข) are never offered against each other by ear");
+  check(all.find((d) => d.id === "syllables").items.every((x) => x.key === `syl:${T.plainRoman(x.roman)}`), "syllable timings are keyed by sound, so they repeat");
+  // EAR-3: each Ear deck keeps its own speed; the words deck climbs on syllables.
+  const ear = T.climbDeck({ ladder: 2 }, "words", 17, 20);
+  eq(ear.ladders.words, 3, "words deck climbs at 85% of syllables");
+  check(T.ladderRate(ear, "single") === 0.9 && T.ladderRate(ear, "words") === 1.0, "a words session leaves the single-syllable speed alone");
+  eq(T.climbDeck(ear, "sounds", 20, 20).ladders.words, 3, "acing Sound Dojo doesn't speed up words");
+  // BUGM-4, RDG-6: impossible reads.
+  check(Math.abs(T.readFloorSecs(143) - 5.72) < 0.01 && T.readFloorSecs(20) === 3, "the read floor is 1,500 letters a minute, at least 3 s");
+  eq(T.realReads([{ cpm: 52000 }, { cpm: 120 }, null, { cpm: 0 }]).map((r) => r.cpm), [120], "old impossible reads are left out of the chart");
+  // BUGM-8: Sound it out and Tone in three taps keep their own bests.
+  const old = { best: 24, rounds: 3 };
+  check(T.bestShown(old, true) === null && T.bestShown(old, false).score === 24, "the old best belongs to Sound it out");
+  const tone = T.decodeBest(old, true, 14, 15);
+  check(T.bestShown(tone, true).score === 14 && T.bestShown(tone, true).of === 15 && T.bestShown(tone, false).score === 24, "Tone in three taps gets its own best");
+  check(T.bestShown(T.decodeBest(tone, true, 8, 10), true).score === 14, "a smaller round only wins with a better share");
+}
+
 // Native recordings off by default (0.44.4), also for saves that had them on.
 {
   eq(T.loadPrefs({}).nativeVoices, false, "new saves use the device voice");

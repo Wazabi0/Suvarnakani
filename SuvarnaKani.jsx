@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.49.0";
+const APP_VERSION = "0.50.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -3247,6 +3247,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.50.0", title: "Speed numbers you can trust", points: [
+    "Sprints keep separate speeds for See it, Hear it and Say it, for each deck, so a Hear it or Say it run no longer makes letters look slow in See it. Old letter timings are no longer pushed out by syllables and words.",
+    "Hear it times you from when the sound starts, not from when the phone was asked to speak. It says the bare letter name (กอ), and pulses the play button if no sound comes.",
+    "Hear it now asks for words that differ only in tone, like ใกล้ and ไกล. After a miss you hear the right one, your wrong tap shows red, and the results list your misses by ear with a Compare button.",
+    "On the sprint chart, green means a fluent day (the days that open the next deck), and Say-it bests are dashed. Syllables wait for fluent letters, even before vowels and tone marks are ready.",
+    "Each Ear deck has its own speed. Two-syllable words climb on syllables, so one slip in a word no longer slows single syllables. Lao sets show their speed too.",
+    "Script passport times only your own answers, not the app's pauses between steps. Reading timers ignore a stop faster than anyone reads, and Tone in three taps has its own best round.",
+  ] },
   { v: "0.49.0", title: "Screens and taps that fit your phone", points: [
     "Reviews keep the answer and Next on screen, and the first card's answer box is ready for the keyboard. Escape and Back close only the sheet on top.",
     "A tap outside a lesson or Guardian Trial no longer ends it. Leaving a trial, by tap or by Back, asks first and says whether it counts as a try.",
@@ -3667,7 +3675,7 @@ class SuvarnaMobileAudioEngine {
       // Holding the utterance stops Chrome from collecting it and losing its end event.
       this.utterances.add(u);
       this.waiting.add(fin);
-      u.onstart = () => { started = true; this.sawStart = true; };
+      u.onstart = () => { started = true; this.sawStart = true; try { e.onStart?.(); } catch { /* the caller's own problem */ } };
       u.onend = () => fin(true);
       u.onerror = (ev) => {
         const err = ev?.error || "";
@@ -7951,10 +7959,12 @@ const SOUND_SETS = [
 
 /* Speed ladder (D12): the Ear plays faster as you get better. */
 const EAR_LADDER = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2];
-const ladderRate = (ear) => EAR_LADDER[Math.max(0, Math.min(EAR_LADDER.length - 1, ear?.ladder ?? 1))];
+/** Each Ear deck keeps its own speed (EAR-3); old saves had one, which seeds them all. */
+const earRung = (ear, deck = null) => (deck && ear?.ladders?.[deck] != null ? ear.ladders[deck] : ear?.ladder ?? 1);
+const ladderRate = (ear, deck = null) => EAR_LADDER[Math.max(0, Math.min(EAR_LADDER.length - 1, earRung(ear, deck)))];
 /** Pass 85% and the next session is one step faster; drop below 60% and it slows down. */
-function climbLadder(ear, right, total) {
-  const cur = ear.ladder ?? 1;
+function climbLadder(ear, right, total, deck = null) {
+  const cur = earRung(ear, deck);
   if (!total) return cur;
   const acc = right / total;
   return Math.max(0, Math.min(EAR_LADDER.length - 1, cur + (acc >= 0.85 ? 1 : acc < 0.6 ? -1 : 0)));
@@ -7992,13 +8002,16 @@ function EarDeckPicker({ deck, setDeck }) {
   );
 }
 
-function SpeedNote({ ear, setEar }) {
+/** Returns ear with one deck's speed moved after a session. */
+const climbDeck = (ear, deck, right, total) => ({ ...ear, ladders: { ...(ear.ladders || {}), [deck]: climbLadder(ear, right, total, deck) } });
+
+function SpeedNote({ ear, setEar, deck }) {
   const audio = getAudio();
   const n = audio.thaiVoices().length;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-      <span className="rounded-full bg-white/[0.06] px-2.5 py-1">Speed {ladderRate(ear)}× · climbs at 85%</span>
-      {n > 1 && (
+      <span className="rounded-full bg-white/[0.06] px-2.5 py-1" data-ear-speed={deck}>This deck's speed {ladderRate(ear, deck)}× · climbs at 85%</span>
+      {n > 1 && deck !== "lao" && (
         <button onClick={() => setEar((e) => ({ ...e, varyVoices: e.varyVoices === false }))} className="rounded-full bg-white/[0.06] px-2.5 py-1">
           {ear.varyVoices === false ? "One voice" : `Rotating ${n} voices`}
         </button>
@@ -8032,7 +8045,7 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
   const next = (prev) => {
     const trial = make();
     const voice = earVoice(audio, ear);
-    const rate = Math.round((ladderRate(ear) + (Math.random() - 0.5) * 0.1) * 100) / 100;
+    const rate = Math.round((ladderRate(ear, deck) + (Math.random() - 0.5) * 0.1) * 100) / 100;
     play(trial, voice, rate);
     setRun({ n: prev ? prev.n + 1 : 0, right: prev ? prev.right : 0, trial, pick: null, voice, rate });
   };
@@ -8061,7 +8074,7 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
   };
   const advance = () => {
     if (run.n + 1 >= EAR_TRIALS) {
-      setEar((e) => ({ ...e, ladder: climbLadder(e, run.right, EAR_TRIALS), sessions: (e.sessions || 0) + 1 }));
+      setEar((e) => ({ ...climbDeck(e, deck, run.right, EAR_TRIALS), sessions: (e.sessions || 0) + 1 }));
       setRun({ ...run, done: true });
       return;
     }
@@ -8086,7 +8099,7 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
           </div>
         )}
         {deck === "phrases" && ear.phrase && <p className="mt-2 text-sm text-slate-400">In phrases so far: {Math.round((ear.phrase[0] / Math.max(1, ear.phrase[1])) * 100)}% of {ear.phrase[1]}.</p>}
-        <SpeedNote ear={ear} setEar={setEar} />
+        <SpeedNote ear={ear} setEar={setEar} deck={deck} />
         <button onClick={() => next(null)} className="mt-4 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Start 20 trials</button>
       </Card>
     );
@@ -8190,7 +8203,7 @@ function EarDojo({ ear, setEar, logActivity }) {
   const [trial, setTrial] = useState(null);
   const [count, setCount] = useState(0);
   const [pick, setPick] = useState(null);
-  const [session, setSession] = useState({ right: 0, total: 0 });
+  const [session, setSession] = useState({ right: 0, total: 0, sylRight: 0, sylTotal: 0 });
   const [deck, setDeck] = useState("single");
   const [sylPicks, setSylPicks] = useState([]);
   const voices = audio.thaiVoices();
@@ -8201,7 +8214,7 @@ function EarDojo({ ear, setEar, logActivity }) {
   const say = (w, voice, rate) => (w.lo ? audio.speakHumanVoice(w.lo, w.lo, { rate }) : audio.speakHumanVoice(w.th, undefined, { voice, rate }));
   const playTrial = (t) => {
     const voice = earVoice(audio, ear);
-    const rate = Math.round((ladderRate(ear) + (Math.random() - 0.5) * 0.1) * 100) / 100;
+    const rate = Math.round((ladderRate(ear, deck) + (Math.random() - 0.5) * 0.1) * 100) / 100;
     say(t.word, voice, rate);
     return { voice, rate };
   };
@@ -8217,7 +8230,7 @@ function EarDojo({ ear, setEar, logActivity }) {
   const start = () => {
     setRunning(true);
     setCount(0);
-    setSession({ right: 0, total: 0 });
+    setSession({ right: 0, total: 0, sylRight: 0, sylTotal: 0 });
     nextTrial(null);
   };
 
@@ -8229,7 +8242,9 @@ function EarDojo({ ear, setEar, logActivity }) {
     if (picks.length < trial.word.tones.length) return;
     const ok = picks.every((p, i) => p === trial.word.tones[i]);
     setPick(ok ? "right" : "wrong");
-    setSession((s) => ({ right: s.right + (ok ? 1 : 0), total: s.total + 1 }));
+    // The word is right only if every syllable is; its speed climbs on syllables (EAR-3).
+    const hits = picks.filter((p, i) => p === trial.word.tones[i]).length;
+    setSession((s) => ({ ...s, right: s.right + (ok ? 1 : 0), total: s.total + 1, sylRight: (s.sylRight || 0) + hits, sylTotal: (s.sylTotal || 0) + picks.length }));
     logActivity({ ear: 1 });
     setEar((prev) => {
       const tones = { ...prev.tones };
@@ -8250,7 +8265,7 @@ function EarDojo({ ear, setEar, logActivity }) {
     if (pick || !trial) return;
     const ok = w.lo === trial.word.lo;
     setPick(w.lo);
-    setSession((s) => ({ right: s.right + (ok ? 1 : 0), total: s.total + 1 }));
+    setSession((s) => ({ ...s, right: s.right + (ok ? 1 : 0), total: s.total + 1 }));
     logActivity({ ear: 1 });
     setEar((prev) => {
       const cur = prev.lao?.[trial.set.id] || [0, 0];
@@ -8264,7 +8279,7 @@ function EarDojo({ ear, setEar, logActivity }) {
     if (pick || !trial) return;
     setPick(tone);
     const ok = tone === trial.word.tone;
-    setSession((s) => ({ right: s.right + (ok ? 1 : 0), total: s.total + 1 }));
+    setSession((s) => ({ ...s, right: s.right + (ok ? 1 : 0), total: s.total + 1 }));
     logActivity({ ear: 1 });
     setEar((prev) => {
       const tones = { ...prev.tones, [trial.word.tone]: [prev.tones[trial.word.tone][0] + (ok ? 1 : 0), prev.tones[trial.word.tone][1] + 1] };
@@ -8290,7 +8305,7 @@ function EarDojo({ ear, setEar, logActivity }) {
     if (n >= EAR_TRIALS) {
       setRunning(false);
       setTrial(null);
-      setEar((prev) => ({ ...prev, sessions: (prev.sessions || 0) + 1, ladder: climbLadder(prev, session.right, session.total) }));
+      setEar((prev) => ({ ...(isWords ? climbDeck(prev, deck, session.sylRight, session.sylTotal) : climbDeck(prev, deck, session.right, session.total)), sessions: (prev.sessions || 0) + 1 }));
       return;
     }
     nextTrial(trial.key);
@@ -8326,7 +8341,7 @@ function EarDojo({ ear, setEar, logActivity }) {
               ))}
             </div>
             <h3 className="text-lg font-bold text-white">{session.total ? `Session done: ${session.right} / ${session.total}` : isWords ? "Hear tones in running words" : isLao ? "Hear Vientiane tones" : "Train your ear on minimal sets"}</h3>
-            {!isLao && <SpeedNote ear={ear} setEar={setEar} />}
+            <SpeedNote ear={ear} setEar={setEar} deck={deck} />
             {isWords && (
               <p className="mt-1 max-w-prose text-sm text-slate-300">
                 Each trial plays a two-syllable word such as <span style={{ fontFamily: FONT_STACKS.loop.th }}>ข้าวผัด</span>. Pick the tone of the first syllable, then the second. The word stays hidden until you finish, and both answers feed your per-tone scores below.
@@ -10719,6 +10734,14 @@ const tokensText = (line, script) => line.map((t) => resolveToken(t, script).t).
 /** A sign opens once you have met every letter on it (unknown words are fine: tap them). */
 const packReady = (pack, gate) => gate.ready(...pack.lines.map((l) => tokensText(l, pack.script)));
 
+/* Timed reads (BUGM-4, RDG-6): a stop faster than anyone reads is a slip, not a record. */
+const READ_MAX_CPM = 1500;
+const readFloorSecs = (letters) => Math.max(3, (letters / READ_MAX_CPM) * 60);
+/** Story reads that could be real: older saves may hold a double-tap record. */
+const realReads = (reads = []) => reads.filter((r) => r && r.cpm > 0 && r.cpm <= READ_MAX_CPM);
+const STREET_MIN_SECS = 1.5;
+const streetBestOf = (b) => (Number.isFinite(b) && b >= STREET_MIN_SECS ? b : null);
+
 function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, lessonGate = null, pinned = [], onPin }) {
   const [menuSeed, setMenuSeed] = useState(() => Math.floor(Date.now() / DAY));
   const gate = useMemo(() => letterGate(srs, mode, sandbox), [srs, mode, sandbox]);
@@ -10753,9 +10776,12 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
   const toggleTimer = () => {
     if (!timer.start) return setTimer({ start: Date.now(), last: null });
     const secs = (Date.now() - timer.start) / 1000;
+    // Too quick to be a read: keep the clock running (a double tap used to save 0.2 s for good).
+    if (secs < STREET_MIN_SECS) return setTimer({ ...timer, quick: true });
     setTimer({ start: null, last: secs });
     logActivity?.({ signs: 1 });
-    if (!best[pack.id] || secs < best[pack.id]) {
+    const cur = streetBestOf(best[pack.id]);
+    if (!cur || secs < cur) {
       setBest({ ...best, [pack.id]: secs });
     }
     return undefined;
@@ -10819,8 +10845,8 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
               {timer.start ? `Done · ${((Date.now() - timer.start) / 1000).toFixed(1)} s` : "Time my reading"}
             </button>
             {timer.last != null && <span className="text-slate-200">{timer.last.toFixed(1)} s</span>}
-            {best[pack.id] && <span className="text-slate-400">Best {best[pack.id].toFixed(1)} s</span>}
-            <span className="text-xs text-slate-400">Read it all aloud, then stop the timer.</span>
+            {streetBestOf(best[pack.id]) && <span className="text-slate-400">Best {streetBestOf(best[pack.id]).toFixed(1)} s</span>}
+            <span className={`text-xs ${timer.start && timer.quick ? "font-semibold text-amber-300" : "text-slate-400"}`} data-read-quick={timer.start && timer.quick ? "1" : undefined}>{timer.start && timer.quick ? "Too quick to count. Read it all aloud, then stop the timer." : "Read it all aloud, then stop the timer."}</span>
           </div>
         </div>
         <Card className="p-4">
@@ -12058,6 +12084,22 @@ function StepChoice({ options, onPick, picked, right }) {
   );
 }
 
+/**
+ * Sound it out (reading + tone) and Tone in three taps (tone only) keep separate bests, each with
+ * the size of its round (BUGM-8). Old saves had one `best`, from Sound it out.
+ */
+function decodeBest(cur, toneOnly, score, of) {
+  const k = toneOnly ? "bestTone" : "best";
+  const prev = bestShown(cur, toneOnly);
+  const better = !prev || score / Math.max(1, of) > prev.score / Math.max(1, prev.of) || (score / Math.max(1, of) === prev.score / Math.max(1, prev.of) && score > prev.score);
+  return { ...cur, rounds: (cur.rounds || 0) + 1, ...(better ? { [k]: score, [`${k}Of`]: of } : {}) };
+}
+function bestShown(state = {}, toneOnly) {
+  const k = toneOnly ? "bestTone" : "best";
+  if (!state[k]) return null;
+  return { score: state[k], of: state[`${k}Of`] || (toneOnly ? DECODE_ROUND : DECODE_ROUND * 2) };
+}
+
 function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, logActivity, focus = "decode" }) {
   const toneOnly = focus === "tone";
   const kit = useMemo(() => decodeKit(srs, sandbox), [srs, sandbox]);
@@ -12116,7 +12158,7 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
   const next = () => {
     if (round.idx + 1 >= round.items.length) {
       setPhase("finished");
-      setDrills?.((d) => { const cur = d.decode || {}; const score = round.readRight + round.toneRight; return { ...d, decode: { ...cur, rounds: (cur.rounds || 0) + 1, best: Math.max(cur.best || 0, score) } }; });
+      setDrills?.((d) => ({ ...d, decode: decodeBest(d.decode || {}, toneOnly, round.readRight + round.toneRight, round.items.length * (toneOnly ? 1 : 2)) }));
       logActivity?.({ drills: 1 });
       return;
     }
@@ -12137,7 +12179,7 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
         <p className="mt-1 text-sm text-slate-300">{toneOnly ? "Work out the tone of syllables you haven't seen: class, ending, mark, tone. The steps fade as you get them right." : "Syllables built only from letters you've met, half of them made up. You can't have memorised them, so you have to read them."}</p>
         <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-300">
           <span className="rounded-full border border-white/10 px-2 py-0.5" data-decode-level>Tone help: <b className="text-white">{level.name}</b> · {level.note}</span>
-          {state.best ? <span className="rounded-full border border-white/10 px-2 py-0.5">Best round {state.best} / {toneOnly ? DECODE_ROUND : DECODE_ROUND * 2}</span> : null}
+          {bestShown(state, toneOnly) ? <span className="rounded-full border border-white/10 px-2 py-0.5" data-decode-best>Best round {bestShown(state, toneOnly).score} / {bestShown(state, toneOnly).of}</span> : null}
           <span className="rounded-full border border-white/10 px-2 py-0.5">{kit.cons.length} consonants · {kit.vowels.length} vowels · {kit.marks.length} marks</span>
         </div>
       </Card>
@@ -12230,6 +12272,7 @@ const SPRINT_PENALTY = 2;
 const SPRINT_FLASH_MS = 600;
 const SPRINT_FLUENT_DAYS = 2;
 const SPRINT_MAX_MISSES = 2;
+const SPRINT_HEAR_WAIT = 3000; // the longest the clock waits for a Hear it card to start sounding
 const SPRINT_MODES = [
   { id: "see", label: "See it", note: "Tap the sound" },
   { id: "hear", label: "Hear it", note: "Tap the letter" },
@@ -12250,6 +12293,10 @@ function sprintDecks(srs = {}, sandbox = false, rnd = Math.random) {
   const met = (it) => sandbox || (srs[it.id]?.stage || 0) >= 1;
   const letters = CURRICULUM.filter((i) => i.tier === "glyph" && !i.sign && [...i.th].length === 1 && isThaiCons(i.th) && met(i))
     .map((i) => ({ key: i.id, text: i.th, answer: TH_INITIAL[i.th] || "silent", audio: i.ttsTh, item: i }));
+  // Hear it says the bare name (กอ, not กอ ไก่), so the prompt is short and the key word isn't
+  // the clue (TTS-3). Letters that sound alike (ค, ฆ) share an initial sound, so they are never
+  // offered against each other.
+  letters.forEach((x) => { const b = (x.audio || "").split(" ")[0]; if (b && b !== x.audio) x.hear = b; });
   const vowels = SCRIPT_SIGNS.filter((s) => !s.mark && !s.thOnly && met(s))
     .map((s) => ({ key: s.id, text: s.th, answer: s.thRoman.split(" ·")[0], audio: s.ttsTh, item: s }));
   const markSigns = SCRIPT_SIGNS.filter((s) => s.mark && met(s));
@@ -12267,22 +12314,42 @@ function sprintDecks(srs = {}, sandbox = false, rnd = Math.random) {
     }));
   }
   const kit = decodeKit(srs, sandbox);
-  const syllables = kit.ready ? decodeRound(kit, 60, rnd).map((d) => ({ key: `syl:${d.text}`, text: d.text, answer: plainRoman(d.roman), audio: d.text, roman: d.roman })) : [];
+  const syllables = kit.ready ? decodeRound(kit, 60, rnd).map((d) => ({ key: `syl:${plainRoman(d.roman)}`, text: d.text, answer: plainRoman(d.roman), audio: d.text, roman: d.roman })) : [];
   const words = courseItems("th").filter((i) => i.tier !== "glyph" && met(i) && /^[ก-๛]+$/.test(i.th) && [...i.th].length <= 8 && i.thRoman)
     .map((i) => ({ key: i.id, text: i.th, answer: plainRoman(i.thRoman.split(" ·")[0]), audio: i.ttsTh || i.th, roman: i.thRoman.split(" ·")[0], meaning: plainMeaning(i.meaning) }));
   const lists = { letters, vowels, marks, syllables, words };
   return SPRINT_DECK_INFO.map((d) => ({ ...d, items: lists[d.id], ready: new Set(lists[d.id].map((x) => x.answer)).size >= 4 || (d.id === "marks" && markSigns.length >= 1) }));
 }
 
-/** Which decks are open: the first ready one, then each whose previous deck hit its fluent bar on two days. */
+/**
+ * Which decks are open: the first ready one, then each whose nearest earlier ready deck hit its
+ * fluent bar on two days. A deck that isn't ready yet is skipped, not a free pass (BUGM-6).
+ */
 function sprintOpen(decks, sprint = {}, sandbox = false) {
   const open = new Set();
   decks.forEach((d, i) => {
     if (!d.ready) return;
-    const prev = decks[i - 1];
-    if (sandbox || i === 0 || !prev?.ready || (sprint.fluent?.[prev.id] || []).length >= SPRINT_FLUENT_DAYS) open.add(d.id);
+    const prev = decks.slice(0, i).reverse().find((x) => x.ready);
+    if (sandbox || !prev || (sprint.fluent?.[prev.id] || []).length >= SPRINT_FLUENT_DAYS) open.add(d.id);
   });
   return open;
+}
+
+/** What Hear it plays for an item. */
+const sprintHearAudio = (it) => it.hear || it.audio || it.text;
+const SPRINT_SPEED_CAP = { words: 600, syllables: 150 };
+const SPRINT_SPEED_CAP_DEFAULT = 200;
+/**
+ * Speeds for one deck in one mode (EAR-2, PRD-9, INS-7). Old saves kept one map for every deck
+ * and mode; it seeds See it for the deck's own items, and is never written again.
+ */
+function sprintSpeeds(sprint = {}, deck, mode, keys = null) {
+  const own = sprint.speeds?.[`${deck}:${mode}`];
+  if (own) return own;
+  if (mode !== "see" || !sprint.speed || !keys) return {};
+  const out = {};
+  keys.forEach((k) => { if (sprint.speed[k]) out[k] = sprint.speed[k]; });
+  return out;
 }
 
 /** Pick the next item: slow ones (by average time) and recent misses come up more, lookalikes cluster. */
@@ -12306,10 +12373,16 @@ function sprintPick(items, speed = {}, prev = null, rnd = Math.random) {
 /** Four choices: the answer, then the answers of lookalike items, then any others. */
 function sprintOptions(deck, item, mode, rnd = Math.random) {
   if (deck.id === "marks" && mode !== "hear") return TONE_ORDER.map((t) => ({ key: t, label: TONES[t].name, right: t === item.answer, tone: t }));
-  const others = deck.items.filter((x) => x.answer !== item.answer);
+  const hear = mode === "hear";
+  // By ear only an identical sound is unfair; a word that differs only in tone (ใกล้, ไกล) is the
+  // best test and comes first (EAR-2). By sight, the plain readings must differ.
+  const sound = (x) => x.roman ?? x.answer;
+  const same = (x) => (hear ? x.text === item.text || sprintHearAudio(x) === sprintHearAudio(item) || sound(x) === sound(item) : x.answer === item.answer);
+  const others = deck.items.filter((x) => !same(x));
   const look = item.item ? new Set(confusables(item.item, "th").map((o) => o.id)) : new Set();
   const shared = (x) => [...x.text].filter((c) => item.text.includes(c)).length;
-  const ranked = others.map((x) => [(look.has(x.item?.id) ? 4 : 0) + shared(x) + rnd() * 2, x]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+  const toneOnly = (x) => hear && !!x.roman && !!item.roman && x.answer === item.answer;
+  const ranked = others.map((x) => [(toneOnly(x) ? 5 : 0) + (look.has(x.item?.id) ? 4 : 0) + shared(x) + rnd() * 2, x]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
   const out = [item];
   const seen = new Set([mode === "hear" ? item.text : item.answer]);
   if (deck.id === "syllables" && mode !== "hear") {
@@ -12323,25 +12396,37 @@ function sprintOptions(deck, item, mode, rnd = Math.random) {
   return out.map((x) => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => ({ key: x.key, label: mode === "hear" ? x.text : x.answer, right: mode === "hear" ? x.text === item.text : x.answer === item.answer }));
 }
 
-/** Fold one finished run into the saved sprint state. */
-function sprintRecord(state = {}, { deck, mode, score, misses, times, speed, day = todayKey(), target }) {
+/**
+ * Fold one finished run into the saved sprint state. Speeds are kept per deck and mode, each map
+ * capped by least recently timed (INS-7, BUGM-5). Say-it bests go to their own chart (PRD-9).
+ * `keys` (the deck's item keys) lets an old shared speed map seed See it.
+ */
+function sprintRecord(state = {}, { deck, mode, score, misses, times, speed = {}, day = todayKey(), target, keys = null }) {
   const key = `${deck}:${mode}`;
   const best = { ...(state.best || {}) };
   const ghost = { ...(state.ghost || {}) };
   if (score > (best[key] || 0)) { best[key] = score; ghost[key] = times; }
-  const days = { ...(state.days || {}) };
+  const dayField = mode === "say" ? "sayDays" : "days";
+  const days = { ...(state[dayField] || {}) };
   const dd = { ...(days[deck] || {}) };
   dd[day] = Math.max(dd[day] || 0, score);
   days[deck] = Object.fromEntries(Object.entries(dd).sort().slice(-60));
   const fluent = { ...(state.fluent || {}) };
   if (mode !== "say" && score >= target && misses <= SPRINT_MAX_MISSES) fluent[deck] = [...new Set([...(fluent[deck] || []), day])].sort().slice(-10);
-  return { ...state, best, ghost, days, fluent, speed: Object.fromEntries(Object.entries({ ...(state.speed || {}), ...speed }).slice(-400)), runs: (state.runs || 0) + 1 };
+  // Re-insert each timed key so the cap drops the least recently timed, not the first ever timed.
+  const merged = { ...sprintSpeeds(state, deck, mode, keys) };
+  Object.entries(speed).forEach(([k, v]) => { delete merged[k]; merged[k] = v; });
+  const cap = SPRINT_SPEED_CAP[deck] || SPRINT_SPEED_CAP_DEFAULT;
+  const speeds = { ...(state.speeds || {}), [key]: Object.fromEntries(Object.entries(merged).slice(-cap)) };
+  return { ...state, best, ghost, [dayField]: days, fluent, speeds, runs: (state.runs || 0) + 1 };
 }
 
-function SprintChart({ days = {}, target }) {
+/** Best per day. Green only on a fluent day (the days that move the ladder); Say-it bests are outlines (INS-7). */
+function SprintChart({ days = {}, sayDays = {}, fluent = [], target }) {
   const list = [];
-  for (let i = 13; i >= 0; i -= 1) { const k = todayKey(Date.now() - i * DAY); list.push([k, days[k] || 0]); }
-  const max = Math.max(target, ...list.map((x) => x[1])) * 1.25;
+  for (let i = 13; i >= 0; i -= 1) { const k = todayKey(Date.now() - i * DAY); list.push([k, days[k] || 0, sayDays[k] || 0]); }
+  const fl = new Set(fluent);
+  const max = Math.max(target, ...list.map((x) => Math.max(x[1], x[2]))) * 1.25;
   const W = 280, H = 90;
   const bw = W / list.length;
   const y = (v) => H - (v / max) * H;
@@ -12349,14 +12434,15 @@ function SprintChart({ days = {}, target }) {
     <svg viewBox={`0 0 ${W} ${H + 14}`} className="w-full" role="img" aria-label="Best score per day, last 14 days" data-sprint-chart>
       <line x1="0" x2={W} y1={y(target)} y2={y(target)} stroke={COLORS.gold} strokeDasharray="4 3" strokeWidth="1" />
       <text x={W} y={y(target) - 3} textAnchor="end" fontSize="8" fill={COLORS.gold}>fluent {target}</text>
-      {list.map(([k, v], i) => (
+      {list.map(([k, v, sv], i) => (
         <g key={k}>
-          <rect x={i * bw + 2} y={y(v)} width={bw - 4} height={H - y(v)} rx="2" fill={v >= target ? "#34D399" : "#94A3B8"} opacity={v ? 0.9 : 0.15} />
-          {v > 0 && <text x={i * bw + bw / 2} y={y(v) - 2} textAnchor="middle" fontSize="7" fill="#CBD5E1">{v}</text>}
+          {sv > 0 && <rect x={i * bw + 2.5} y={y(sv)} width={bw - 5} height={H - y(sv)} rx="2" fill="none" stroke="rgb(var(--sk-slate-400))" strokeWidth="1" strokeDasharray="2 1.5" data-say-bar />}
+          <rect x={i * bw + 2} y={y(v)} width={bw - 4} height={H - y(v)} rx="2" fill={fl.has(k) ? "#34D399" : "#94A3B8"} opacity={v ? 0.9 : sv ? 0 : 0.15} data-fluent={fl.has(k) ? "1" : undefined} />
+          {Math.max(v, sv) > 0 && <text x={i * bw + bw / 2} y={y(Math.max(v, sv)) - 2} textAnchor="middle" fontSize="7" fill="rgb(var(--sk-slate-300))">{v || sv}</text>}
         </g>
       ))}
-      <text x="0" y={H + 11} fontSize="8" fill="#94A3B8">2 weeks ago</text>
-      <text x={W} y={H + 11} textAnchor="end" fontSize="8" fill="#94A3B8">today</text>
+      <text x="0" y={H + 11} fontSize="8" fill="rgb(var(--sk-slate-400))">2 weeks ago</text>
+      <text x={W} y={H + 11} textAnchor="end" fontSize="8" fill="rgb(var(--sk-slate-400))">today</text>
     </svg>
   );
 }
@@ -12380,7 +12466,11 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
   useEffect(() => () => { clearTimeout(playTimer.current); getAudio().stopAll(); }, []);
   const deck = decks.find((d) => d.id === deckId) || decks.find((d) => open.has(d.id)) || decks[0];
   useEffect(() => { if (hard) loadGauntletFonts(); }, [hard]);
-  const elapsed = run ? (now - run.start) / 1000 + run.penalty : 0;
+  const speedFor = (m) => sprintSpeeds(sprint, deck.id, m, deck.items.map((x) => x.key));
+  // Hear it: the clock waits for the voice to start (up to SPRINT_HEAR_WAIT), so a slow engine
+  // doesn't cost seconds. Only on engines that send start events (TTS-3).
+  const waitingMs = (r, t) => (r && mode === "hear" && !r.shownAt && r.cueAt && getAudio().sawStart ? Math.min(t - r.cueAt, SPRINT_HEAR_WAIT) : 0);
+  const elapsed = run ? (now - run.start) / 1000 + run.penalty - waitingMs(run, now) / 1000 : 0;
   const left = Math.max(0, SPRINT_SECONDS - elapsed);
   const ghostTimes = sprint.ghost?.[`${deck?.id}:${mode}`] || [];
   const ghostCount = ghostTimes.filter((t) => t <= elapsed).length;
@@ -12391,15 +12481,24 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
   }, [run]);
   // 0.44.3: the sprint always uses the device voice. Mixing native clips (only some cards have one,
   // each from a different speaker, some cut from sentences) made decks sound uneven.
-  const play = (it) => { const a = getAudio(); a.speakHumanVoice(it.audio || it.text, undefined, { synth: true }); };
+  const play = (it, onStart) => { const a = getAudio(); a.speakHumanVoice(mode === "hear" ? sprintHearAudio(it) : it.audio || it.text, undefined, { synth: true, onStart }); };
+  // The card's time starts when its sound starts, not when it was asked for.
+  const heardStart = (card) => () => {
+    const t = Date.now();
+    setRun((cur) => {
+      if (!cur || cur.card !== card || cur.shownAt || cur.picked) return cur;
+      return { ...cur, shownAt: t, penalty: cur.penalty - waitingMs(cur, t) / 1000 };
+    });
+  };
   const nextItem = (r, prev) => {
-    const item = sprintPick(deck.items, { ...(sprint.speed || {}), ...(r?.speed || {}) }, prev);
+    const item = sprintPick(deck.items, { ...speedFor(mode), ...(r?.speed || {}) }, prev);
     const options = sprintOptions(deck, item, mode);
     if (hard) setFace(SPRINT_FACES[Math.floor(Math.random() * SPRINT_FACES.length)]);
     setHidden(false);
     clearTimeout(playTimer.current);
-    if (mode === "hear") playTimer.current = setTimeout(() => play(item), 60);
-    return { item, options, shownAt: Date.now(), picked: null, revealed: false };
+    const card = (r?.card || 0) + 1;
+    if (mode === "hear") playTimer.current = setTimeout(() => play(item, heardStart(card)), 60);
+    return { item, options, card, cueAt: Date.now(), shownAt: mode === "hear" ? null : Date.now(), picked: null, pickedKey: null, revealed: false };
   };
   // Hard mode: the text shows for SPRINT_FLASH_MS, then hides.
   useEffect(() => {
@@ -12410,7 +12509,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
   const finish = (r) => {
     clearTimeout(playTimer.current);
     getAudio().stopAll();
-    const res = { deck: deck.id, mode, score: r.score, misses: r.misses, times: r.times, speed: r.speed, target: deck.target, bestCombo: r.bestCombo, hard, prevBest: sprint.best?.[`${deck.id}:${mode}`] || 0 };
+    const res = { deck: deck.id, mode, score: r.score, misses: r.misses, times: r.times, speed: r.speed, target: deck.target, bestCombo: r.bestCombo, hard, prevBest: sprint.best?.[`${deck.id}:${mode}`] || 0, missed: r.missed || [], keys: deck.items.map((x) => x.key) };
     setResult(res);
     setRun(null);
     setDrills?.((d) => ({ ...d, sprint: sprintRecord(d.sprint || {}, res) }));
@@ -12433,32 +12532,46 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
   const start = () => {
     setResult(null);
     setStopAsk(false);
-    const r = { start: Date.now(), penalty: 0, score: 0, misses: 0, combo: 0, bestCombo: 0, times: [], speed: {} };
+    const r = { start: Date.now(), penalty: 0, score: 0, misses: 0, combo: 0, bestCombo: 0, times: [], speed: {}, missed: [], card: 0 };
     setNow(Date.now());
     setRun({ ...r, ...nextItem(r, null) });
   };
-  const answer = (ok) => {
+  const answer = (ok, opt = null) => {
     if (!run || run.picked) return;
-    const ms = Date.now() - run.shownAt;
+    const tap = Date.now();
+    const waited = waitingMs(run, tap);
+    // Timed from the sound's start. A tap before any sound (or a silent card) isn't timed, except
+    // on engines that never report a start, where the cue time is all there is.
+    const from = run.shownAt || (getAudio().sawStart ? null : run.cueAt);
+    const ms = from ? tap - from : null;
     const k = run.item.key;
-    const prevSpeed = run.speed[k] || sprint.speed?.[k];
-    const sp = { ms: prevSpeed ? Math.round(prevSpeed.ms * 0.6 + (ok ? ms : Math.max(ms, 2500)) * 0.4) : ok ? ms : 2500, n: (prevSpeed?.n || 0) + 1, miss: !ok };
+    const prevSpeed = run.speed[k] || speedFor(mode)[k];
+    const took = ms == null ? prevSpeed?.ms ?? 2500 : ok ? ms : Math.max(ms, 2500);
+    const sp = { ms: prevSpeed ? Math.round(prevSpeed.ms * 0.6 + took * 0.4) : took, n: (prevSpeed?.n || 0) + 1, miss: !ok };
     haptic(ok ? "ok" : "miss");
-    const t = (Date.now() - run.start) / 1000 + run.penalty;
+    const penalty = run.penalty - waited / 1000;
+    const t = (tap - run.start) / 1000 + penalty;
     const r = {
-      ...run, picked: ok ? "right" : "wrong",
+      ...run, picked: ok ? "right" : "wrong", pickedKey: opt ? opt.key + opt.label : null, shownAt: run.shownAt || tap,
       score: run.score + (ok ? 1 : 0), misses: run.misses + (ok ? 0 : 1),
       combo: ok ? run.combo + 1 : 0, bestCombo: Math.max(run.bestCombo, ok ? run.combo + 1 : 0),
-      penalty: run.penalty + (ok ? 0 : SPRINT_PENALTY), times: ok ? [...run.times, Math.round(t * 10) / 10] : run.times,
+      penalty: penalty + (ok ? 0 : SPRINT_PENALTY), times: ok ? [...run.times, Math.round(t * 10) / 10] : run.times,
       speed: { ...run.speed, [k]: sp },
+      // By ear, a miss is kept as a pair to compare on the results card (EAR-2).
+      missed: !ok && mode === "hear" && opt ? [...(run.missed || []), { heard: run.item.key, heardText: run.item.text, picked: opt.key, pickedText: opt.label }].slice(-12) : run.missed,
     };
     setRun(r);
-    if (!ok && mode !== "hear") play(run.item);
+    // After a miss you hear the right one, by ear too.
+    if (!ok) play(run.item);
     setTimeout(() => { const cur = runRef.current; if (cur && cur.start === r.start) setRun({ ...cur, ...nextItem(cur, cur.item) }); }, ok ? 180 : 900);
   };
   if (courseMode === "lo") return <LetterLock icon={Timer} title="One-minute sprint" sub="Thai only for now" color="#F5A524" why="Sprints use Thai letters for now. Switch the course to Thai or Thai + Lao in Settings to use them." />;
   if (!decks[0].ready) return <LetterLock icon={Timer} title="One-minute sprint" sub="Speed for letters you know" color="#F5A524" why="Sprints open once you've had lessons on at least 4 consonants with different sounds." progress={`${decks[0].items.length} consonants so far`} />;
-  const speedOf = (k) => (sprint.speed || {})[k];
+  const resultSpeeds = result ? speedFor(result.mode) : {};
+  const compare = (m) => {
+    const audio = (key, text) => sprintHearAudio(deck.items.find((x) => x.key === key && x.text === text) || deck.items.find((x) => x.key === key) || { text });
+    getAudio().speakSequence([{ th: audio(m.picked, m.pickedText), synth: true }, { th: audio(m.heard, m.heardText), synth: true }], 500);
+  };
   const textSize = (t) => (hard ? "text-5xl" : [...t].length > 4 ? "text-6xl" : "text-8xl");
   return (
     <div className="space-y-4" data-sprint>
@@ -12473,16 +12586,30 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
             <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Speed per item (green under 1 s, amber under 2 s, red slower)</div>
             <div className="flex flex-wrap gap-1" data-sprint-speed>
               {deck.items.slice(0, 80).map((x) => {
-                const s = result.speed[x.key] || speedOf(x.key);
+                const s = result.speed[x.key] || resultSpeeds[x.key];
                 const c = !s ? "border-white/10 text-slate-500" : s.miss ? "border-rose-400 bg-rose-500/20 text-rose-100" : s.ms < 1000 ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-100" : s.ms < 2000 ? "border-amber-400/70 bg-amber-500/15 text-amber-100" : "border-rose-400/70 bg-rose-500/10 text-rose-100";
-                return <span key={x.key} title={s ? `${(s.ms / 1000).toFixed(1)} s` : "not timed yet"} className={`rounded-lg border px-1.5 py-0.5 text-base ${c}`} lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{x.text}</span>;
+                return <span key={`${x.key}|${x.text}`} title={s ? `${(s.ms / 1000).toFixed(1)} s` : "not timed yet"} className={`rounded-lg border px-1.5 py-0.5 text-base ${c}`} lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{x.text}</span>;
               })}
             </div>
-            <p className="mt-1 text-xs text-slate-400">Slow and missed ones come up more in your next sprint.</p>
+            <p className="mt-1 text-xs text-slate-400">Slow and missed ones come up more in your next {SPRINT_MODES.find((m) => m.id === result.mode)?.label || ""} sprint.</p>
           </div>
+          {result.mode === "hear" && result.missed?.length > 0 && (
+            <div className="mt-4" data-sprint-missed>
+              <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Missed by ear</div>
+              <div className="space-y-1">
+                {result.missed.map((m, i) => (
+                  <div key={i} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-sm text-slate-300">
+                    <span>You tapped <span className="text-xl text-rose-200" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{m.pickedText}</span>, it was <span className="text-xl text-emerald-200" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{m.heardText}</span></span>
+                    <button type="button" onClick={() => compare(m)} data-sprint-compare className="ml-auto flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-xs font-semibold text-slate-200"><Volume2 size={12} />Compare</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="mt-4">
             <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">{deck.label}: best each day</div>
-            <SprintChart days={(drills.sprint?.days || {})[deck.id]} target={deck.target} />
+            <SprintChart days={(drills.sprint?.days || {})[deck.id]} sayDays={(drills.sprint?.sayDays || {})[deck.id]} fluent={drills.sprint?.fluent?.[deck.id]} target={deck.target} />
+            <p className="mt-1 text-[11px] text-slate-500">Green: a fluent day. Dashed: your best Say-it run.</p>
           </div>
           <button type="button" onClick={start} data-sprint-again className="mt-4 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Go again</button>
           <button type="button" onClick={() => setResult(null)} className="mt-2 w-full text-xs text-slate-400">Change deck or mode</button>
@@ -12532,7 +12659,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
           <div className="mt-1 h-5 text-center text-xs font-bold text-amber-300">{run.combo >= 5 ? `Combo ×${run.combo}` : ""}</div>
           <div className="flex min-h-[9rem] items-center justify-center">
             {mode === "hear" ? (
-              <button type="button" onClick={() => play(run.item)} className="flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-black" aria-label="Play again"><Volume2 size={32} /></button>
+              <button type="button" onClick={() => play(run.item, heardStart(run.card))} data-sprint-replay className={`flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-black ${!run.shownAt && !run.picked && now - run.cueAt > 1200 ? "animate-pulse ring-4 ring-amber-300/60" : ""}`} aria-label={!run.shownAt && now - run.cueAt > 1200 ? "No sound yet: tap to play" : "Play again"}><Volume2 size={32} /></button>
             ) : (
               <span className={`${textSize(run.item.text)} leading-[1.5] text-white ${hidden ? "opacity-0" : ""}`} lang="th" style={{ fontFamily: hard ? sprintFace(face) : FONT_STACKS.loop.th }} data-sprint-text>{run.item.text}</span>
             )}
@@ -12552,9 +12679,9 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
           ) : (
             <div className={`grid gap-2 ${run.options.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}>
               {run.options.map((o) => {
-                const st = !run.picked ? "border-white/10 bg-white/[0.04] active:bg-white/[0.1]" : o.right ? "border-emerald-400 bg-emerald-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
+                const st = !run.picked ? "border-white/10 bg-white/[0.04] active:bg-white/[0.1]" : o.right ? "border-emerald-400 bg-emerald-500/20" : run.pickedKey === o.key + o.label ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
                 return (
-                  <button key={o.key + o.label} type="button" disabled={!!run.picked} onClick={() => answer(o.right)} data-sprint-opt={o.right ? "right" : "wrong"}
+                  <button key={o.key + o.label} type="button" disabled={!!run.picked} onClick={() => answer(o.right, o)} data-sprint-opt={o.right ? "right" : "wrong"}
                     className={`rounded-2xl border-2 px-2 py-4 text-center font-semibold text-white transition ${st} ${mode === "hear" ? "text-4xl leading-[1.5]" : "text-xl"}`}
                     style={mode === "hear" ? { fontFamily: FONT_STACKS.loop.th } : o.tone ? { color: TONES[o.tone].ink } : undefined}>{o.label}</button>
                 );
@@ -12668,6 +12795,8 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
   const step = q?.steps[run.step];
   const pick = (o) => {
     if (run.picked) return;
+    // Answer time runs from the card to the last tap, minus the app's own pauses between steps (BUGM-7).
+    const tappedAt = Date.now();
     haptic(o.right ? "ok" : "miss");
     const picks = [...run.picks, o.right];
     const last = run.step + 1 >= q.steps.length;
@@ -12676,12 +12805,12 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
     clearTimeout(pause.current);
     pause.current = setTimeout(() => {
       if (runId.current !== id) return;
-      if (!last) { setRun((r) => (r && r.id === id ? { ...r, step: r.step + 1, picked: null } : r)); return; }
-      const ans = { key: q.key, id: q.id, text: q.text, ok: picks.every(Boolean), ms: Date.now() - run.shownAt };
+      if (!last) { setRun((r) => (r && r.id === id ? { ...r, step: r.step + 1, picked: null, pausedMs: (r.pausedMs || 0) + (Date.now() - tappedAt) } : r)); return; }
+      const ans = { key: q.key, id: q.id, text: q.text, ok: picks.every(Boolean), ms: Math.max(0, tappedAt - run.shownAt - (run.pausedMs || 0)) };
       const answers = [...run.answers, ans];
       if (!ans.ok) say(q.text);
       if (run.idx + 1 >= run.qs.length) { runId.current = null; done(run.test, answers); return; }
-      setRun((r) => (r && r.id === id ? { ...r, idx: r.idx + 1, step: 0, picks: [], picked: null, answers, shownAt: Date.now() } : r));
+      setRun((r) => (r && r.id === id ? { ...r, idx: r.idx + 1, step: 0, picks: [], picked: null, answers, shownAt: Date.now(), pausedMs: 0 } : r));
     }, o.right ? 250 : 900);
   };
   const done = (test, answers) => {
@@ -13128,7 +13257,7 @@ function LanternLibrary({ mode, srs, sandbox, library = {}, setLibrary, logActiv
         {LIBRARY.map((s, i) => {
           const pct = storyKnown(s, script, srs);
           const open = sandbox || pct >= LIBRARY_OPEN_AT;
-          const reads = library.reads?.[`${s.id}:${script}`] || [];
+          const reads = realReads(library.reads?.[`${s.id}:${script}`]);
           return (
             <button key={s.id} onClick={() => setOpenId(s.id)} className={`rounded-3xl border p-4 text-left transition ${open ? "border-amber-300/30 bg-amber-300/[0.06]" : "border-white/10 bg-white/[0.03]"}`}>
               <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-amber-300/80">{open ? <BookOpen size={12} /> : <Lock size={12} />} Story {i + 1}</div>
@@ -13159,7 +13288,7 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
   const [toast, setToast] = useState("");
   const playRef = useRef({ on: false });
   const key = `${story.id}:${script}`;
-  const reads = library.reads?.[key] || [];
+  const reads = realReads(library.reads?.[key]);
   const mined = library.mined || [];
   const letters = sentences.reduce((n, s) => n + s.tokens.reduce((m, tk) => m + [...tk.t].filter((c) => /[ก-๛຀-໿]/.test(c)).length, 0), 0);
   const known = Math.round(storyKnown(story, script, srs) * 100);
@@ -13185,6 +13314,12 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
   const toggleTimer = () => {
     if (!timer) { setTimer(Date.now()); return; }
     const secs = (Date.now() - timer) / 1000;
+    if (secs < readFloorSecs(letters)) {
+      // Faster than anyone reads: a slip. The clock keeps going.
+      setToast("Too quick to count. Read it all, then stop the timer.");
+      setTimeout(() => setToast(""), 2200);
+      return;
+    }
     setTimer(null);
     const cpm = Math.round(letters / (secs / 60));
     setLibrary?.((l) => ({ ...l, reads: { ...(l.reads || {}), [key]: [...(l.reads?.[key] || []), { at: Date.now(), secs: Math.round(secs * 10) / 10, cpm }].slice(-20) } }));
@@ -14848,4 +14983,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
