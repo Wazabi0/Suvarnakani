@@ -15,6 +15,9 @@ await build({
   define: { "process.env.NODE_ENV": '"production"' },
 });
 const T = (await import(pathToFileURL(out).href)).__test;
+// The speech watchdogs run 20 times faster here: the fake speech engine answers in milliseconds (TST-10).
+const SPEECH_REAL = { ...T.SPEECH_TIMING };
+Object.keys(T.SPEECH_TIMING).forEach((k) => { T.SPEECH_TIMING[k] = Math.round(T.SPEECH_TIMING[k] / 20); });
 
 let failed = 0, passed = 0;
 const check = (ok, msg) => { if (ok) passed += 1; else { failed += 1; console.error("✗ " + msg); } };
@@ -1020,7 +1023,8 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(T.isCorrect(xo, "s") || T.isCorrect(xo, "x"), "Lao ຊ still takes s or x");
   let leaks = 0;
   T.courseItems("th").filter((i) => i.tier === "glyph").forEach((i) => T.thaiLetterOnly(i, i.accept).length !== i.accept.length && (leaks += 1));
-  console.log(`  Thai letter cards with answers dropped: ${leaks}`);
+  // Pinned, so a new letter card that loses answers is a choice someone made (TST-10).
+  eq(leaks, 19, "Thai letter cards with Lao-only answers dropped");
 }
 
 // 0.36.2: the Thai course takes only Thai readings, and letters only their own sound.
@@ -1559,6 +1563,184 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   const done = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [{ id: "x" }, { id: "y" }], leeches: [], log: { [T.todayKey()]: { lessons: 10 } }, dailyMinutes: 20 });
   check(/2 more ready in Learn/.test(done.planned.find((st) => st.id === "lessons").note), "after the day's lessons the step says more are ready");
   eq(T.STREET_LEVEL, 4, "Street Reader and Ride the line open with Level 4 (CUR-5)");
+}
+
+// G4 (0.58): when the guardian could be ready, and the pace per level.
+{
+  const H = 3600e3, D = 24 * H;
+  const now = new Date(2026, 10, 29, 18, 0).getTime();
+  const course = T.courseItems("th");
+  const lvl1 = course.filter((i) => i.level === 1 && i.tier === "glyph");
+  const srs = {};
+  lvl1.slice(0, 4).forEach((i) => { srs[i.id] = { stage: 2, next: now + 3 * D }; });
+  lvl1.slice(4, 7).forEach((i, k) => { srs[i.id] = { stage: 1, ladder: k, next: now + (k + 1) * H }; });
+  const chain = T.unlockChain(course, srs);
+  const goal = T.levelGoal(1, course, srs, chain);
+  // A letter on rung k due at t reaches Novice Monk after the rest of the 4h/8h/1d/2d ladder.
+  eq(T.noviceAt({ stage: 1, ladder: 2, next: now + H }, now), now + H + 48 * H, "rung 2 due in 1 h: Novice Monk after the 2-day rung");
+  eq(T.noviceAt({ stage: 1, ladder: 2, next: now + H, relearn: true }, now), now + H + 24 * H + 48 * H, "a relearn answer repeats its rung");
+  eq(T.noviceAt(null, now), now + 84 * H, "a new letter: 3.5 days from its lesson");
+  eq(T.noviceAt({ stage: 2 }, now), now, "already at Novice Monk");
+  const eta = T.guardianEta(1, course, srs, chain, { now, perDay: 5 });
+  check(eta && eta.lessons === goal.need - 7 && eta.at === now + 84 * H, `the guardian waits on ${goal.need - 7} lessons taken today (${eta && new Date(eta.at)})`);
+  const slow = T.guardianEta(1, course, srs, chain, { now, perDay: 1 });
+  check(slow.at === now + 2 * D + 84 * H, "at one lesson a day the third new letter starts two days later");
+  // Usual hours: reviews done at 08:xx and 21:xx move each rung to the next of those hours.
+  const hist = {};
+  for (let k = 0; k < 12; k += 1) hist[`x${k}`] = { fsrs: { read: { last: new Date(2026, 10, 20 + (k % 6), k % 2 ? 8 : 21, 15).getTime() } } };
+  eq(T.usualHours(hist, now), [8, 21], "the two hours you usually review at");
+  eq(T.usualHours({ a: hist.x0 }, now), [], "too few answers: no usual hours");
+  eq(new Date(T.snapToHours(new Date(2026, 10, 29, 10, 5).getTime(), [8, 21])).getHours(), 21, "a review due at 10:05 waits for 21:00");
+  eq(T.snapToHours(now + 3 * H + 10 * 60e3, [21]), now + 3 * H + 10 * 60e3, "a review due inside a usual hour stays put");
+  const snapped = T.guardianEta(1, course, srs, chain, { now, perDay: 5, hours: [8, 21] });
+  check([8, 21].includes(new Date(snapped.at).getHours()) && snapped.at >= eta.at, "with usual hours the date lands in one of them, never sooner");
+  eq(T.etaText(now + 2 * H, now), "today ~20:00", "later today");
+  eq(T.etaText(now + 20 * H, now), "tomorrow ~14:00", "tomorrow");
+  eq(T.etaText(new Date(2026, 11, 2, 21, 10).getTime(), now), "Wed ~21:00", "this week by weekday");
+  eq(T.etaText(new Date(2026, 11, 9, 9, 0).getTime(), now), "Wed 9 Dec", "next week by date");
+  check(/^The guardian could be ready .+ if you do each review on time and take 3 more lessons\.$/.test(T.etaLine(eta, now)), `the gate line (${T.etaLine(eta, now)})`);
+  const ready = {}; lvl1.forEach((i) => { ready[i.id] = { stage: 2 }; });
+  eq(T.guardianEta(1, course, ready, T.unlockChain(course, ready), { now }), null, "no date once the guardian is ready");
+  // Pace: days per level from the first lesson and each real pass; river and old-save passes time nothing.
+  const trials = { "th:1": { passed: now - 20 * D }, "th:2": { passed: now - 12 * D }, "th:3": { passed: now - 5 * D, river: true }, "th:4": { passed: now - D } };
+  const log = Object.fromEntries(Array.from({ length: 14 }, (_, k) => [T.todayKey(T.calendarDay(now, -k)), { lessons: 5 }]));
+  const pace = T.levelPace({ trials, mode: "th", srs: { a: { stage: 2, learnedAt: now - 30 * D } }, log, course, now });
+  eq(pace.rows.map((r) => [r.n, r.days]), [[1, 10], [2, 8], [4, 4]], "days per level, a river level skipped");
+  check(pace.left === 5 && Math.abs(pace.courseAt - (now + 5 * (22 / 3) * D)) < 1000, "the course end date from the average level");
+  check(pace.perDay === 5 && pace.a1Left > 300 && Math.abs(pace.a1At - (now + (pace.a1Left / 5 + 3.5) * D)) < 1000, "the A1 date from two weeks of lessons");
+  const none = T.levelPace({ trials: {}, mode: "th", srs: {}, log: {}, course, now });
+  check(!none.rows.length && none.courseAt === null && none.a1At === null, "no pace before any guardian or lesson");
+}
+
+// T7 (0.58): the riskiest logic, and content the suite didn't check (TST-7, TST-8, TST-10).
+{
+  let seed = 9; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const DAY = 864e5;
+  // 1. The memory update.
+  [1, 2, 3, 4].forEach((g) => eq(T.fsrsUpdate(null, g, 0).S, T.FSRS_W[g - 1], `a first rating of ${g} starts at w[${g - 1}]`));
+  let t = T.fsrsUpdate(null, 3, 0);
+  let clock = 0;
+  let dOk = true;
+  let lapseOk = true;
+  for (let k = 0; k < 200; k += 1) {
+    clock += rnd() * 20 * DAY;
+    const g = 1 + Math.floor(rnd() * 4);
+    const next = T.fsrsUpdate(t, g, clock);
+    if (!(next.D >= 1 && next.D <= 10)) dOk = false;
+    if (g === 1 && next.S > t.S) lapseOk = false;
+    t = next;
+  }
+  check(dOk, "difficulty stays between 1 and 10 over 200 random answers");
+  check(lapseOk, "a miss never raises stability");
+  const base = { S: 5, D: 5, last: 0, lapses: 0 };
+  const [hard, good, easy] = [2, 3, 4].map((g) => T.fsrsUpdate(base, g, 5 * DAY).S);
+  check(hard < good && good < easy, `Hard < Good < Easy (${hard.toFixed(1)} < ${good.toFixed(1)} < ${easy.toFixed(1)})`);
+  // 2. No rating, no change, and 2,000 random walks stay sane.
+  const cur = { stage: 1, next: 0, ladder: 1 };
+  eq(T.scheduleItem(cur, { read: null }, 1000, { ladder: true }), cur, "a review with no ratings changes nothing (it used to burn the card)");
+  eq(T.scheduleItem(cur, {}, 1000), cur, "an empty review changes nothing");
+  let bad = 0;
+  for (let w = 0; w < 2000; w += 1) {
+    let s = { stage: 1, next: 0, ladder: 0, fsrs: { read: T.fsrsUpdate(null, 3, 0) } };
+    let at = 0;
+    for (let k = 0; k < 8; k += 1) {
+      at = Math.max(at, s.next === Infinity ? at : s.next) + rnd() * 3 * DAY;
+      const ratings = { read: 1 + Math.floor(rnd() * 4), ...(rnd() < 0.5 ? { second: 1 + Math.floor(rnd() * 4) } : {}) };
+      s = T.scheduleItem(s, ratings, at, { ladder: true });
+      const nums = Object.values(s.fsrs).flatMap((x) => [x.S, x.D]);
+      if (nums.some((x) => !Number.isFinite(x)) || (s.stage < 5 && !(Number.isFinite(s.next) && s.next >= at))) bad += 1;
+    }
+  }
+  eq(bad, 0, "2,000 random review walks: no NaN, and a due date in the future until burned");
+  // 3. Leeches.
+  const lapses = (n) => ({ fsrs: { read: { S: 1, D: 5, last: 0, lapses: n } } });
+  check(T.isLeech({ stage: 2, ...lapses(T.LEECH_LAPSES) }) && !T.isLeech({ stage: 2, ...lapses(T.LEECH_LAPSES - 1) }), `${T.LEECH_LAPSES} misses make a leech, one fewer doesn't`);
+  check(!T.isLeech({ stage: 5, ...lapses(9) }) && !T.isLeech({ stage: 2, leechCleared: true, ...lapses(9) }), "a burned or cleared card isn't a leech");
+  eq(T.lapsesOf({ fsrs: { read: { lapses: 2 }, second: { lapses: 3 } } }), 5, "misses count across tracks");
+  // 5. Tone diagnosis names the right tone for every word and every wrong pick.
+  const toned = T.courseItems("th").filter((i) => i.tier !== "glyph" && i.tone?.length && T.TONES[i.tone[0]]);
+  const badDiag = [];
+  toned.forEach((i) => Object.keys(T.TONES).filter((x) => x !== i.tone[0]).forEach((p) => {
+    const why = T.diagnoseTone(i, p);
+    if (!why || !why.includes(T.TONES[i.tone[0]].name)) badDiag.push(`${i.th}/${p}`);
+  }));
+  check(!badDiag.length, `every tone miss on ${toned.length} words names the right tone (${badDiag.slice(0, 4).join(", ")})`);
+  // 6. Lookalikes and the leech drill never offer the answer twice.
+  const dupes = [];
+  for (const mode of ["th", "lo"]) T.courseItems(mode).forEach((i) => {
+    const text = (o) => (mode === "lo" ? o.lo : o.th);
+    const c = T.confusables(i, mode);
+    if (c.some((o) => o.id === i.id || text(o) === text(i)) || new Set(c.map(text)).size !== c.length) dupes.push(i.id);
+  });
+  check(!dupes.length, `lookalikes never repeat the answer or each other (${dupes.slice(0, 4).join(", ")})`);
+  const lo = T.leechOptions(T.courseItems("th")[0]);
+  check(lo.filter((o) => o.id === T.courseItems("th")[0].id).length === 1, "the leech drill shows the card once");
+  // 7. Ear Dojo picks the tones you miss.
+  const ear = { tones: { mid: [10, 10], low: [10, 10], falling: [10, 10], high: [10, 10], rising: [0, 10] }, confusions: {} };
+  eq(T.earAccuracy(ear, "rising"), 0, "ear accuracy by tone");
+  eq(T.earAccuracy({ tones: {} }, "mid"), null, "no answers, no accuracy");
+  const realRandom = Math.random;
+  Math.random = rnd;
+  const picks = Array.from({ length: 600 }, () => T.pickEarTrial(ear, null, "single").word.tone);
+  let prev = null; let repeats = 0;
+  for (let k = 0; k < 200; k += 1) { const p = T.pickEarTrial(ear, prev, "single"); if (p.key === prev) repeats += 1; prev = p.key; }
+  Math.random = realRandom;
+  const share = (tone) => picks.filter((x) => x === tone).length / picks.length;
+  check(share("rising") > 2 * share("mid"), `a tone you miss comes up more (rising ${Math.round(share("rising") * 100)}%, mid ${Math.round(share("mid") * 100)}%)`);
+  eq(repeats, 0, "the same trial never comes twice in a row");
+  // 8. Bridge laws come one at a time, and come back due.
+  const sched = {};
+  const first = T.nextNewLaw(sched);
+  eq(first?.id, T.BRIDGE_LAWS[0].id, "the first law comes first");
+  sched[first.id] = { S: 1, D: 5, last: 0, lapses: 0 };
+  eq(T.nextNewLaw(sched)?.id, T.BRIDGE_LAWS[1].id, "then the next one");
+  eq(T.nextNewLaw(sched, new Set([first.id])), null, "nothing new when the open laws are all started");
+  eq(T.lawsDue(sched, 0.5 * DAY).length, 0, "a law isn't due before its interval");
+  eq(T.lawsDue(sched, 7 * DAY).map((l) => l.id), [first.id], "and is due a week later");
+  // 10. Pitch from a pure tone, and contour scores.
+  const sine = (hz, sr = 16000, n = 2048) => Float32Array.from({ length: n }, (_, k) => 0.5 * Math.sin((2 * Math.PI * hz * k) / sr));
+  [150, 220, 300].forEach((hz) => { const got = T.detectPitch(sine(hz), 16000); check(got && Math.abs(got - hz) / hz < 0.02, `a ${hz} Hz tone reads as ${got && got.toFixed(1)} Hz`); });
+  eq(T.detectPitch(new Float32Array(2048), 16000), null, "silence has no pitch");
+  for (const tone of ["falling", "rising", "high"]) {
+    const target = T.targetSt(tone, 24);
+    const good = T.scoreShadow(tone, { st: target }).score;
+    const flipped = T.scoreShadow(tone, { st: target.map((x) => -x) }).score;
+    check(good >= 95 && flipped < good - 30, `${tone}: a matching contour scores ${good}, an upside-down one ${flipped}`);
+  }
+  const line = T.SHADOW_DIALOGUES[0].lines[1];
+  const shaped = line.tones.flatMap((x) => T.targetSt(x, T.PHRASE_PTS));
+  const pGood = T.scorePhrase(line, { st: shaped }).score;
+  const pBad = T.scorePhrase(line, { st: shaped.map((x) => -x) }).score;
+  check(pGood > pBad + 20, `a phrase in the right shape scores ${pGood}, upside down ${pBad}`);
+  // Content (TST-8): drill sets agree with the tone engine, scripts stay apart, no hidden spaces.
+  const eng = (th) => T.readThai(th).map((x) => x.tone).join();
+  T.EAR_SETS.forEach((set) => set.words.forEach((w) => eq(eng(w.th), w.tone, `Ear Dojo ${w.th} is ${w.tone}`)));
+  T.EAR_WORD_SETS.forEach((set) => set.words.forEach((w) => eq(eng(w.th), w.tones.join(), `Ear Dojo ${w.th} is ${w.tones.join("-")}`)));
+  T.SHADOW_DIALOGUES.forEach((d) => d.lines.forEach((l) => {
+    eq(l.syl.length, l.tones.length, `Shadow "${l.th}": a tone for each syllable`);
+    eq(eng(l.th.replace(/[\s,]/g, "")), l.tones.join(), `Shadow "${l.th}": tones match the reader`);
+  }));
+  eq(T.readThai("ช้าๆ").map((x) => x.roman).join(" "), "cháa cháa", "ๆ repeats the syllable before it");
+  eq(T.segmentThai("หายใจลึกๆ").flatMap((w) => w.syllables.map((x) => x.roman)).length, 4, "ๆ repeats the word before it in a line");
+  eq(T.segmentThai("เด็ก ๆ").filter((w) => !w.other).flatMap((w) => w.syllables.map((x) => x.roman)).join(" "), "dèk dèk", "and after a space too");
+  const LAO = /[຀-໿]/; const THAI = /[฀-๿]/; const ODD = /[​-‍﻿ ]| {2}/; const AM = /ํา|ໍາ/;
+  const lint = [];
+  const scan = (label, o, depth = 0) => {
+    if (o == null || depth > 5) return;
+    if (typeof o === "string") { if (ODD.test(o)) lint.push(`hidden or double space in ${label}`); if (AM.test(o)) lint.push(`sara am typed as two marks in ${label}`); return; }
+    if (typeof o !== "object") return;
+    Object.entries(o).forEach(([k, v]) => {
+      if (typeof v === "string" && ["th", "ttsTh"].includes(k) && LAO.test(v)) lint.push(`Lao letters in ${label}.${k}`);
+      if (typeof v === "string" && k === "lo" && THAI.test(v)) lint.push(`Thai letters in ${label}.${k}`);
+      scan(`${label}.${k}`, v, depth + 1);
+    });
+  };
+  Object.entries({ CURRICULUM: T.CURRICULUM, LAO_ONLY_ITEMS: T.LAO_ONLY_ITEMS, GARDEN_ITEMS: T.GARDEN_ITEMS, SENTENCES: T.SENTENCES, EAR_SETS: T.EAR_SETS, EAR_WORD_SETS: T.EAR_WORD_SETS, EAR_LAO_SETS: T.EAR_LAO_SETS, SHADOW_DIALOGUES: T.SHADOW_DIALOGUES, LIBRARY: T.LIBRARY, PATTERNS: T.PATTERNS, TALK_PATHS: T.TALK_PATHS, STREET_PACKS: T.STREET_PACKS }).forEach(([k, v]) => scan(k, v));
+  check(!lint.length, `content is clean: ${lint.slice(0, 5).join("; ") || "no problems"}`);
+  const vers = [...readFileSync(join(root, "SuvarnaKani.jsx"), "utf8").matchAll(/^  \{ v: "(\d+\.\d+\.\d+)"/gm)].map((m) => m[1]);
+  check(vers.length > 20 && vers.every((v, k) => !k || T.verCmp(vers[k - 1], v) > 0), "What's new runs newest first, each version once");
+  // TST-10: the watchdogs the app really uses (the tests run them 20 times faster).
+  check(SPEECH_REAL.start === 1800 && SPEECH_REAL.slowStart > SPEECH_REAL.start && SPEECH_REAL.stall === 4000, "speech watchdogs: 1.8 s to start, longer after a restart, 4 s for a clip");
 }
 
 // S11, H7, L12 (0.57): onboarding that listens, a sound check, tone spelling before it's tested.
