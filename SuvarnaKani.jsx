@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.68.0";
+const APP_VERSION = "0.69.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -1803,7 +1803,14 @@ const GARDEN_SRC = `#food
 ตัว#counter|ໂຕ|tua|counting word: animals, clothes, tables|เสื้อสองตัว|two shirts
 สาย#route|ສາຍ|sǎai|line, route (bus); cable|รถเมล์สายนี้|this bus route
 หน้า#next|ໜ້າ|nâa|next (week, month, year)|เดือนหน้า|next month
-เย็น#evening|ແລງ|yen|evening (late afternoon)|กินข้าวเย็น|have the evening meal`;
+เย็น#evening|ແລງ|yen|evening (late afternoon)|กินข้าวเย็น|have the evening meal
+#particles
+สิ|ສິ|sì|go on! (urges, after a verb)|กินสิ|go on, eat!
+ล่ะ|ເດ|lâ|and what about…? (turns a question)|คุณล่ะ|and you?
+เถอะ|ເທາະ|thə̀|let's, just do it|ไปกันเถอะ|let's go
+หรอก|ດອກ|rɔ̀ɔk|not really (softens a no)|ไม่แพงหรอก|it's not that expensive
+เหรอ|ຫວາ|rə̌ə|really? (checks what you heard)|จริงเหรอ|really?
+เพิ่ง|ຫາກໍ່|phə̂ng|just (a moment ago)|เพิ่งมา|just arrived`;
 
 /* The beds you see, each split into boxes of about 8 to 15 words on one topic,
  * most useful words first. `#bed|title|Thai|Lao|colour`, then `+Box title|words`;
@@ -1819,6 +1826,7 @@ const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳ�
 +Probably, at all, don't|คง สามารถ เลย อย่า กัน กว่า ที่สุด มัน ดิฉัน
 +A bit, only, too|หน่อย นิดหน่อย แค่ เท่านั้น ทั้ง ละ หรือยัง เกินไป ประมาณ ไม่ค่อย
 +Reading forms|การ อย่างไร เท่าไหร่ เมื่อไหร่ ต่อไป ทำให้
++Little words at the end|สิ ล่ะ เถอะ หรอก เหรอ เพิ่ง
 #food|Food and ordering|อาหารและการสั่ง|ອາຫານແລະການສັ່ງ|#F59E0B
 +Hungry? Order!|สั่ง หิว ดื่ม อิ่ม อร่อย หวาน เมนู ร้านอาหาร เค็ม เผ็ด เปรี้ยว เช็คบิล
 +On the plate|เนื้อ หมู ผัก ไข่ กุ้ง ทอด ก๋วยเตี๋ยว ข้าวเหนียว ต้ม ผัด ย่าง ลาบ ส้มตำ อาหารเช้า
@@ -4118,6 +4126,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.69.0", title: "Grammar that sticks", points: [
+    "Thai patterns wait for their words: a pattern opens when two of its lines are made of words you've started, and reviews use only lines you can read, plus fresh lines from sentences and stories.",
+    "The little words at the end: สิ, ล่ะ, เถอะ, หรอก and เหรอ are new cards in the Little words bed, with นะ, and each has a pattern.",
+    "Eleven more patterns, like ไม่ค่อย, เพิ่ง, ไม่ต้อง, ว่า, อีก, ทุก and กี่. New patterns now come in a teaching order.",
+    "Pattern reviews take turns: fill the gap, same words with a different meaning (เขา ไม่ มา, เขา จะ มา, เขา มา แล้ว), pick the reply, and build the line from tiles. Tap any word in a pattern line for its reading.",
+    "42 new sentence lines practise grammar words, and Sentence deck meanings now offer lines with the same words as the wrong answers.",
+    "Classifier Corral has food counters (แก้ว, ขวด, จาน, ชิ้น, คู่) and a This one, how many game: เสื้อ ตัว นี้, กาแฟ กี่ แก้ว.",
+  ] },
   { v: "0.68.0", title: "Scan like a local", points: [
     "Ride the line has real trains: the BTS Sukhumvit line and the MRT Blue line. Each stop announces สถานีต่อไป (next station) and you tap that station's sign before the doors close. A mission card names your stop, often a place to change lines.",
     "The sign walk is now Bangkok on foot, and its wrong answers are close calls: the same sign's other lines, or the right line with one detail changed (8 or 6 o'clock, left or right, open or closed).",
@@ -7027,7 +7043,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       <LessonModal open={lessonOpen} queue={lessonQueue.slice(0, plan.lessonsPaused ? lessonBase(dailyMinutes) : plan.lessonBatch)} mode={mode} font={font} srs={srs} onClose={() => setLessonOpen(false)} onFinish={finishLessons}
         primer={!prefs.tonePrimerSeen && !sandbox && !Object.values(srs).some((x) => x?.stage > 0)} onPrimerDone={() => setPref?.("tonePrimerSeen", true)} />
       <ReviewModal open={reviewOpen} queue={reviewQueue} directions={reviewDirections} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={() => setReviewOpen(false)} onAnswer={answer} order={reviewSheetOrder} onEarMiss={setEar ? (k) => setEar((e) => ({ ...e, confusions: { ...(e.confusions || {}), [k]: ((e.confusions || {})[k] || 0) + 1 } })) : null} />
-      {linesRun?.step === "pat" && <PatternSession onClose={() => setLinesRun((r) => (r?.sent.length ? { ...r, step: "sent" } : null))} queue={linesRun.pat} deck={sentSrs} setDeck={setSentSrs} logActivity={logActivity} />}
+      {linesRun?.step === "pat" && <PatternSession onClose={() => setLinesRun((r) => (r?.sent.length ? { ...r, step: "sent" } : null))} queue={linesRun.pat} deck={sentSrs} setDeck={setSentSrs} logActivity={logActivity} stageOf={stageOf} />}
       {linesRun?.step === "sent" && <SentenceSession open onClose={() => setLinesRun(null)} cards={lineCards} queue={linesRun.sent} deck={sentSrs} setDeck={setSentSrs} mode={mode} font={font} logActivity={logActivity} />}
       <ReviewModal practice open={!!practiceRun} queue={practiceRun?.queue || []} directions={practiceRun?.directions || {}} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={closePractice} onAnswer={practiceAnswer} order={(q) => q} />
       <LeechDrill open={leechOpen} leeches={leeches} mode={mode} font={font} onClose={() => setLeechOpen(false)} onFinish={finishLeechDrill} />
@@ -7888,6 +7904,27 @@ function SentenceDeck({ mode, font, deck = {}, setDeck, saved, mined, sandbox, l
   );
 }
 
+/**
+ * Wrong meanings for a sentence card (GRM-5): lines sharing the most words with it, so spotting
+ * one noun isn't enough; random lines fill in when too few share a word.
+ */
+function closeGlosses(card, cards, n = 3, rnd = Math.random) {
+  const mine = new Set(card.words || []);
+  const seen = new Set([card.en]);
+  const scored = [];
+  shuffleWith([...cards], rnd).forEach((c) => {
+    if (seen.has(c.en) || (c.text && c.text === card.text)) return;
+    seen.add(c.en);
+    const ws = new Set(c.words || []);
+    const shared = [...ws].filter((w) => mine.has(w)).length;
+    scored.push({ en: c.en, j: shared / (new Set([...ws, ...mine]).size || 1) });
+  });
+  scored.sort((a, b) => b.j - a.j);
+  const picks = shuffleWith(scored.filter((x) => x.j > 0).slice(0, n * 2), rnd).slice(0, n).map((x) => x.en);
+  for (const x of scored) { if (picks.length >= n) break; if (!picks.includes(x.en)) picks.push(x.en); }
+  return picks;
+}
+
 function SentenceSession({ open, onClose, cards, queue, deck, setDeck, mode, logActivity }) {
   const [line] = useState(() => queue);
   const [dirs] = useState(() => queue.map((c) => sentenceDirection(c, deck[c.id])));
@@ -7906,8 +7943,7 @@ function SentenceSession({ open, onClose, cards, queue, deck, setDeck, mode, log
       const shown = card.words.map((w, i) => (i === k ? "＿＿" : w)).join(card.script === "lo" ? " " : "");
       return { kind: "cloze", prompt: shown, answer: gap, opts };
     }
-    const pool = [...new Set(cards.map((c) => c.en).filter((e) => e !== card.en))];
-    return { kind: dir, answer: card.en, opts: shuffle([card.en, ...shuffle(pool).slice(0, 3)]) };
+    return { kind: dir, answer: card.en, opts: shuffle([card.en, ...closeGlosses(card, cards)]) };
   }, [card, dir]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (card && dir === "listen") setTimeout(() => say(card), 250); }, [idx]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!open) return null;
@@ -7978,7 +8014,8 @@ function SentenceSession({ open, onClose, cards, queue, deck, setDeck, mode, log
  * once you've started the Little words bed and its own gap words are learned.
  * ========================================================================== */
 const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or describing word to say "not".
-ฉัน [ไม่] ชอบ|I don't like it.
+แม่ [ไม่] อยู่|Mum isn't home.
+เขา [ไม่] กิน ปลา|He doesn't eat fish.
 อาหาร [ไม่] เผ็ด|The food isn't spicy.
 เขา [ไม่] มา|He isn't coming.
 @mai-loei|ไม่ … เลย|Add เลย after it for "not at all".
@@ -8005,7 +8042,7 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 ชอบ [ไหม]|Do you like it?
 เผ็ด [ไหม]|Is it spicy?
 ไป [ไหม]|Are you going?
-@rue-plao|… หรือเปล่า (or not?)|หรือเปล่า at the end asks "… or not?", a little more direct than ไหม.
+@rue-plao|… หรือเปล่า (or not?)|หรือเปล่า at the end asks "… or not?", a little more direct than ไหม. For something already done, or with เป็น + noun, use หรือเปล่า or ใช่ไหม, not ไหม.
 เขา มา [หรือเปล่า]|Is he coming or not?
 หิว [หรือเปล่า]|Are you hungry?
 แพง [หรือเปล่า]|Is it expensive?
@@ -8016,7 +8053,7 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 @ja|จะ + verb (will)|จะ before a verb points to the future.
 พรุ่งนี้ ฉัน [จะ] ไป|I'll go tomorrow.
 เขา [จะ] มา|He'll come.
-ฝน [จะ] ตก|It's going to rain.
+เขา [จะ] กลับ บ้าน|He'll go home.
 @laeo|… แล้ว (already)|แล้ว at the end says it has happened, or that things have changed.
 ฉัน กิน [แล้ว]|I've eaten already.
 เขา มา [แล้ว]|He's here now.
@@ -8032,7 +8069,7 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 @kamlang|กำลัง + verb (right now)|กำลัง before a verb: it's happening right now. อยู่ often follows.
 ฉัน [กำลัง] กิน ข้าว อยู่|I'm eating right now.
 เขา [กำลัง] ทำงาน อยู่|He's working right now.
-ฝน [กำลัง] ตก|It's raining right now.
+เด็ก [กำลัง] นอน|The child is sleeping right now.
 @yuu|verb + อยู่ (ongoing)|อยู่ after a verb says it's still going on.
 เขา นอน [อยู่]|He's sleeping.
 แม่ ทำอาหาร [อยู่]|Mum is cooking.
@@ -8093,7 +8130,7 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 คน [ที่] ใส่ เสื้อ แดง|the person in the red shirt
 ร้าน [ที่] ฉัน ชอบ|the shop that I like
 อาหาร [ที่] อร่อย|food that tastes good
-@khong|ของ (of, 's)|ของ links a thing to its owner: thing ของ owner.
+@khong|ของ (of, 's)|ของ links a thing to its owner: thing ของ owner. In speech it's often dropped: บ้าน ฉัน is "my house" too.
 บ้าน [ของ] ฉัน|my house
 เพื่อน [ของ] เขา|his friend
 [ของ] ใคร|Whose is it?
@@ -8113,7 +8150,7 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 แพง [เกินไป]|Too expensive.
 เผ็ด [เกินไป]|Too spicy.
 ไกล [เกินไป]|Too far.
-@duay|… ด้วย (too, also)|ด้วย at the end: as well.
+@duay|… ด้วย (too, also)|ด้วย at the end: as well. After a request it also means please: ขอ น้ำ ด้วย.
 ฉัน ไป [ด้วย]|I'm coming too.
 ขอ น้ำ [ด้วย]|Water too, please.
 เขา ชอบ [ด้วย]|He likes it too.
@@ -8152,17 +8189,105 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 @loei|verb + เลย (go ahead)|เลย after a verb: go ahead, right away.
 กิน [เลย]|Go ahead and eat.
 ไป [เลย]|Go ahead.
-นั่ง [เลย]|Have a seat.`;
+นั่ง [เลย]|Have a seat.
+@na|… นะ (softener)|นะ at the end makes a line warmer: a request, a goodbye, a reminder.
+ไป ก่อน [นะ]|I'm off now, okay?
+อย่า ลืม [นะ]|Don't forget, okay?
+รอ ก่อน [นะ]|Wait a moment, okay?
+@si|… สิ (go on!)|สิ after a verb urges someone: go on, do it.
+กิน [สิ]|Go on, eat!
+มา [สิ]|Come on!
+ลอง [สิ]|Go on, try it.
+@la|… ล่ะ (what about…?)|ล่ะ turns the question to someone or something new.
+คุณ [ล่ะ]|And you?
+แล้ว แม่ [ล่ะ]|What about Mum?
+ทำไม [ล่ะ]|Why, then?
+@thoe|… เถอะ (let's)|เถอะ at the end suggests: let's do it, just do it.
+ไป กัน [เถอะ]|Let's go.
+กิน [เถอะ]|Just eat.
+พัก [เถอะ]|Get some rest.
+@rok|ไม่ … หรอก (not really)|หรอก after a "not" line softens it: not really, not that much.
+ไม่ แพง [หรอก]|It's not that expensive.
+ไม่ ยาก [หรอก]|It's not hard, really.
+ไม่เป็นไร [หรอก]|It's really fine.
+@roe|… เหรอ (really?)|เหรอ checks what you just heard: really? is that so?
+จริง [เหรอ]|Really?
+เขา ไม่ มา [เหรอ]|He's not coming? Really?
+อร่อย [เหรอ]|It's tasty? Really?
+@mai-khoi|ไม่ค่อย (not very)|ไม่ค่อย before a describing word or verb: not very, not often.
+[ไม่ค่อย] เผ็ด|Not very spicy.
+ฉัน [ไม่ค่อย] หิว|I'm not very hungry.
+เขา [ไม่ค่อย] มา|He doesn't come often.
+@phoeng|เพิ่ง (just now)|เพิ่ง before a verb: it happened a moment ago.
+ฉัน [เพิ่ง] กิน|I've just eaten.
+เขา [เพิ่ง] มา|He's only just arrived.
+ฉัน [เพิ่ง] ตื่น|I've just woken up.
+@mai-tong|ไม่ต้อง (no need)|ไม่ต้อง before a verb: there's no need to.
+[ไม่ต้อง] รอ|No need to wait.
+[ไม่ต้อง] ทอน|Keep the change.
+[ไม่ต้อง] ห่วง|Don't worry.
+@waa|คิด / บอก + ว่า (that)|ว่า after think, say or know brings in what was thought or said.
+ฉัน คิด [ว่า] อร่อย|I think it's tasty.
+เขา บอก [ว่า] ไม่ มา|He said he isn't coming.
+ฉัน รู้ [ว่า] เขา หิว|I know he's hungry.
+@serial|ไป / มา + verb|Thai chains verbs: ไป before a verb is "go and do it", มา after one brings it here.
+[ไป] กิน ข้าว|Go and eat.
+เอา น้ำ [มา]|Bring some water.
+กลับ [มา] แล้ว|I'm back.
+@iik|อีก (more, again)|อีก means more or again: ขอ อีก is "more, please".
+ขอ [อีก] หนึ่ง แก้ว|One more glass, please.
+พูด [อีก] ครั้ง|Say it again.
+มา [อีก] นะ|Come again!
+@thuk|ทุก (every)|ทุก goes before the noun or time word: every.
+ฉัน กิน ข้าว [ทุก] วัน|I eat rice every day.
+[ทุก] คน|everyone
+[ทุก] เช้า|every morning
+@kii|กี่ + counting word|กี่ asks how many, and takes the counting word after it.
+[กี่] คน|How many people?
+กาแฟ [กี่] แก้ว|How many coffees?
+[กี่] โมง|What time is it?
+@khrai|ใคร / ทำไม (who, why)|A question word sits where the answer would go: ใคร มา is "who's coming?". ทำไม goes first.
+[ใคร] มา|Who's coming?
+[ทำไม] ไม่ มา|Why didn't you come?
+นี่ [ใคร]|Who's this?
+@muean-kan|เหมือนกัน (too, the same)|เหมือนกัน at the end: me too, the same.
+ฉัน ก็ ชอบ [เหมือนกัน]|I like it too.
+ขอบคุณ [เหมือนกัน]|Thank you too.
+ไม่ ชอบ [เหมือนกัน]|I don't like it either.
+@nan|นั้น (that, after a noun)|นั้น after a noun points to it: that one there.
+คน [นั้น]|that person
+วัน [นั้น]|that day
+ร้าน [นั้น] แพง|That shop is expensive.`;
 /* Patterns that compete for the same slot, so the quiz can offer the contrasts A1 learners mix up:
  * ไม่ / ไม่ได้ / ไม่ใช่, ไหม / หรือยัง, จะ / แล้ว / กำลัง (GRM-2). */
 const PATTERN_FAMILY = {
-  neg: ["mai", "mai-loei", "mai-chai", "mai-dai", "yaa"], q: ["mai-q", "rue-plao", "chai-mai", "rue-yang", "q-end"],
-  aspect: ["ja", "laeo", "yang-mai", "kamlang", "yuu", "khoei"], modal: ["dai", "tong", "yaak", "khuan", "aat-ja"],
-  degree: ["kwaa", "thii-sut", "maak", "koen-pai"], request: ["hai", "chuay", "khor", "noi"],
-  link: ["duay", "ko", "thaa", "phro", "tae", "rue", "kan", "loei"], copula: ["pen", "khue", "mii"], noun: ["classifier", "nii", "thii", "khong"],
+  neg: ["mai", "mai-loei", "mai-chai", "mai-dai", "yaa", "mai-tong"], q: ["mai-q", "rue-plao", "chai-mai", "rue-yang", "q-end", "kii", "khrai"],
+  aspect: ["ja", "laeo", "yang-mai", "kamlang", "yuu", "khoei", "phoeng"], modal: ["dai", "tong", "yaak", "khuan", "aat-ja"],
+  degree: ["kwaa", "thii-sut", "maak", "koen-pai", "mai-khoi"], request: ["hai", "chuay", "khor", "noi"],
+  link: ["duay", "ko", "thaa", "phro", "tae", "rue", "kan", "loei", "waa", "serial", "muean-kan"], copula: ["pen", "khue", "mii"], noun: ["classifier", "nii", "thii", "khong", "nan", "thuk", "iik"],
+  // The little words at the end compete for the same last slot (GRM-6).
+  end: ["na", "si", "la", "thoe", "rok", "roe"],
 };
+/*
+ * Teaching order (GRM-8): new patterns open stage by stage, then in source order. A: is, have,
+ * not, questions; B: time and ability; C: how much and counting; D: the little words at the end;
+ * E: joining ideas.
+ */
+const PATTERN_STAGE = {
+  A: ["pen", "khue", "mii", "mai", "mai-chai", "mai-q", "q-end", "khong", "nii", "nan", "khrai"],
+  B: ["laeo", "yang-mai", "rue-yang", "ja", "kamlang", "yuu", "khoei", "dai", "mai-dai", "yaak", "tong", "mai-tong", "phoeng", "rue-plao", "chai-mai"],
+  C: ["maak", "mai-khoi", "kwaa", "thii-sut", "koen-pai", "classifier", "kii", "thuk", "iik", "mai-loei"],
+  D: ["na", "si", "la", "thoe", "rok", "roe", "khor", "chuay", "noi", "yaa", "loei", "duay"],
+  E: ["thaa", "ko", "phro", "tae", "rue", "waa", "thii", "hai", "serial", "kan", "khuan", "aat-ja", "muean-kan"],
+};
+const patternStageOf = (id) => Object.keys(PATTERN_STAGE).find((k) => PATTERN_STAGE[k].includes(id)) || "E";
 /* Gap words that are also right in each other's lines, so never offered as wrong (THC-8). */
-const PATTERN_ALSO_OK = { ไหม: ["หรือเปล่า"], หรือเปล่า: ["ไหม"], คือ: ["เป็น"], เป็น: ["คือ"], กัน: ["เลย"], เลย: ["กัน"] };
+const PATTERN_ALSO_OK = {
+  ไหม: ["หรือเปล่า", "เหรอ"], หรือเปล่า: ["ไหม", "เหรอ"], เหรอ: ["ไหม", "หรือเปล่า"], คือ: ["เป็น"], เป็น: ["คือ"], กัน: ["เลย", "เถอะ"], เลย: ["กัน", "หรอก", "สิ"],
+  // กิน สิ, กิน เถอะ and กิน นะ are all fine Thai: the English decides, so none is offered as wrong for another.
+  สิ: ["เถอะ", "นะ", "เลย"], เถอะ: ["สิ", "นะ", "กัน"], นะ: ["สิ", "เถอะ"], หรอก: ["เลย", "นะ"], ล่ะ: ["นะ"],
+  ด้วย: ["เหมือนกัน"], เหมือนกัน: ["ด้วย"], ไม่ค่อย: ["ไม่"], ไป: ["มา"], มา: ["ไป"],
+};
 /* A header label without the Thai, so it doesn't give the answer away (GRM-1). */
 const PATTERN_LABEL = { mai: "not", "mai-loei": "not at all", "mai-chai": "isn't (before a noun)", pen: "is (a noun)", classifier: "counting words", "q-end": "question words" };
 const PATTERNS = (() => {
@@ -8184,20 +8309,79 @@ const PATTERNS = (() => {
   return out;
 })();
 const PATTERN_NEW_PER_DAY = 3;
-/** Pattern cards for the Thai course: `ready` once the Little words bed is started
- *  and every course word used as a gap is learned (Novice Monk). */
-function patternCards(stageOf = () => 0) {
+/** A pattern opens when this many of its example lines are readable (GRM-3). */
+const PATTERN_READY_EXAMPLES = 2;
+/** The course items a pattern word stands for: the word, or its parts (ไม่ได้ is ไม่ + ได้). */
+function patternWordIds(word) {
   const lex = thaiLexicon();
+  const id = lex.get(word)?.id;
+  if (id) return [id];
+  return [...new Set(segmentThai(word).filter((w) => !w.other).map((w) => lex.get(w.text)?.id).filter(Boolean))];
+}
+const exampleIdsCache = new WeakMap();
+function exampleIds(e) {
+  let v = exampleIdsCache.get(e);
+  if (!v) {
+    v = { gap: patternWordIds(e.gap), rest: [...new Set(e.words.filter((w) => w !== e.gap).flatMap(patternWordIds))] };
+    exampleIdsCache.set(e, v);
+  }
+  return v;
+}
+/** A line is readable when every word in it is started and its pattern word is learned (GRM-3). */
+function exampleReadable(e, stageOf = () => 0) {
+  const { gap, rest } = exampleIds(e);
+  return gap.every((id) => stageOf(id) >= 2) && rest.filter((id) => !gap.includes(id)).every((id) => stageOf(id) >= 1);
+}
+/** Pattern cards for the Thai course: `ready` once the Little words bed is started
+ *  and at least two example lines are readable. */
+function patternCards(stageOf = () => 0) {
   const grammarStarted = GARDEN_ITEMS.some((i) => i.garden === "grammar" && stageOf(i.id) >= 1);
   return PATTERNS.map((p) => {
-    const needs = [...new Set(p.ex.map((e) => lex.get(e.gap)?.id).filter(Boolean))];
-    return { id: `pt-${p.id}`, pattern: p, script: "th", needs, ready: grammarStarted && needs.every((id) => stageOf(id) >= 2) };
+    const needs = [...new Set(p.ex.flatMap((e) => exampleIds(e).gap))];
+    const readable = p.ex.filter((e) => exampleReadable(e, stageOf)).length;
+    return { id: `pt-${p.id}`, pattern: p, script: "th", needs, stage: patternStageOf(p.id), readable, ready: grammarStarted && readable >= Math.min(PATTERN_READY_EXAMPLES, p.ex.length) };
   });
 }
-/** One review of a pattern: an example (rotating with reps) and gap choices from other patterns. */
-function patternQuestion(card, reps = 0, rnd = Math.random) {
+/*
+ * More lines for a pattern (GRM-3, GRM-9): sentence and story lines that use its word, in the
+ * same place in the line (the end, the start, or anywhere), so reviews don't rotate three lines.
+ */
+const patternExtrasCache = new Map();
+/* ไป / มา lines elsewhere are mostly plain "go" and "come", not chained verbs. */
+const PATTERN_NO_EXTRAS = new Set(["serial"]);
+function patternExtras(p) {
+  if (PATTERN_NO_EXTRAS.has(p.id)) return [];
+  if (patternExtrasCache.has(p.id)) return patternExtrasCache.get(p.id);
+  const counts = {};
+  p.ex.forEach((e) => { counts[e.gap] = (counts[e.gap] || 0) + 1; });
+  const gap = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  const ends = p.ex.every((e) => e.words[e.words.length - 1] === e.gap);
+  const starts = p.ex.every((e) => e.words[0] === e.gap);
+  const own = new Set(PATTERNS.flatMap((q) => q.ex.map((e) => e.text)));
+  const out = examplePool("th").filter((x) => x.src !== "pattern" && x.words.length <= 5 && !own.has(x.words.map((w) => w.w).join("")))
+    .map((x) => x.words.map((w) => w.w))
+    .filter((ws) => ws.filter((w) => w === gap).length === 1 && (!ends || ws[ws.length - 1] === gap) && (!starts || ws[0] === gap))
+    .slice(0, 6)
+    .map((ws) => {
+      const line = examplePool("th").find((x) => x.words.map((w) => w.w).join("") === ws.join(""));
+      return { words: ws, gap, text: ws.join(""), tts: ws.join(" "), en: line.en, extra: true };
+    });
+  patternExtrasCache.set(p.id, out);
+  return out;
+}
+/** The lines a review can use: readable ones (all of them in sandbox or without a stage map). */
+function patternLines(card, stageOf = null, extras = true) {
   const p = card.pattern;
-  const ex = p.ex[reps % p.ex.length];
+  const all = [...p.ex, ...(extras ? patternExtras(p) : [])];
+  if (!stageOf) return p.ex;
+  const ok = all.filter((e) => exampleReadable(e, stageOf));
+  return ok.length ? ok : p.ex;
+}
+/** One fill-the-gap review: an example (rotating with reps) and gap choices from other patterns. */
+function patternQuestion(card, reps = 0, rnd = Math.random, stageOf = null) {
+  const p = card.pattern;
+  const lines = patternLines(card, stageOf);
+  const ex = lines[reps % lines.length];
   const also = PATTERN_ALSO_OK[ex.gap] || [];
   const usable = (g) => g !== ex.gap && !ex.words.includes(g) && !also.includes(g);
   const gapsOf = (qs) => [...new Set(qs.flatMap((q) => q.ex.map((e) => e.gap)))].filter(usable);
@@ -8206,13 +8390,113 @@ function patternQuestion(card, reps = 0, rnd = Math.random) {
   const kin = shuffled(gapsOf(PATTERNS.filter((q) => q.id !== p.id && p.family && q.family === p.family))).slice(0, 2);
   const rest = shuffled(gapsOf(PATTERNS).filter((g) => !kin.includes(g))).slice(0, 3 - kin.length);
   const k = ex.words.indexOf(ex.gap);
-  return { ...ex, label: p.label, prompt: ex.words.map((w, i) => (i === k ? "＿＿" : w)).join(""), answer: ex.gap, opts: shuffled([ex.gap, ...kin, ...rest]) };
+  return { kind: "fill", ...ex, label: p.label, prompt: ex.words.map((w, i) => (i === k ? "＿＿" : w)).join(""), answer: ex.gap, opts: shuffled([ex.gap, ...kin, ...rest]) };
+}
+/*
+ * "Same words, different meaning" (GRM-5): pattern lines with the same content words, told apart
+ * only by their small words: เขา ไม่ มา, เขา จะ มา, เขา มา แล้ว, เขา ยัง ไม่ มา …
+ */
+let patternSetsCache = null;
+function patternSiblings(e) {
+  if (!patternSetsCache) {
+    const small = new Set(PATTERNS.filter((p) => p.id !== "serial").flatMap((p) => p.ex.map((x) => x.gap)));
+    const key = (x) => x.words.filter((w) => !small.has(w)).join(" ");
+    const all = PATTERNS.flatMap((p) => p.ex);
+    const byKey = new Map();
+    all.forEach((x) => { const k = key(x); if (!k) return; if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(x); });
+    patternSetsCache = new Map(all.map((x) => {
+      const seenEn = new Set([x.en]);
+      const seenText = new Set([x.text]);
+      const sib = (byKey.get(key(x)) || []).filter((o) => { if (seenEn.has(o.en) || seenText.has(o.text)) return false; seenEn.add(o.en); seenText.add(o.text); return true; });
+      return [x, sib];
+    }));
+  }
+  return patternSetsCache.get(e) || [];
+}
+/** Up to three other lines for "Which one?": the same-words lines first, then lines sharing the most words. */
+function whichOthers(ex, rnd = Math.random) {
+  const shuffled = (xs) => [...xs].sort(() => rnd() - 0.5);
+  const out = shuffled(patternSiblings(ex)).slice(0, 3);
+  if (out.length < 3) {
+    const seen = new Set([ex.en, ex.text, ...out.flatMap((o) => [o.en, o.text])]);
+    const words = new Set(ex.words);
+    const near = shuffled(PATTERNS.flatMap((q) => q.ex).filter((o) => !seen.has(o.en) && !seen.has(o.text)))
+      .map((o) => ({ o, n: o.words.filter((w) => words.has(w)).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+    for (const { o } of near) { if (out.length >= 3) break; if (!seen.has(o.en) && !seen.has(o.text)) { out.push(o); seen.add(o.en); seen.add(o.text); } }
+  }
+  return out;
+}
+/*
+ * Pick the reply (GRM-5): Thai answers a yes/no question by echoing its verb or describing word.
+ * The first reply is right; ใช่ is right only for ใช่ไหม.
+ */
+const PATTERN_REPLIES = {
+  ชอบไหม: ["ชอบ", "ใช่", "ได้", "แล้ว"], เผ็ดไหม: ["ไม่เผ็ด", "ไม่ใช่", "ไม่ได้", "ไม่มี"], ไปไหม: ["ไป", "ใช่", "มี", "แล้ว"],
+  มีน้ำไหม: ["มี", "ใช่", "ได้", "แล้ว"], หิวหรือเปล่า: ["หิว", "ใช่", "ได้", "แล้ว"], แพงหรือเปล่า: ["ไม่แพง", "ไม่ใช่", "ไม่ได้", "ไม่มี"],
+  เขามาหรือเปล่า: ["มา", "ใช่", "ได้", "แล้ว"], กินข้าวหรือยัง: ["กินแล้ว", "ใช่", "ได้", "มี"], เขามาหรือยัง: ["ยัง", "ไม่ใช่", "ไม่ได้", "ไม่มี"],
+  ไปได้ไหม: ["ได้", "ใช่", "ไปแล้ว", "มี"], นี่ของคุณใช่ไหม: ["ใช่", "ได้", "ของ", "มี"], คุณเคยไปลาวไหม: ["เคย", "ใช่", "ได้", "แล้ว"],
+  จริงเหรอ: ["จริง", "ได้", "มี", "แล้ว"], อร่อยเหรอ: ["อร่อย", "ได้", "มี", "แล้ว"],
+};
+const PATTERN_REPLY_NOTE = "Thai answers yes by saying the verb or describing word again (ชอบ, ไม่ เผ็ด), not with ใช่. ใช่ answers ใช่ไหม, \"right?\".";
+/* Build the line (GRM-10): patterns whose word order is fixed get a tile-ordering review. */
+const PATTERN_ORDER = new Set(["classifier", "nii", "nan", "thii", "khong", "kwaa", "thii-sut", "q-end", "dai", "mai-dai", "serial", "kii", "khrai", "thuk", "iik", "mai", "yang-mai", "kamlang", "khoei", "waa", "rok", "mai-khoi"]);
+/** The kinds of review a pattern has: fill the gap, then which one, pick the reply and build the line. */
+function patternKinds(p) {
+  const kinds = ["fill"];
+  if (p.ex.some((e) => patternSiblings(e).length)) kinds.push("which");
+  if (p.ex.some((e) => PATTERN_REPLIES[e.text])) kinds.push("reply");
+  if (PATTERN_ORDER.has(p.id) && p.ex.some((e) => e.words.length >= 3)) kinds.push("build");
+  return kinds;
+}
+/** Is this tile order right? The line itself, or another pattern line made of the same tiles. */
+function buildMatches(words, ex) {
+  const t = words.join(" ");
+  if (t === ex.words.join(" ")) return true;
+  const bag = [...ex.words].sort().join(" ");
+  return PATTERNS.some((p) => p.ex.some((e) => e.words.join(" ") === t && [...e.words].sort().join(" ") === bag));
+}
+/** One review of a pattern card. The kind rotates with reps; each kind rotates through its lines. */
+function patternReview(card, reps = 0, rnd = Math.random, stageOf = null) {
+  const p = card.pattern;
+  const kinds = patternKinds(p);
+  const kind = kinds[reps % kinds.length];
+  const turn = Math.floor(reps / kinds.length);
+  const shuffled = (xs) => [...xs].sort(() => rnd() - 0.5);
+  const readable = patternLines(card, stageOf, false);
+  const pick = (list) => list[turn % list.length];
+  const base = { label: p.label, kind };
+  if (kind === "which") {
+    const list = readable.filter((e) => patternSiblings(e).length);
+    const ex = pick(list.length ? list : p.ex.filter((e) => patternSiblings(e).length));
+    const sib = whichOthers(ex, rnd);
+    // Every other turn the other way round: the English, and the Thai lines to choose from.
+    if (turn % 2) return { ...base, ...ex, flip: true, prompt: ex.en, answer: ex.text, opts: shuffled([ex.text, ...sib.map((o) => o.text)]), lines: [ex, ...sib] };
+    return { ...base, ...ex, flip: false, prompt: ex.text, answer: ex.en, opts: shuffled([ex.en, ...sib.map((o) => o.en)]), lines: [ex, ...sib] };
+  }
+  if (kind === "reply") {
+    const list = p.ex.filter((e) => PATTERN_REPLIES[e.text]);
+    const ex = pick(list.filter((e) => readable.includes(e)).length ? list.filter((e) => readable.includes(e)) : list);
+    const replies = PATTERN_REPLIES[ex.text];
+    return { ...base, ...ex, prompt: ex.text, answer: replies[0], opts: shuffled(replies) };
+  }
+  if (kind === "build") {
+    const long = (l) => l.filter((e) => e.words.length >= 3);
+    const ex = pick(long(readable).length ? long(readable) : long(p.ex));
+    const fam = PATTERNS.filter((q) => q.id !== p.id && p.family && q.family === p.family).flatMap((q) => q.ex.map((e) => e.gap));
+    const extra = shuffled([...new Set(fam)].filter((g) => !ex.words.includes(g) && ![...g].every((c) => ex.text.includes(c))))[0];
+    const tiles = shuffled([...ex.words, ...(extra ? [extra] : [])]).map((w, k) => ({ w, k }));
+    // Never deal the tiles in the right order.
+    if (tiles.slice(0, ex.words.length).map((t) => t.w).join(" ") === ex.words.join(" ")) tiles.push(tiles.shift());
+    return { ...base, ...ex, prompt: ex.en, answer: ex.words, tiles };
+  }
+  return patternQuestion(card, turn, rnd, stageOf);
 }
 function patternSession(cards, deck, now, sandbox) {
   const day = todayKey(now);
   const newToday = deck.__pnew?.day === day ? deck.__pnew.n : 0;
   const due = cards.filter((c) => deck[c.id] && deck[c.id].stage < 5 && deck[c.id].next <= Math.min(now, runtimePrefs.vacationSince ?? Infinity));
-  const fresh = cards.filter((c) => !deck[c.id] && (sandbox || c.ready)).slice(0, Math.max(0, PATTERN_NEW_PER_DAY - newToday));
+  // New patterns open in teaching order (GRM-8): stage A first, then source order.
+  const fresh = cards.filter((c) => !deck[c.id] && (sandbox || c.ready)).sort((a, b) => (a.stage || "E").localeCompare(b.stage || "E")).slice(0, Math.max(0, PATTERN_NEW_PER_DAY - newToday));
   return { due, fresh };
 }
 
@@ -8235,17 +8519,41 @@ function PatternDeck({ deck = {}, setDeck, sandbox, logActivity, stageOf }) {
         </button>
       </div>
     </Card>
-    {open && <PatternSession onClose={() => setOpen(false)} queue={[...due, ...fresh].slice(0, 10)} deck={deck} setDeck={setDeck} logActivity={logActivity} />}
+    {open && <PatternSession onClose={() => setOpen(false)} queue={[...due, ...fresh].slice(0, 10)} deck={deck} setDeck={setDeck} logActivity={logActivity} stageOf={stageOf} />}
     </>
   );
 }
 
-function PatternSession({ onClose, queue, deck, setDeck, logActivity }) {
+/** A word's reading and meaning for a tap, from the course or its parts. */
+function patternGloss(w) {
+  const lex = thaiLexicon();
+  const e = lex.get(w);
+  if (e) return { r: e.roman, m: e.meaning };
+  const parts = segmentThai(w).filter((x) => !x.other).map((x) => lex.get(x.text)).filter(Boolean);
+  return parts.length ? { r: parts.map((x) => x.roman).join("-"), m: parts.map((x) => x.meaning.split(" / ")[0]).join(" + ") } : { r: "", m: "" };
+}
+
+/** A pattern line you can tap word by word; words you haven't started are grey (GRM-3). */
+function PatternLine({ e, stageOf, fam, onWord, look }) {
+  return (
+    <span className="text-xl text-white" lang="th" style={{ fontFamily: fam }}>
+      {e.words.map((w, i) => {
+        const ids = patternWordIds(w);
+        const unknown = stageOf && ids.length && ids.some((id) => stageOf(id) < 1);
+        return <span key={i} role="button" tabIndex={0} data-pattern-word={w} onClick={(ev) => { ev.stopPropagation(); onWord(w); }} className={`cursor-pointer rounded ${w === e.gap ? "text-sky-300" : unknown ? "text-slate-400" : ""} ${look === w ? "bg-sky-400/20" : ""}`}>{w}</span>;
+      })}
+    </span>
+  );
+}
+
+function PatternSession({ onClose, queue, deck, setDeck, logActivity, stageOf = null }) {
   const [line] = useState(() => queue);
-  const [qs] = useState(() => queue.map((c) => patternQuestion(c, deck[c.id]?.reps || 0)));
+  const [qs] = useState(() => queue.map((c) => patternReview(c, deck[c.id]?.reps || 0, Math.random, stageOf)));
   const [idx, setIdx] = useState(0);
   const [learned, setLearned] = useState(() => new Set());
   const [pick, setPick] = useState(null);
+  const [built, setBuilt] = useState([]);
+  const [look, setLook] = useState(null);
   const card = line[idx];
   const q = qs[idx];
   const fam = FONT_STACKS.loop.th;
@@ -8259,6 +8567,12 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity }) {
     );
   }
   const p = card.pattern;
+  const gloss = look ? patternGloss(look) : null;
+  const glossBox = gloss && (
+    <div className="mt-2 rounded-xl bg-white/[0.05] px-3 py-2 text-sm text-slate-200" data-pattern-gloss>
+      <span className="text-lg text-white" lang="th" style={{ fontFamily: fam }}>{look}</span>{gloss.r ? ` · ${R(gloss.r)}` : ""}{gloss.m ? ` · ${gloss.m}` : ""}
+    </div>
+  );
   if (!deck[card.id] && !learned.has(card.id)) {
     return (
       <Modal open onClose={onClose} title={`New pattern · ${idx + 1} / ${line.length}`} dismissible={false}>
@@ -8267,24 +8581,23 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity }) {
           <p className="mt-2 text-sm text-slate-300">{p.note}</p>
           <div className="mt-4 space-y-2">
             {p.ex.map((e) => (
-              <button key={e.text} type="button" onClick={() => say(e.tts)} className="flex w-full items-center gap-3 rounded-2xl border border-white/5 bg-white/[0.03] p-3 text-left">
-                <Volume2 size={16} className="shrink-0 text-sky-300" />
+              <div key={e.text} className="flex w-full items-center gap-3 rounded-2xl border border-white/5 bg-white/[0.03] p-3 text-left">
+                <button type="button" onClick={() => say(e.tts)} aria-label="Play" className="shrink-0 text-sky-300"><Volume2 size={16} /></button>
                 <div className="min-w-0">
-                  <div className="text-xl text-white" lang="th" style={{ fontFamily: fam }}>{e.words.map((w, i) => <span key={i} className={w === e.gap ? "text-sky-300" : ""}>{w}</span>)}</div>
+                  <PatternLine e={e} stageOf={stageOf} fam={fam} onWord={(w) => { setLook(w); say(w); }} look={look} />
                   <div className="text-xs text-slate-400">{e.en}</div>
                 </div>
-              </button>
+              </div>
             ))}
           </div>
-          <button onClick={() => setLearned(new Set([...learned, card.id]))} className="mt-4 w-full rounded-2xl bg-sky-400 py-3 font-bold text-black">Try it</button>
+          {glossBox}
+          <p className="mt-2 text-[11px] text-slate-500">Tap a word for its reading and meaning.{stageOf ? " Grey words aren't in your lessons yet." : ""}</p>
+          <button onClick={() => { setLook(null); setLearned(new Set([...learned, card.id])); }} className="mt-4 w-full rounded-2xl bg-sky-400 py-3 font-bold text-black">Try it</button>
         </div>
       </Modal>
     );
   }
-  const choose = (o) => {
-    if (pick) return;
-    setPick(o);
-    const ok = o === q.answer;
+  const grade = (ok) => {
     haptic(ok ? "ok" : "bad");
     say(q.tts);
     setDeck?.((d) => {
@@ -8297,28 +8610,65 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity }) {
     });
     logActivity?.({ reviews: 1, reviewsRight: ok ? 1 : 0, lines: 1, linesRight: ok ? 1 : 0 });
   };
+  const choose = (o) => { if (pick) return; setPick(o); grade(o === q.answer); };
+  const checkBuild = () => { if (pick) return; const ok = buildMatches(built.map((t) => t.w), q); setPick(ok ? "right" : "wrong"); grade(ok); };
+  const nextCard = () => { setPick(null); setBuilt([]); setLook(null); setIdx(idx + 1); };
+  const header = { fill: `Fill the gap · ${q.label}`, which: "Same words, different meaning", reply: "Pick the reply", build: "Build the line" }[q.kind];
+  const right = pick && (q.kind === "build" ? pick === "right" : pick === q.answer);
+  const thaiOpts = q.kind === "fill" || q.kind === "reply" || (q.kind === "which" && q.flip);
   return (
     <Modal open onClose={onClose} title={`Thai patterns · ${idx + 1} / ${line.length}`} dismissible={false}>
-      <div className="text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">Fill the gap · {q.label}</div>
+      <div className="text-center text-[11px] font-bold uppercase tracking-widest text-slate-400" data-pattern-kind={q.kind}>{header}</div>
       <div className="mt-3 rounded-3xl bg-white/[0.04] p-5 text-center">
-        <div className="text-3xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{pick ? q.text : q.prompt}</div>
-        <div className="mt-1 text-sm text-slate-300">{q.en}</div>
+        {q.kind === "fill" && <><div className="text-3xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{pick ? q.text : q.prompt}</div><div className="mt-1 text-sm text-slate-300">{q.en}</div></>}
+        {q.kind === "which" && (q.flip
+          ? <><div className="text-lg text-white">{q.en}</div><div className="mt-1 text-xs text-slate-400">Which line says this?</div></>
+          : <><button type="button" onClick={() => say(q.tts)} className="text-3xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{q.text}</button><div className="mt-1 text-xs text-slate-400">What does it mean? Look at the small words.</div></>)}
+        {q.kind === "reply" && <><button type="button" onClick={() => say(q.tts)} className="text-3xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{q.text}</button><div className="mt-1 text-sm text-slate-300">{q.en}</div><div className="mt-1 text-xs text-slate-400">Answer yes in Thai.</div></>}
+        {q.kind === "build" && (
+          <>
+            <div className="text-lg text-white">{q.en}</div>
+            <div className="mt-3 flex min-h-[56px] flex-wrap items-center justify-center gap-1 rounded-2xl border border-dashed border-white/15 p-2" data-pattern-built>
+              {built.map((t) => <button key={t.k} type="button" disabled={!!pick} onClick={() => setBuilt(built.filter((x) => x.k !== t.k))} className="rounded-xl bg-sky-400/20 px-3 py-1 text-2xl text-white" lang="th" style={{ fontFamily: fam }}>{t.w}</button>)}
+              {!built.length && <span className="text-xs text-slate-500">Tap the words in order. One word doesn't belong.</span>}
+            </div>
+            {pick && <div className="mt-2 text-2xl text-emerald-200" lang="th" style={{ fontFamily: fam }}>{q.words.join(" ")}</div>}
+          </>
+        )}
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        {q.opts.map((o) => {
-          const right = pick && o === q.answer;
-          const wrong = pick === o && o !== q.answer;
-          return (
-            <button key={o} data-pattern-opt onClick={() => choose(o)} className={`rounded-2xl border px-4 py-3 text-2xl text-white transition ${right ? "border-emerald-400 bg-emerald-500/20" : wrong ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04]"}`} style={{ fontFamily: fam }}>{o}</button>
-          );
-        })}
-      </div>
+      {q.kind === "build" ? (
+        <>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {q.tiles.map((t) => <button key={t.k} type="button" data-pattern-tile={t.w} disabled={!!pick || built.some((x) => x.k === t.k)} onClick={() => setBuilt([...built, t])} className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-2xl text-white disabled:opacity-25" lang="th" style={{ fontFamily: fam }}>{t.w}</button>)}
+          </div>
+          {!pick && <button type="button" disabled={built.length !== q.words.length} onClick={checkBuild} data-pattern-check className="mt-4 w-full rounded-2xl bg-sky-400 py-3 font-bold text-black disabled:bg-white/10 disabled:text-slate-400">Check</button>}
+        </>
+      ) : (
+        <div className={`mt-4 grid gap-2 ${thaiOpts && q.kind !== "which" ? "grid-cols-2" : "grid-cols-1"}`}>
+          {q.opts.map((o) => {
+            const r = pick && o === q.answer;
+            const wrong = pick === o && o !== q.answer;
+            const sib = q.kind === "which" && pick ? q.lines.find((l) => (q.flip ? l.text : l.en) === o) : null;
+            return (
+              <button key={o} data-pattern-opt={o === q.answer ? "right" : "wrong"} onClick={() => choose(o)} className={`rounded-2xl border px-4 py-3 text-white transition ${thaiOpts ? "text-2xl" : "text-left text-sm"} ${r ? "border-emerald-400 bg-emerald-500/20" : wrong ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04]"}`} style={thaiOpts ? { fontFamily: fam } : undefined}>
+                {o}
+                {sib && <span className="mt-0.5 block text-xs text-slate-400" style={{ fontFamily: UI_FONT }}>{q.flip ? sib.en : <span className="text-base" lang="th" style={{ fontFamily: fam }}>{sib.text}</span>}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {pick && (
         <>
-          <p className="mt-3 text-sm text-slate-300"><span className="text-white" lang="th" style={{ fontFamily: fam }}>{p.name}</span>{pick !== q.answer ? ` · ${p.note}` : ""}</p>
+          <p className="mt-3 text-sm text-slate-300" data-pattern-result={right ? "right" : "wrong"}>
+            <span className="text-white" lang="th" style={{ fontFamily: fam }}>{p.name}</span>
+            {q.kind === "reply" ? ` · ${PATTERN_REPLY_NOTE}` : !right ? ` · ${p.note}` : ""}
+          </p>
+          <div className="mt-2"><PatternLine e={q} stageOf={stageOf} fam={fam} onWord={(w) => { setLook(w); say(w); }} look={look} /></div>
+          {glossBox}
           <div className="mt-4 flex gap-2">
             <button onClick={() => say(q.tts)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-200"><Volume2 size={16} /></button>
-            <button onClick={() => { setPick(null); setIdx(idx + 1); }} className="flex-1 rounded-2xl bg-sky-400 py-3 font-bold text-black">{idx === line.length - 1 ? "Finish" : "Next"}</button>
+            <button onClick={nextCard} className="flex-1 rounded-2xl bg-sky-400 py-3 font-bold text-black">{idx === line.length - 1 ? "Finish" : "Next"}</button>
           </div>
         </>
       )}
@@ -9119,6 +9469,9 @@ function examplePool(script) {
   LIBRARY.forEach((story) => storyText(story, script).forEach((line) => {
     add(line.tokens.filter((t) => /[ก-๛຀-໿]/.test(t.t)).map((t) => ({ w: t.t, id: t.item?.id || t.id || idOf(t.t), tts: t.tts })), line.en, "story");
   }));
+  // Pattern lines too (GRM-9), so a word page can show its grammar in use. They rank last, so
+  // the lines picked before stay picked.
+  if (!lao) PATTERNS.forEach((p) => p.ex.forEach((e) => add(e.words.map((w) => ({ w, id: lex.get(w)?.id || null })), e.en, "pattern", e.tts)));
   examplePoolCache[script] = out;
   return out;
 }
@@ -9151,7 +9504,7 @@ function examplesFor(item, mode, stageOf = () => 0, max = 3) {
     const use = `${ex.words[k - 1]?.w || ""}|${ex.words[k + 1]?.w || ""}`;
     return { ...ex, unknown, readable: unknown.length === 0, use, own: ex.src === "word" && item.example?.th === ex.tts };
   });
-  hits.sort((a, b) => (b.own - a.own) || (a.unknown.length - b.unknown.length) || (a.words.length - b.words.length));
+  hits.sort((a, b) => ((a.src === "pattern") - (b.src === "pattern")) || (b.own - a.own) || (a.unknown.length - b.unknown.length) || (a.words.length - b.words.length));
   const picked = [];
   const uses = new Set();
   hits.forEach((h) => { if (picked.length < max && !uses.has(h.use)) { picked.push(h); uses.add(h.use); } });
@@ -12821,7 +13174,49 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 รถเมล์ สาย#route นี้ ไป ตลาด ไหม|Does this bus route go to the market?
 เดือน หน้า#next ฉัน จะ ไป ลาว|Next month I'm going to Laos.
 แม่ ทำ ข้าว เย็น#evening|Mum makes the evening meal.
-หมา สอง ตัว#counter กิน ข้าว|Two dogs are eating.`;
+หมา สอง ตัว#counter กิน ข้าว|Two dogs are eating.
+ร้าน นี้ แพง กว่า|This shop is more expensive.
+ฉัน ไม่ ได้ กิน อาหารเช้า|I didn't eat breakfast.
+ไป กิน ข้าว กัน|Let's go and eat.
+อย่า ลืม ร่ม|Don't forget your umbrella.
+แม่ ให้ เงิน ฉัน|Mum gives me money.
+แกง นี้ เผ็ด เกินไป|This curry is too spicy.
+ใช่ ฉัน เป็น ครู|Yes, I'm a teacher.
+ใช่ เขา มา แล้ว|Yes, he's here already.
+นั่ง สิ|Sit down, go on.
+ดื่ม น้ำ สิ|Go on, drink some water.
+แล้ว พรุ่งนี้ ล่ะ|And what about tomorrow?
+เขา ไป แล้ว คุณ ล่ะ|He's gone. What about you?
+กลับ บ้าน กัน เถอะ|Let's go home.
+นอน เถอะ ดึก แล้ว|Go to sleep, it's late.
+ไม่ ไกล หรอก|It's not far, really.
+ฉัน ไม่ หิว หรอก|I'm not really hungry.
+คุณ เป็น ครู เหรอ|You're a teacher? Really?
+ไป แล้ว เหรอ|Leaving already?
+ฉัน เพิ่ง ถึง|I've only just arrived.
+แม่ เพิ่ง ไป ตลาด|Mum has just gone to the market.
+คุณ มี ลูก กี่ คน|How many children do you have?
+กี่ บาท|How many baht?
+นี่ ไม่ใช่ กาแฟ|This isn't coffee.
+คุณ หิว หรือเปล่า|Are you hungry or not?
+ฉัน ไม่ เคย ไป ทะเล|I've never been to the sea.
+คุณ ควร ดื่ม น้ำ|You should drink water.
+พรุ่งนี้ อาจจะ หนาว|It might be cold tomorrow.
+ฉัน ซื้อ หนังสือ สาม เล่ม|I bought three books.
+ส้มตำ ร้าน นี้ อร่อย ที่สุด|This shop's papaya salad is the tastiest.
+ฉัน ก็ หิว|I'm hungry too.
+ถ้า หิว บอก ฉัน|If you're hungry, tell me.
+อย่า ไป คน เดียว|Don't go alone.
+ฉัน ไม่ค่อย ชอบ เผ็ด|I don't really like spicy food.
+ทำไม คุณ ไม่ กิน|Why aren't you eating?
+เขา ไม่ ได้ มา|He didn't come.
+ฉัน ไม่ ได้ ซื้อ|I didn't buy it.
+ไม่ ต้อง จ่าย|No need to pay.
+คุณ ไม่ ต้อง มา|You don't have to come.
+วันนี้ ไม่ ต้อง ทำงาน|No need to work today.
+ฉัน ชอบ แมว เหมือน กัน|I like cats too.
+เขา ก็ หิว เหมือน กัน|He's hungry too.
+ยินดี เหมือน กัน|Nice to meet you too.`;
 const SENTENCE_GAPS = [];
 (() => {
   const byTh = new Map();
@@ -16532,11 +16927,15 @@ function MarketClock({ mode, drills = {}, setDrills, logActivity }) {
  * ========================================================================== */
 const CORRAL = {
   th: {
-    pens: [["คน", "khon", "people"], ["ตัว", "tua", "animals, clothes, furniture"], ["อัน", "an", "small things, the catch-all"], ["ใบ", "bai", "flat or hollow things"], ["เล่ม", "lêm", "books and blades"], ["คัน", "khan", "vehicles and things with handles"], ["หลัง", "lǎng", "houses and buildings"], ["ลูก", "lûuk", "fruit and balls"]],
+    // Food and shop counters (GRM-11) are their own group: ordering is where you need them.
+    pens: [["คน", "khon", "people"], ["ตัว", "tua", "animals, clothes, furniture"], ["อัน", "an", "small things, the catch-all"], ["ใบ", "bai", "flat or hollow things"], ["เล่ม", "lêm", "books and blades"], ["คัน", "khan", "vehicles and things with handles"], ["หลัง", "lǎng", "houses and buildings"], ["ลูก", "lûuk", "fruit and balls"],
+      ["แก้ว", "kɛ̂ɛw", "a glass or cup of a drink", "food"], ["ขวด", "khùat", "bottles", "food"], ["จาน", "jaan", "a plate of food", "food"], ["ชิ้น", "chín", "pieces and slices", "food"], ["คู่", "khûu", "pairs", "food"]],
     items: [["👩‍🏫", "ครู", "teacher", "คน"], ["👨‍⚕️", "หมอ", "doctor", "คน"], ["👶", "เด็ก", "child", "คน"], ["🐶", "หมา", "dog", "ตัว"], ["🐱", "แมว", "cat", "ตัว"], ["🐘", "ช้าง", "elephant", "ตัว"], ["👕", "เสื้อ", "shirt", "ตัว"], ["🪑", "เก้าอี้", "chair", "ตัว"], ["🐟", "ปลา", "fish", "ตัว"],
       ["🍡", "ขนม", "snack", "อัน"], ["🪥", "แปรงสีฟัน", "toothbrush", "อัน"], ["🔧", "ประแจ", "spanner", "อัน"], ["🎫", "ตั๋ว", "ticket", "ใบ"], ["👜", "กระเป๋า", "bag", "ใบ"], ["🍃", "ใบไม้", "leaf", "ใบ"], ["🍽️", "จาน", "plate", "ใบ"],
       ["📕", "หนังสือ", "book", "เล่ม"], ["🔪", "มีด", "knife", "เล่ม"], ["📓", "สมุด", "notebook", "เล่ม"], ["🚗", "รถ", "car", "คัน"], ["☂️", "ร่ม", "umbrella", "คัน"], ["🚲", "จักรยาน", "bicycle", "คัน"], ["🥄", "ช้อน", "spoon", "คัน"],
-      ["🏠", "บ้าน", "house", "หลัง"], ["🏢", "ตึก", "building", "หลัง"], ["⛺", "เต็นท์", "tent", "หลัง"], ["🥭", "มะม่วง", "mango", "ลูก"], ["⚽", "บอล", "ball", "ลูก"], ["🍉", "แตงโม", "watermelon", "ลูก"]],
+      ["🏠", "บ้าน", "house", "หลัง"], ["🏢", "ตึก", "building", "หลัง"], ["⛺", "เต็นท์", "tent", "หลัง"], ["🥭", "มะม่วง", "mango", "ลูก"], ["⚽", "บอล", "ball", "ลูก"], ["🍉", "แตงโม", "watermelon", "ลูก"],
+      ["☕", "กาแฟ", "coffee", "แก้ว"], ["🧋", "ชาเย็น", "iced tea", "แก้ว"], ["🍾", "เบียร์", "beer, by the bottle", "ขวด"], ["🧴", "น้ำเปล่า", "bottled water", "ขวด"], ["🍛", "ข้าวผัด", "fried rice", "จาน"], ["🥗", "ส้มตำ", "papaya salad", "จาน"],
+      ["🍰", "เค้ก", "cake, by the slice", "ชิ้น"], ["🍗", "ไก่ทอด", "fried chicken, by the piece", "ชิ้น"], ["👟", "รองเท้า", "shoes", "คู่"], ["🧦", "ถุงเท้า", "socks", "คู่"]],
   },
   lo: {
     pens: [["ຄົນ", "khon", "people"], ["ໂຕ", "to", "animals and clothes"], ["ອັນ", "an", "small things, the catch-all"], ["ໜ່ວຍ", "nuay", "round things, fruit, eggs"], ["ຫົວ", "hua", "books"], ["ຄັນ", "khan", "vehicles and umbrellas"], ["ຫຼັງ", "lang", "houses"]],
@@ -16550,10 +16949,28 @@ const CORRAL = {
 const CORRAL_MIN_ITEMS = 6;
 function corralFor(script, gate = null) {
   const all = CORRAL[script];
-  if (!gate) return { ...all, open: true };
-  const items = all.items.filter((it) => gate.ready(it[1], it[3]));
-  const pensReady = all.pens.every((p) => gate.ready(p[0])) && gate.ready(...[2, 3, 4, 5].map((n) => NUM_WORDS[script].digits[n]));
-  return { ...all, items, open: pensReady && items.length >= CORRAL_MIN_ITEMS };
+  if (!gate) return { ...all, open: true, thisOpen: script === "th" };
+  // The first eight pens open the corral; a food counter joins once its letters are met.
+  const core = all.pens.filter((p) => !p[3]);
+  const pens = all.pens.filter((p) => !p[3] || gate.ready(p[0]));
+  const items = all.items.filter((it) => gate.ready(it[1], it[3]) && pens.some((p) => p[0] === it[3]));
+  const pensReady = core.every((p) => gate.ready(p[0])) && gate.ready(...[2, 3, 4, 5].map((n) => NUM_WORDS[script].digits[n]));
+  return { ...all, pens, items, open: pensReady && items.length >= CORRAL_MIN_ITEMS, thisOpen: script === "th" && gate.ready("นี้", "กี่") };
+}
+/** The pens to sort into: the counter's own group (things, or food and shop). */
+const corralGroup = (pens, cls) => { const g = pens.find((p) => p[0] === cls)?.[3] || ""; return pens.filter((p) => (p[3] || "") === g).map((p) => p[0]); };
+/*
+ * This one / how many (GRM-11): the counting word also sits between the noun and นี้ (this) or
+ * after กี่ (how many): เสื้อ ตัว นี้, กาแฟ กี่ แก้ว. Each round offers the orders learners mix up.
+ */
+function corralThisRound(it, pens, rnd = Math.random) {
+  const [, noun, , cls] = it;
+  const how = rnd() < 0.5;
+  const others = corralGroup(pens, cls).filter((c) => c !== cls);
+  const wrongCls = others[Math.floor(rnd() * others.length)] || "อัน";
+  const answer = how ? `${noun}กี่${cls}` : `${noun}${cls}นี้`;
+  const opts = how ? [answer, `กี่${noun}${cls}`, `${noun}${cls}กี่`, `${noun}กี่${wrongCls}`] : [answer, `${noun}นี้${cls}`, `${cls}${noun}นี้`, `${noun}${wrongCls}นี้`];
+  return { how, answer, opts: shuffleWith(opts, rnd) };
 }
 function ClassifierCorral({ mode, drills = {}, setDrills, logActivity, srs = {}, sandbox = false }) {
   const script = mode === "lo" ? "lo" : "th";
@@ -16567,12 +16984,13 @@ function ClassifierCorral({ mode, drills = {}, setDrills, logActivity, srs = {},
   const make = useCallback((g) => {
     const it = data.items[Math.floor(Math.random() * data.items.length)];
     const [emoji, noun, en, cls] = it;
-    if (g === "sort") return { g, it, answer: cls, opts: data.pens.map((p) => p[0]) };
+    if (g === "sort") return { g, it, answer: cls, opts: corralGroup(data.pens, cls) };
+    if (g === "this") return { g, it, emoji, en, ...corralThisRound(it, data.pens) };
     const n = 2 + Math.floor(Math.random() * 4);
     const num = NUM_WORDS[script].digits[n];
     const sep = script === "lo" ? " " : "";
     const right = [noun, num, cls].join(sep);
-    const wrongCls = shuffle(data.pens.map((p) => p[0]).filter((c) => c !== cls))[0];
+    const wrongCls = shuffle(corralGroup(data.pens, cls).filter((c) => c !== cls))[0];
     const opts = shuffle([right, [num, noun, cls].join(sep), [noun, cls, num].join(sep), [noun, num, wrongCls].join(sep)]);
     return { g, it, n, answer: right, opts, emoji, en };
   }, [data, script]);
@@ -16599,14 +17017,14 @@ function ClassifierCorral({ mode, drills = {}, setDrills, logActivity, srs = {},
         <div className="text-xs font-bold uppercase tracking-widest text-amber-300">Classifier Corral</div>
         <p className="mt-1 text-sm text-slate-300">{script === "lo" ? "Lao counts as noun + number + classifier: ໝາສອງໂຕ, two dogs." : "Thai counts as noun + number + classifier: หมาสองตัว, two dogs."}</p>
         <div className="mt-3 grid grid-cols-2 gap-2">
-          {[["sort", "Sort into pens"], ["count", "Count them"]].map(([k, label]) => <button key={k} onClick={() => setGame(k)} className={`rounded-xl px-2 py-2 text-xs font-semibold ${game === k ? "bg-amber-500 text-black" : "bg-white/[0.06] text-slate-200"}`}>{label}</button>)}
+          {[["sort", "Sort into pens"], ["count", "Count them"], ...(data.thisOpen ? [["this", "This one, how many"]] : [])].map(([k, label]) => <button key={k} data-corral-game={k} onClick={() => setGame(k)} className={`rounded-xl px-2 py-2 text-xs font-semibold ${game === k ? "bg-amber-500 text-black" : "bg-white/[0.06] text-slate-200"} ${k === "this" ? "col-span-2" : ""}`}>{label}</button>)}
         </div>
         {script === "lo" && <p className="mt-2 text-[11px] text-slate-400">Lao classifiers are a first draft and still need a check by a native speaker.</p>}
       </Card>
       <Card className="p-5 text-center">
         <div className="text-5xl leading-tight" aria-hidden>{round.g === "count" ? Array(round.n).fill(emoji).join("") : emoji}</div>
         <div className="mt-2 text-3xl text-white" lang={script} style={{ fontFamily: fontFam }}>{noun}</div>
-        <div className="text-sm text-slate-400">{round.g === "count" ? `${round.n} × ${en}` : en}</div>
+        <div className="text-sm text-slate-400" data-corral-prompt>{round.g === "count" ? `${round.n} × ${en}` : round.g === "this" ? (round.how ? `How many? (${en})` : `This one (${en})`) : en}</div>
         <div className={`mt-4 grid gap-2 ${round.g === "sort" ? "grid-cols-4" : "grid-cols-1"}`}>
           {round.opts.map((o) => {
             const right = pick && o === round.answer;
@@ -16623,6 +17041,7 @@ function ClassifierCorral({ mode, drills = {}, setDrills, logActivity, srs = {},
             <div className="rounded-2xl bg-white/[0.04] p-3 text-left text-sm">
               <div className="text-white"><span className="text-xl" lang={script} style={{ fontFamily: fontFam }}>{cls}</span> <span className="text-slate-300">{penInfo?.[1]}</span> · {penInfo?.[2]}</div>
               {round.g === "count" && <div className="mt-1 text-slate-300">Noun first, then the number, then the classifier.</div>}
+              {round.g === "this" && <div className="mt-1 text-slate-300">{round.how ? "กี่ asks how many: noun, then กี่, then the counting word." : "นี้ comes last: noun, counting word, then นี้."}</div>}
             </div>
             <button onClick={() => next()} className="w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Next</button>
           </div>
@@ -20111,4 +20530,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
