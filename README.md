@@ -33,6 +33,7 @@ Progress is stored on the phone, per browser and per web address. Install from o
 For audio, set Settings → General management → Text-to-speech → Preferred engine to Speech Services by Google, then download Thai in that engine's settings.
 
 ## Changelog
+- **0.54.0**: Lao, checked and cleaned: splitter fixes, Lao-only notes, Lao meanings and letter name words, one card per Lao spelling, word-for-word Lao lines held back for the native check, and `scripts/content/lao-check.mjs` builds the check sheet from the app ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X9, L15).
 - **0.53.0**: Your spelling, your words: dt/bp, glide finals, plural and UK/US meanings, notes that name the mix-up ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) L13).
 - **0.52.0**: Thai the way Thais say it: clock times, glosses in context, pattern quiz, ผม/ฉัน, ค่ะ/คะ ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X8).
 - **0.51.0**: The reader gets real words right: months, linking syllables, leading letters, ร rules, one romanisation ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X7).

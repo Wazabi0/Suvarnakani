@@ -325,6 +325,86 @@ eq(T.laoToThai("ເບຍ"), "เบีย", "Lao → Thai letters: open ເ◌�
   check(!pho.parts && /Mai Ek mark decides/.test(T.diagnoseTone(pho, "mid")), "พ่อ explains the mark from the reading engine");
   check(/silent ห in front lifts น/.test(T.diagnoseTone(w("หน้า"), "high")), "หน้า names the lifted น");
 }
+// X9 (0.54): Lao content. The splitter, Lao-only notes, Lao meanings, one card per spelling,
+// and the word-for-word Lao lines kept out of reviews until the native check.
+{
+  // LAO-1: ◌ວ◌, ເ◌ືອ and front vowel + ຫ + sonorant.
+  const want = { ຄວນ: "lo_high", ພວກເຮົາ: "lo_highfall lo_high", ເສືອ: "lo_rising", ເພື່ອ: "lo_mid", ໃຫຍ່: "lo_mid", ປະໂຫຍກ: "lo_high lo_lowfall", ຫຼວງພະບາງ: "lo_rising lo_mid lo_rising",
+    ໝາກກ້ວຍ: "lo_lowfall lo_highfall", ຂວດ: "lo_lowfall", ຊ່ວຍ: "lo_mid", ເມື່ອໃດ: "lo_mid lo_rising", ເອື້ອຍ: "lo_highfall", ເຄື່ອງນຸ່ງ: "lo_mid lo_mid", ເຫງົາ: "lo_rising", ແຫວນ: "lo_rising", ໄຫວ້: "lo_lowfall", ຕຳຫຼວດ: "lo_rising lo_lowfall", ເຮືອ: "lo_high", ເກືອ: "lo_rising", ສວນ: "lo_rising", ໝວກ: "lo_lowfall", ງ່ວງ: "lo_mid", ຖ້ວຍ: "lo_lowfall" };
+  for (const [w, t] of Object.entries(want)) eq(T.laoSyllables(w).map((x) => T.laoSyllable(x)?.tone || null).join(" "), t, `Lao tones of ${w}`);
+  eq(T.laoSyllables("ເຫງົາ"), ["ເຫງົາ"], "ເຫງົາ is one syllable");
+  eq(T.laoSyllables("ພວກເຮົາ"), ["ພວກ", "ເຮົາ"], "ພວກເຮົາ splits after ພວກ");
+  const lo = T.courseItems("lo");
+  const words = lo.filter((i) => i.tier !== "glyph");
+  check(words.every((i) => i.tone.length), `every Lao word has tones (missing: ${words.filter((i) => !i.tone.length).map((i) => i.lo).join(" ")})`);
+  // LAO-2: notes carried over from the Thai card never teach Thai tones or show Thai script.
+  const src = new Map([...T.CURRICULUM, ...T.GARDEN_ITEMS].map((i) => [i.id, i]));
+  const thaiTone = /\b(Low|Mid|High|Falling|Rising)\b(?! class)|= (High|Mid|Low)/;
+  const inherited = lo.flatMap((i) => ["mnemonic", "trap"].filter((f) => i[f] && i[f] === src.get(i.id)?.[f]).map((f) => [i, f]));
+  const bad = inherited.filter(([i, f]) => thaiTone.test(i[f]) || (i.tier !== "glyph" && /[ก-๛]/.test(i[f])));
+  check(!bad.length, `Lao cards show no Thai tone notes (${bad.slice(0, 4).map(([i, f]) => `${i.lo} ${f}`).join(", ")})`);
+  const nok = words.find((i) => i.lo === "ນົກ");
+  check(!/High/.test(nok.mnemonic || "") || /Vientiane/.test(nok.mnemonic), "ນົກ no longer says = High");
+  // LAO-4: Lao meanings.
+  const card = (l) => words.find((i) => i.lo === l);
+  eq(card("ຂ້ອຍ").meaning, "I (everyday, either sex)", "ຂ້ອຍ is I, for anyone");
+  check(!/hair/.test(card("ຂ້ອຍ").meaning) && /hair/.test(card("ຜົມ").meaning), "hair is ຜົມ, not ຂ້ອຍ");
+  check(!/she/.test(card("ເຈົ້າ").meaning) && !/female|male/.test(card("ເຈົ້າ").meaning), "Lao ເຈົ້າ has no gender");
+  check(T.meaningMatch(card("ເຈົ້າ"), "you") && T.meaningMatch(card("ເຈົ້າ"), "polite"), "ເຈົ້າ takes you and polite");
+  check(!T.meaningMatch(card("ໂຕ"), "big") && T.meaningMatch(card("ໂຕ"), "body"), "Lao ໂຕ is body, not big");
+  check(/please/.test(card("ແດ່").meaning) && !/please/.test(card("ນຳ").meaning), "Lao please is ແດ່, not ນຳ");
+  check(!/guava/.test(card("ຝະລັ່ງ").meaning) && !/party/.test(card("ວຽກ").meaning), "no Thai-only senses on ຝະລັ່ງ and ວຽກ");
+  for (const id of Object.keys(T.LAO_LETTER_WORDS)) {
+    const g = lo.find((i) => i.id === id);
+    check(g && !/[ก-๛]/.test(g.meaning) && /[\u0E80-\u0EFF]/.test(g.meaning), `${id}: the Lao letter's name word is Lao (${g?.meaning})`);
+    check(g && T.isCorrect(g, g.meaning.match(/· ([a-z ]+) \(/)[1]), `${id}: takes its Lao name word`);
+  }
+  check(!T.isCorrect(lo.find((i) => i.lo === "ນ"), "mouse") && T.isCorrect(lo.find((i) => i.lo === "ນ"), "bird"), "ນ is bird (ນົກ), not mouse");
+  check(!T.isCorrect(lo.find((i) => i.lo === "ຊ"), "ch") && T.isCorrect(lo.find((i) => i.lo === "ຊ"), "s"), "Lao ຊ is s, not ch");
+  // CUR-10, TST-2: one card per spelling in either course, holding every meaning.
+  const shared = (list, key) => { const m = new Map(); list.forEach((i) => m.set(i[key], (m.get(i[key]) || 0) + 1)); return [...m].filter(([, n]) => n > 1).map(([k]) => k); };
+  eq(shared(words, "lo"), [], "no two Lao word cards share a spelling");
+  eq(shared(T.courseItems("th").filter((i) => i.tier !== "glyph"), "th"), [], "no two Thai word cards share a spelling");
+  check(T.meaningMatch(card("ເຂົ້າ"), "rice") && T.meaningMatch(card("ເຂົ້າ"), "enter"), "ເຂົ້າ takes rice and enter");
+  check(T.meaningMatch(card("ຖ້າ"), "if") && T.meaningMatch(card("ຖ້າ"), "wait"), "ຖ້າ takes if and wait");
+  eq(card("ຫຼາຍ").meaning, "many / very / a lot", "ຫຼາຍ joins its meanings without repeats");
+  eq(T.joinMeanings("delicious (spicy-tasty)", "delicious"), "delicious (spicy-tasty)", "a meaning already there isn't added twice");
+  // CUR-10: a level with only a few letters also counts its words.
+  const chainLo = T.unlockChain({}, "lo", true);
+  const g4 = T.levelGoal(4, lo, {}, chainLo);
+  check(g4.total > 5 && g4.need > 1, `Lao Level 4 needs more than one card (${g4.need} of ${g4.total})`);
+  const th = T.courseItems("th");
+  const chainTh = T.unlockChain({}, "th", true);
+  for (const n of [1, 2, 3, 4, 5, 7, 9]) eq(T.levelGoal(n, th, {}, chainTh).total, th.filter((i) => i.level === n && i.tier === "glyph").length, `Thai Level ${n} still counts its letters`);
+  // LAO-5, X9: word-for-word Lao lines stay out of reviews and examples; the clear errors are fixed by hand.
+  const loLines = T.SENTENCES.filter((x) => x.script === "lo" && x.garden);
+  check(loLines.every((x) => !!x.handLo !== !!x.swapped), "every Lao garden line is either written by hand or swapped word for word");
+  const swappedIds = new Set(loLines.filter((x) => x.swapped).map((x) => `sen-${x.id}-lo`));
+  const hand = loLines.filter((x) => x.handLo).map((x) => x.words.map((w) => w.w).join(" "));
+  const handText = new Set(hand.map((l) => l.replace(/\s+/g, "")));
+  const loCards = T.sentenceCards({ mode: "lo", course: lo, stageOf: () => 3 });
+  check(loCards.length > 50 && !loCards.some((c) => swappedIds.has(c.id)), "Lao sentence cards hold no word-for-word lines");
+  const pool = T.examplePool("lo");
+  check(pool.every((e) => ["slicer", "story"].includes(e.src) || (e.src === "garden" && handText.has(e.text.replace(/\s+/g, "")))), "Lao example lines are hand-written ones only");
+  for (const l of ["ນີ້ ແມ່ນ ເມຍ ຂອງ ຂ້ອຍ", "ນັ້ນ ແມ່ນ ໃຜ", "ອັນນີ້ ແມ່ນ ຫຍັງ", "ຂ້ອຍ ມາ ຊ້າ", "ລູກ ໃຫຍ່ ແລ້ວ", "ຈ່າຍ ດ້ວຍ ບັດ ໄດ້ ບໍ", "ຂ້ອຍ ຈະ ໂທ ຫາ ເຈົ້າ", "ລາວ ສ້າງ ບ້ານ"]) check(hand.includes(l), `hand-written Lao line ${l}`);
+  check(!hand.some((l) => /ທ່ານ|ເຂົາ|ສວາຍ|ອັນນີ້ ຄື/.test(l)), "hand-written Lao lines use ເຈົ້າ and ລາວ, ມາ ຊ້າ and ແມ່ນ");
+  check(!loLines.some((x) => /woman/.test(x.gloss)), "Lao lines don't say a woman is asking");
+  const all = T.SENTENCES.filter((x) => x.script === "lo").map((x) => x.words.map((w) => w.w).join(""));
+  check(T.examplesFor(card("ກິນ"), "lo").every((e) => all.includes(e.text.replace(/\s+/g, "")) || e.src === "story"), "ກິນ's Lao examples are hand-written lines or stories");
+  const fifty = T.LIBRARY.flatMap((st) => T.storyText(st, "lo")).find((l) => l.tokens.some((t) => t.t === "ຫ້າສິບພັນ"));
+  eq(fifty?.en, "50,000 kip.", "the Lao story line says 50,000 kip");
+  const gh = T.TALK_PATHS.find((t) => t.id === "guesthouse");
+  check(JSON.stringify(gh).includes(T.numberWords(180000, "lo")) && !JSON.stringify(gh).includes("ໝື່ນ"), "the guesthouse says 180,000 as ໜຶ່ງແສນແປດສິບພັນ");
+  // BUGR-8: the Lao "Try it" beat always keeps the card being taught.
+  const tryBad = lo.filter((i) => [...Array(12)].some(() => !T.tryChoices(i, "lo").some((o) => o.id === i.id)));
+  check(!tryBad.length, `Lao Try it always has the right answer (${tryBad.slice(0, 5).map((i) => i.lo).join(" ")})`);
+  check(new Set(T.tryChoices(card("ໂຕ"), "lo").map((o) => o.label)).size === T.tryChoices(card("ໂຕ"), "lo").length, "Try it shows each reading once");
+  // TTS-5: Lao text with no Thai spelling still speaks.
+  const eng = Object.create(T.SuvarnaMobileAudioEngine.prototype);
+  eng.speakSequence = (list) => list;
+  eq(eng.speakHumanVoice("", "ສະບາຍດີ")[0].th, T.laoToThai("ສະບາຍດີ"), "Lao text with no Thai spelling is read through its Thai spelling");
+}
+
 // 10. Forgiving romanisation (D5) and numbers.
 const naam = T.CURRICULUM.find((i) => i.id === "v-naam");
 check(T.isCorrect(naam, "nam") && T.isCorrect(naam, "náam"), "náam accepts nam");
@@ -356,7 +436,7 @@ eq(T.clockPhrase(20, 30).text, "สองทุ่มครึ่ง", "20:30");
   eq(findLine("ช่วย ด้วย").words[1].m, "please", "ช่วย ด้วย is please");
   check(T.SENTENCES.filter((x) => x.script === "th" && x.garden && x.words.some((w) => (w.w === "ไหน" && w.m === "where") || (w.w === "ด้วย" && w.m === "please")))
     .every((x) => line(x.id, "lo").handLo), "a garden line with ไหน (where) or ด้วย (please) has its Lao written by hand");
-  check(line(findLine("คุณ มา จาก ไหน").id, "lo").words.map((w) => w.w).join(" ") === "ທ່ານ ມາ ແຕ່ ໃສ", "Lao asks where you are from with ແຕ່ໃສ");
+  check(line(findLine("คุณ มา จาก ไหน").id, "lo").words.map((w) => w.w).join(" ") === "ເຈົ້າ ມາ ແຕ່ ໃສ", "Lao asks where you are from with ແຕ່ໃສ");
   void glossOf;
 }
 // Each garden word's own example reads with the word as a token (VOC-8).
@@ -972,7 +1052,8 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   const readFirst = T.examplesFor(w("ไป"), "th", (id) => (id === w("ฉัน").id ? 1 : 0));
   check(readFirst.length > 0, "ไป has example lines");
   const lo = T.courseItems("lo").filter((i) => i.tier !== "glyph");
-  check(lo.filter((i) => T.examplesFor(i, "lo").length).length >= lo.length * 0.9, "most Lao words have a Lao example line");
+  // Since 0.54 Lao examples are hand-written lines and stories only (X9), so fewer words have one.
+  check(lo.filter((i) => T.examplesFor(i, "lo").length).length >= lo.length * 0.35, "a third of Lao words have a hand-written Lao example line");
   check(T.examplePool("lo").every((e) => e.words.every((x) => !/[ก-๛]/.test(x.w))), "Lao lines hold no Thai letters");
   check(T.SENTENCE_GAPS.length === 0, "every garden line parses into course words");
   const none2 = T.sentenceCards({ mode: "th", course: th, stageOf: () => 2 }).filter((c) => c.id.startsWith("gy-"));
