@@ -621,7 +621,9 @@ for (const mode of ["th", "lo", "dual"]) {
       t = it.next;
     }
     eq(sameDay, 0, "a perfect learner never sees an item twice in a day");
-    check(dirs.length >= 4 && dirs.every((d, k) => d === (k % 2 ? "read" : "spell")), `directions alternate (got ${dirs})`);
+    // S3: retiring now takes about six months, so late on a track that is due first can come twice;
+    // the first five turns (all of them before S3) still alternate.
+    check(dirs.length >= 4 && dirs.slice(0, 5).every((d, k) => d === (k % 2 ? "read" : "spell")), `directions alternate (got ${dirs})`);
   }
   // SRS-2: a first miss on a new skill keeps the word where it was.
   const firstMiss = T.scheduleItem(known, { spell: 1 }, t0, { ladder: true });
@@ -1406,6 +1408,108 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(ls.done && ls.label === "5 new items", `the lessons step says what was learned (got ${ls.label})`);
 }
 
+// S3–S6 (0.55): stages that mean something, a workload guard that works, catch-up, every deck in the day.
+{
+  const H = 3600e3, DAY = 24 * H, now = new Date(2026, 10, 29, 12).getTime();
+  // S3: Novice Monk under 21 days, Naga Adept 21–60, Temple Guardian 60–180, retired at 180.
+  eq([1, 20.9, 21, 59.9, 60, 179, 180].map(T.stageFromStability), [2, 2, 3, 3, 4, 4, 5], "stages follow 21 / 60 / 180 days of memory");
+  const early = { stage: 4, grad: true, ladder: null, next: now, fsrs: { read: { S: 50, D: 5, last: now - DAY, lapses: 0 } } };
+  const early2 = T.scheduleItem(early, { read: 3 }, now, { ladder: true });
+  check(early2.fsrs.read.S < 60 && early2.stage === 4, `a right answer never lowers a stage (S ${early2.fsrs.read.S.toFixed(0)}, stage ${early2.stage})`);
+  check(T.scheduleItem(early, { read: 1 }, now, { ladder: true }).stage === 1, "a miss still can");
+  {
+    // A perfect learner from the lesson: retired after about seven right answers over six months.
+    let it = { stage: 1, ladder: 0, next: now + 4 * H, learnedAt: now }, t = now + 4 * H, answers = 0;
+    while (it.stage < 5 && answers < 30) { it = T.scheduleItem(it, { read: 3, second: 3 }, t, { ladder: true }); answers += 1; if (it.stage < 5) t = it.next; }
+    const days = (t - now) / DAY;
+    check(it.stage === 5 && days >= 150 && days <= 240 && answers >= 6 && answers <= 9, `retired after ${answers} right answers over ${days.toFixed(0)} days`);
+  }
+  // S4: the review budget and the lesson guard.
+  eq([T.reviewBudget(12), T.reviewBudget(5), T.reviewBudget(20)], [45, 19, 75], "12 minutes hold 45 reviews, 5 hold 19, 20 hold 75");
+  eq(T.mainReviews({ reviews: 30, lines: 10 }), 20, "sentence and pattern cards are not course reviews");
+  const k = (n) => T.todayKey(T.calendarDay(now, -n));
+  const week = (d) => Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [k(n), { ...d }]));
+  eq(T.weekAccuracy({ [k(0)]: { reviews: 30, reviewsRight: 20, lines: 10, linesRight: 0 } }, now), 1, "the week's accuracy counts course reviews only (INS-4)");
+  eq(T.reviewLoad(week({ reviews: 50 }), now), 50, "load is the average over last week's study days");
+  eq(T.reviewLoad({ [k(1)]: { reviews: 90 }, [k(2)]: { reviews: 90 } }, now), null, "under three study days there is no load yet");
+  eq(T.reviewLoad(week({ reviews: 70, lines: 40 }), now), 30, "whole-line cards don't count toward the load");
+  const guard = (log) => T.lessonGuard({ reviewCount: 0, log, dailyMinutes: 12, now });
+  check(guard(week({ reviews: 50, reviewsRight: 50 })).paused && /reviews a day lately/.test(guard(week({ reviews: 50, reviewsRight: 50 })).note), "a week of 50 reviews a day pauses lessons on 12 minutes");
+  eq(guard(week({ reviews: 40, reviewsRight: 40 })).batch, 3, "near the line the batch shrinks (40 a day: 3 new)");
+  eq(guard(week({ reviews: 20, reviewsRight: 20 })).batch, 5, "well under the line it's the full 5");
+  check(!guard(week({ reviews: 90, reviewsRight: 90, lines: 60, linesRight: 60 })).paused, "sentence cards can't pause lessons");
+  // S5: catch-up after a break.
+  const lq = Array.from({ length: 10 }, (_, i) => ({ id: "x" + i }));
+  const today = T.todayKey();
+  const plan = (rc, extra = {}) => T.planToday({ srs: {}, reviewCount: rc, lessonQueue: lq, leeches: [], log: {}, dailyMinutes: 12, ...extra });
+  const big = plan(121);
+  const rv = big.planned[0];
+  check(big.catchUp && rv.label === "Catch-up: 45 of 121" && /about 3 days to clear/i.test(rv.note), `121 due on 12 minutes: catch up 45 (${rv.label} · ${rv.note})`);
+  check(big.planned.some((st) => st.id === "ear") && big.total <= 12, `catch-up leaves room for the Ear set (${big.planned.map((s) => s.id)}, ${big.total} min)`);
+  check(big.lessonsPaused && big.planned.find((st) => st.id === "lessons")?.note === "Paused while you catch up", "lessons wait while catching up");
+  const half = T.planToday({ srs: {}, reviewCount: 100, lessonQueue: lq, leeches: [], log: { [today]: { reviews: 50, lines: 20 } }, dailyMinutes: 12 });
+  eq(half.planned[0].label, "Catch-up: 15 of 100", "sentence cards done today don't use up the catch-up");
+  const done = T.planToday({ srs: {}, reviewCount: 76, lessonQueue: lq, leeches: [], log: { [today]: { reviews: 45 } }, dailyMinutes: 12, comeback: true });
+  check(done.planned[0].done && done.planned[0].label === "Catch-up done for today" && !done.planned[0].disabled, "45 done: the step is ticked, and more stay open");
+  check(!plan(60).catchUp && plan(60, { comeback: true }).catchUp, "60 due is a normal day, unless a comeback is still under way");
+  const srs = {
+    a: { stage: 1, ladder: 1, next: now - H },
+    b: { stage: 3, next: now - DAY, fsrs: { read: { S: 10, D: 5, last: now - 30 * DAY } } },
+    c: { stage: 3, next: now - DAY, fsrs: { read: { S: 100, D: 5, last: now - 30 * DAY } } },
+    d: { stage: 1, relearn: true, next: now - H, fsrs: { read: { S: 1, D: 5, last: now - H } } },
+    e: { stage: 2, next: now - DAY, fsrs: { read: { S: 30, D: 5, last: now - 30 * DAY }, spell: { S: 2, D: 5, last: now - 30 * DAY } } },
+  };
+  eq(T.catchUpOrder(["c", "b", "a", "e", "d"].map((id) => ({ id })), srs, now).map((x) => x.id), ["a", "d", "e", "b", "c"], "catch-up order: ladder and relearn, then lowest recall on the weakest track");
+  const back = T.lastStudy({ [k(5)]: { reviews: 3 }, [k(9)]: { lessons: 5 } }, now);
+  check(back.key === k(5) && back.days === 5 && back.end === new Date(T.calendarDay(now, -4)).setHours(0, 0, 0, 0), "the last study day and the midnight that ended it");
+  eq(T.lastStudy({ [k(0)]: { reviews: 3 } }, now), null, "today doesn't count as the last study day");
+  // S6: vacation reaches the write and Mekong-law tracks.
+  const since = now - 10 * DAY;
+  const w = { S: 20, D: 5, last: since - 5 * DAY };
+  const moved = T.trackShift(w, T.writeDueAt, since, now);
+  eq(T.writeDueAt(moved), T.writeDueAt(w) + 10 * DAY, "a write track due while away moves on by the time away");
+  eq(moved.last, w.last, "...and keeps its real last review, so FSRS sees the true gap");
+  const old = { S: 1, D: 5, last: since - 20 * DAY };
+  eq(T.trackShift(old, T.writeDueAt, since, now), old, "a track already due before leaving stays due");
+  const touched = { S: 3, D: 5, last: since + DAY };
+  eq(T.trackShift(touched, T.writeDueAt, since, now), touched, "a track studied while away keeps its date");
+  check(!("due" in T.fsrsUpdate(moved, 3, now)), "the next review drops the stored date");
+  const sched = { [T.BRIDGE_LAWS[0].id]: w };
+  eq(T.lawDueAt(T.lawShift(sched, since, now)[T.BRIDGE_LAWS[0].id]), T.lawDueAt(w) + 10 * DAY, "Mekong laws move the same way");
+  eq(T.writeShift({ g: { stage: 2, next: 1, write: w } }, since, now).g.write.due, T.writeDueAt(w) + 10 * DAY, "writeShift reaches srs[id].write");
+  const trace = T.traceTargets("th")[0];
+  const wsrs = { [trace.id]: { stage: 2, next: now + DAY, write: { S: 5, D: 5, last: since - 3 * DAY } } };
+  const lawSched = { [T.BRIDGE_LAWS[0].id]: { S: 5, D: 5, last: since - 3 * DAY } };
+  check(T.writeDue(wsrs, "th", now).length === 1 && T.lawsDue(lawSched, now).length === 1, "write and law tracks come due");
+  T.runtimePrefs.vacationSince = since;
+  check(T.writeDue(wsrs, "th", now).length === 0 && T.lawsDue(lawSched, now).length === 0, "...but not on vacation");
+  T.runtimePrefs.vacationSince = null;
+  // S6: the Sentences step and a strict fill.
+  const ids = (p) => p.planned.map((st) => st.id);
+  const lines = { count: 5, sent: 3, pat: 2, due: 4, fresh: 1, onClick() {} };
+  const withLines = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 20, lines });
+  const ls = withLines.planned.find((st) => st.id === "lines");
+  check(ls && ls.label === "Sentences: 3 lines · 2 patterns" && ls.note === "4 due · 1 new" && ls.min === 2, `due sentences and patterns reach the session (${ls?.label})`);
+  check(!T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 20, lines: { ...lines, count: 0 } }).planned.some((st) => st.id === "lines"), "no lines, no step");
+  const prod = { label: "Build and say 10 words", done: false, note: "0 / 10", onClick() {} };
+  const strict = T.planToday({ srs: {}, reviewCount: 20, lessonQueue: lq, leeches: [{ th: "ก" }], log: {}, dailyMinutes: 12, prod, sprint: true });
+  eq(ids(strict), ["reviews", "lessons", "sprint", "ear"], "a step that doesn't fit ends the fill (leeches stay out behind production); only the sprint filler still joins");
+  const practice = { kind: "mekong", label: "Mekong law", done: false, note: "" };
+  const dayEven = Math.floor(new Date(today).getTime() / DAY) % 2 === 0;
+  const rot = T.planToday({ srs: {}, reviewCount: 10, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 10, practice, sprint: true, decode: true });
+  eq(ids(rot).includes("practice-mekong"), !dayEven, `the practice step goes ahead of the read-faster fillers every other day (${ids(rot)})`);
+  // S6: the practice rotation.
+  const upTo = (L) => { const s = {}; T.courseItems("th").filter((i) => i.level <= L).forEach((i) => { s[i.id] = { stage: 1, next: 0 }; }); return s; };
+  const many = upTo(99);
+  const kinds = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => T.todayPractice({ srs: many, mode: "th", bridgeSched: {}, log: {}, now: Date.UTC(2026, 10, 2 + d, 12), storyOpen: true }).kind));
+  check(kinds.size >= 3 && kinds.has("story"), `letters never traced don't take every day, and stories come round (${[...kinds]})`);
+  const due3 = { ...many };
+  T.traceTargets("th").slice(0, 3).forEach((t) => { due3[t.id] = { ...due3[t.id], write: { S: 1, D: 5, last: Date.UTC(2026, 9, 1) } }; });
+  check([0, 1, 2, 3].every((d) => T.todayPractice({ srs: due3, mode: "th", bridgeSched: {}, log: {}, now: Date.UTC(2026, 10, 2 + d, 12) }).kind === "trace"), "three write reviews due win the day");
+  const story = T.todayPractice({ srs: many, mode: "th", bridgeSched: {}, log: {}, now: Date.UTC(2026, 10, 2, 12), storyOpen: true, prefer: "story" });
+  check(story.kind === "story" && !story.done && T.todayPractice({ srs: many, mode: "th", bridgeSched: {}, log: { [T.todayKey(Date.UTC(2026, 10, 2, 12))]: { reads: 1 } }, now: Date.UTC(2026, 10, 2, 12), storyOpen: true, prefer: "story" }).done, "one story read ticks the story step");
+}
+
 // X11: one rule for a study day, calendar-day streaks, a log that keeps old study days, fair vacations.
 {
   const DAY = 86400000, now = new Date(2026, 10, 17, 12).getTime();
@@ -1416,7 +1520,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   // Every key the app logs is a study key or a known sub-count.
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
   const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
-  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial"]);
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight"]);
   for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
   // 400 days in a row: the log compacts old days, and the streak keeps counting.
   let log = {};
