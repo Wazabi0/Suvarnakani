@@ -674,6 +674,68 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq(leaks, 0, "English meanings never pass as readings");
 }
 
+// 0.48 (X6): an answer checker that is fair both ways.
+{
+  const th = T.courseItems("th"), lo = T.courseItems("lo");
+  const word = (s) => th.find((i) => i.th === s && i.tier !== "glyph");
+  const glyph = (s) => th.find((i) => i.th === s && i.tier === "glyph");
+  // ANS-1: ɔ, ə and ŋ are kept, so the textbook reading passes and another word's doesn't.
+  check(T.readingMatch(word("ลุง"), "lung") && !T.readingMatch(word("ลุง"), "ruu") && !T.readingMatch(word("ลุง"), "lu"), "ลุง takes lung, not ruu or lu");
+  check(T.readingMatch(word("ถึง"), "thueng") && !T.readingMatch(word("ถึง"), "thue"), "ถึง takes thueng, not thue (ถือ)");
+  check(T.isCorrect(word("ลุง"), "lung"), "the lesson quiz takes lung for ลุง too");
+  check(!T.isCorrect(glyph("◌อ"), "sara aa") && !T.isCorrect(glyph("◌ะ"), "sara aa") && T.isCorrect(glyph("◌อ"), "aw"), "vowel cards keep ɔɔ, aa and a apart");
+  // Common English spellings of a reading pass: aw / or for ɔɔ, er / oe for əə, b / d finals.
+  for (const [w, inp] of [["พ่อ", "phaw"], ["พ่อ", "por"], ["เดิน", "dern"], ["เดิน", "doen"], ["เงิน", "ngern"], ["ขอบคุณ", "khob khun"], ["ครับ", "kap"], ["รถ", "rod"]]) check(T.readingMatch(word(w), inp), `${w} takes "${inp}" as its reading`);
+  check(!T.meaningMatch(word("ขอบคุณ"), "khob khun") && !T.meaningMatch(word("ครับ"), "kap"), "a reading filed in accept is not a meaning (ANS-4)");
+  // ANS-2: digits.
+  check(T.isCorrect(glyph("๘"), "8") && !T.isCorrect(glyph("๘"), "3"), "๘ takes 8, not 3");
+  check(T.meaningMatch(word("แปด"), "8") && T.meaningMatch(word("สิบ"), "10") && !T.meaningMatch(word("แปด"), "3"), "number words take their digit as a meaning");
+  check(!T.isCorrect(glyph("◌่"), "tone mark 2") && T.isCorrect(glyph("◌้"), "tone mark 2") && T.isCorrect(glyph("◌่"), "tone mark 1"), "tone-mark numbers are not interchangeable");
+  // ANS-3: typo slack never turns one real word into another; bracket notes aren't answers.
+  for (const [w, inp] of [["ม้า", "house"], ["บ้าน", "horse"], ["แปด", "night"], ["แปด", "right"], ["สาม", "tree"], ["ยาย", "grandfather"], ["ปู่", "grandmother"], ["สาย", "morning"], ["เบา", "weight"], ["ผม", "male"]]) check(!T.meaningMatch(word(w), inp), `${w} doesn't take "${inp}"`);
+  for (const [w, inp] of [["ม้า", "hrose"], ["ม้า", "a horse"], ["แปด", "eigth"], ["สาย", "late"], ["พา", "take along"], ["พา", "take someone along"], ["ยาย", "grandmother"]]) check(T.meaningMatch(word(w), inp), `${w} still takes "${inp}"`);
+  let other = 0;
+  const two = th.filter(T.twoPartReview);
+  const dict = new Map();
+  for (const it of two) for (const m of T.answerSplit(it).meanings) { const k = m.toLowerCase().replace(/[^a-z]/g, ""); if (k.length >= 3) dict.set(k, it); }
+  for (const it of two) {
+    const mine = new Set(T.answerSplit(it).meanings.map((m) => m.toLowerCase().replace(/[^a-z]/g, "")));
+    for (const [k, owner] of dict) if (owner.id !== it.id && !mine.has(k) && T.meaningMatch(it, k)) other += 1;
+  }
+  eq(other, 0, "no card's meaning box takes another card's meaning");
+  // ANS-6: letter cards don't take the partner letter's name, or the Lao name word.
+  check(T.isCorrect(glyph("ก"), "kaw kai") && T.isCorrect(glyph("ก"), "gor gai") && !T.isCorrect(glyph("ข"), "kaw kai") && !T.isCorrect(glyph("ข"), "gaw gai"), "kaw kai is ก, not ข");
+  check(T.isCorrect(glyph("ข"), "khor khai") && T.isCorrect(glyph("ข"), "kh") && !T.isCorrect(glyph("ข"), "k"), "ข takes its own name and sound");
+  check(!T.isCorrect(glyph("ต"), "thor") && !T.isCorrect(glyph("ป"), "phor") && !T.isCorrect(glyph("จ"), "chaw") && !T.isCorrect(glyph("ร"), "lor"), "plain and puffed, j and ch, r and l stay apart");
+  check(T.isCorrect(glyph("ป"), "bpaw bplaa") && T.isCorrect(glyph("ต"), "dtaw dtao") && T.isCorrect(glyph("ธ"), "thaw thong"), "bp / dt spellings and ŋ names pass");
+  check(!T.isCorrect(glyph("น"), "bird") && T.isCorrect(glyph("น"), "mouse") && !T.isCorrect(glyph("ม"), "cat") && T.isCorrect(glyph("ม"), "horse"), "Thai letter cards take the Thai name word, not the Lao one");
+  check(!T.isCorrect(glyph("◌ิ"), "sara ii") && !T.isCorrect(glyph("◌า"), "sara") && !T.isCorrect(glyph("◌ุ"), "sara ue") && T.isCorrect(glyph("◌ี"), "sara ii"), "a vowel card doesn't take its long or short partner's name");
+  // ANS-8: the trial's reading box wants the reading; the lesson quiz still takes either.
+  check(!T.readingMatch(word("หมา"), "dog") && T.isCorrect(word("หมา"), "dog") && T.readingMatch(word("หมา"), "maa"), "หมา: dog is the meaning, not the reading");
+  // ANS-7 / LAO-3: the Lao course doesn't take the Thai reading.
+  const lw = (l) => lo.find((i) => i.lo === l && i.tier !== "glyph");
+  for (const [l, inp] of [["ຫຍັງ", "arai"], ["ແຊບ", "aroi"], ["ປາ", "plaa"], ["ຮັກ", "rak"], ["ເກີບ", "rongthaaw"]]) check(!T.readingMatch(lw(l), inp), `${l} doesn't take the Thai "${inp}"`);
+  check(T.readingMatch(lw("ຫຍັງ"), "yang") && T.readingMatch(lw("ປາ"), "paa") && T.readingMatch(lw("ຮັກ"), "hak") && T.readingMatch(lw("ໄປ"), "pai"), "the Lao readings pass");
+  const outline = (s) => T.looseRoman(s.replace(/x/g, "s")).replace(/[aeiouh]/g, "");
+  let thaiInLao = 0;
+  for (const it of lo.filter((i) => i.tier !== "glyph" && i.thRoman && i.loRoman)) {
+    const t = it.thRoman.split(/\s*·\s*|\s*\/\s*/)[0];
+    if (outline(t) !== outline(it.loRoman.split(/\s*·\s*|\s*\/\s*/)[0]) && (T.readingMatch(it, t) || T.isCorrect(it, t))) thaiInLao += 1;
+  }
+  eq(thaiInLao, 0, "Lao words that read differently in Thai never take the Thai reading");
+  // Every card still takes its own reading (plain, without tone marks) and its accepted answers in the Thai course.
+  let ownMiss = 0;
+  for (const it of th) {
+    const f = T.twoPartReview(it) ? T.readingMatch : T.isCorrect;
+    const p = (it.thRoman || "").split(" ·")[0].split(" / ")[0].normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (p && !f(it, p) && it.tier !== "glyph") ownMiss += 1;
+  }
+  eq(ownMiss, 0, "every Thai word takes its own plain reading");
+  // B2 slip chips now see ɔ words: "po" for พ่อ is a slip, "phaw" is right.
+  eq(T.soundSlip(word("พ่อ"), "phaw"), null, "phaw is a spelling of phɔ̂ɔ, not a slip");
+  check(T.soundSlip(word("พ่อ"), "paw") === "aspiration", "paw for พ่อ is an aspiration slip");
+}
+
 // 0.34: aspiration and vowel-length checks, streak rest days and vacation, practice tools.
 {
   const all = T.courseItems("th");
@@ -987,11 +1049,16 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   let speaks = 0;
   const synth = {
     speaking: false, pending: false, paused: false,
-    cancel() { const u = this.cur; this.cur = null; this.speaking = false; if (u && !u.done) { u.done = true; u.onerror?.({ error: "interrupted" }); } },
+    cancels: 0,
+    cancel() { this.cancels += 1; this.queued = null; const u = this.cur; this.cur = null; this.speaking = false; if (u && !u.done) { u.done = true; u.onerror?.({ error: "interrupted" }); } },
     resume() { this.paused = false; },
     speak(u) {
       speaks += 1;
       if (fault === "dropFirst" && speaks === 1) { log.push(`drop:${u.text}`); return; }
+      // Chrome after a lost end event: the queue stays busy, so a new utterance waits behind the ghost.
+      if (fault === "ghost" && this.cur) { this.queued = u; log.push(`queued:${u.text}`); return; }
+      if (fault === "ghost" && speaks === 1) { this.cur = u; this.speaking = true; setTimeout(() => { log.push(`start:${u.text}`); u.onstart?.(); }, 5); return; }
+      if (fault === "interruptFirst" && speaks === 1) { setTimeout(() => { log.push(`interrupted:${u.text}`); u.onerror?.({ error: "interrupted" }); }, 5); return; }
       this.cur = u; this.speaking = true;
       setTimeout(() => { if (this.cur !== u) return; log.push(`start:${u.text}`); u.onstart?.(); }, 5);
       if (fault === "noEnd") { setTimeout(() => { if (this.cur === u) { this.speaking = false; this.cur = null; } }, 30); return; }
@@ -1031,6 +1098,27 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   const second = a.speakHumanVoice("ดา");
   eq(await first, false, "a sound cut off by another resolves false");
   eq(await second, true, "the new sound plays");
+
+  // 0.48 (X10, TTS-1): a ghost utterance that never ends is cleared at the cap, so the next part plays.
+  log.length = 0; fault = "ghost"; speaks = 0;
+  const t0 = Date.now();
+  eq(await a.speakSequence([{ th: "ปา" }, { th: "ป้า" }], 10), true, "a ghost end event doesn't swallow the second part");
+  check(log.join() === "start:ปา,start:ป้า,end:ป้า", `the engine is cleared before the second part (${log.join()})`);
+  check(Date.now() - t0 < 4000, `and it doesn't wait long (${Date.now() - t0} ms)`);
+  // TTS-2: an utterance interrupted before it starts is tried once more; a failed part isn't "heard".
+  log.length = 0; fault = "interruptFirst"; speaks = 0;
+  eq(await a.speakHumanVoice("มา"), true, "an interrupted utterance is retried");
+  check(log.join() === "interrupted:มา,start:มา,end:มา", `the retry is heard (${log.join()})`);
+  log.length = 0; fault = "ok";
+  eq(await a.speakSequence([{ th: "" }, { th: "ขา" }], 10), false, "a sequence with a part that can't be spoken isn't heard");
+  synth.cancels = 0;
+  a.cancelSpeech();
+  eq(synth.cancels, 0, "stopping an idle engine doesn't call cancel(), which drops the next utterance on Android");
+  // TTS-7: stopAll ends what is playing.
+  const playing = a.speakHumanVoice("กา");
+  await new Promise((r) => setTimeout(r, 60));
+  a.stopAll();
+  eq(await playing, false, "stopAll cuts the sound off");
 
   T.applyNativeIndex({ clips: { "กิน": [["kin.mp3", "s1", "f"]] } }, "v/");
   log.length = 0; audioFault = "ok";

@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.47.0";
+const APP_VERSION = "0.48.0";
 
 const COLORS = {
   obsidian: "#0B0F19",
@@ -561,7 +561,7 @@ function romanize(learner, system = "learner") {
 const SIGN_SPOTS = { front: "written in front, said after the letter", above: "sits above the letter", below: "hangs below the letter", after: "comes after the letter", around: "wraps around the letter", aboveAfter: "above and after the letter" };
 const SCRIPT_SIGNS = [
   // Level 1
-  { id: "vw-aa", level: 1, th: "◌า", lo: "◌າ", thRoman: "aa · sà-rà aa", loRoman: "aa · sa aa", meaning: "long aa vowel", long: true, spot: "after", accept: ["aa", "a", "ah", "saraa"], ttsTh: "สระอา", ttsLo: "สระอา",
+  { id: "vw-aa", level: 1, th: "◌า", lo: "◌າ", thRoman: "aa · sà-rà aa", loRoman: "aa · sa aa", meaning: "long aa vowel", long: true, spot: "after", accept: ["aa", "a", "ah"], ttsTh: "สระอา", ttsLo: "สระอา",
     mnemonic: "A tall post after the letter: the sound stands up long, aa. กา (crow).", trap: "◌า (long aa) vs ◌ะ (short a): า is one straight post, ะ is two little loops." },
   { id: "vw-i", level: 1, th: "◌ิ", lo: "◌ິ", thRoman: "i · sà-rà ì", loRoman: "i · sa i", meaning: "short i vowel", long: false, spot: "above", accept: ["i", "ih", "sarai"], ttsTh: "สระอิ", ttsLo: "สระอิ",
     mnemonic: "A small bare roof over the letter: a quick, short i. กิน (eat).", trap: "◌ิ (short i) vs ◌ี (long ii): the long one has a little flagpole standing up." },
@@ -2252,14 +2252,23 @@ function normalizeAnswer(s) {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
-    .replace(/[ɛ]/g, "e")
-    .replace(/[ʉ]/g, "ue")
-    .replace(/[^a-z]/g, "");
+    .replace(/ɛ/g, "e")
+    .replace(/ʉ/g, "ue")
+    // 0.48 (ANS-1): ɔ, ə and ŋ used to be deleted, so ลุง (luŋ) took "lu" and turned "lung" down.
+    .replace(/ɔ/g, "o")
+    .replace(/ə/g, "oe")
+    .replace(/ŋ/g, "ng")
+    // Digits stay, so ๘ takes "8" (ANS-2). Tone digits after a syllable (maa4) are dropped by looseRoman.
+    .replace(/[^a-z0-9]/g, "");
 }
 
-/* Forgiving romanisation: aspiration, vowel length, g/k, j/ch and r/l are not marked down when typing a reading. */
+/*
+ * Forgiving romanisation: aspiration, vowel length, g/k, j/ch, r/l and final b/d are not marked
+ * down when typing a reading (khob khun is khàawp-khun, rod is rót), and "or" is a vowel
+ * spelling (por for phɔ̂ɔ), as Thai has no final r sound.
+ */
 function looseRoman(s) {
-  return normalizeAnswer(s).replace(/ue/g, "u").replace(/ae/g, "e").replace(/([kpt])h/g, "$1").replace(/ch|j/g, "c").replace(/^g|(?<=[^n])g/g, "k").replace(/r/g, "l").replace(/([a-z])\1+/g, "$1").replace(/w$/, "o").replace(/y$/, "i");
+  return normalizeAnswer(s).replace(/[0-9]/g, "").replace(/(oe)+/g, "oe").replace(/ue/g, "u").replace(/ae/g, "e").replace(/([kpt])h/g, "$1").replace(/ch|j/g, "c").replace(/^g|(?<=[^n])g/g, "k").replace(/(?<=o)r(?![aeiou])/g, "").replace(/r/g, "l").replace(/b(?![aeiouwyl])/g, "p").replace(/d(?![aeiouwyl])/g, "t").replace(/([a-z])\1+/g, "$1").replace(/w$/, "o").replace(/y$/, "i");
 }
 /**
  * The Thai course takes only Thai readings. Items share one `accept` list with
@@ -2268,6 +2277,8 @@ function looseRoman(s) {
  * Answers that loosely match the Thai reading stay (jop / chop for จบ).
  */
 const romanParts = (r) => (r || "").split(/\s*·\s*|\s*\/\s*/).filter(Boolean);
+/** Lao readings as learners also write them: ຊ as s (saang for ຊ້າງ), long i as ee (sabaidee / sabaidii), ʉ as eu or ue, ny as y. */
+const laoSpellings = (parts) => [...new Set(parts.flatMap((p) => [p, p.replace(/x/g, "s"), p.replace(/ee/g, "ii"), p.replace(/ii/g, "ee"), p.replace(/eu/g, "ue"), p.replace(/ny/g, "y")]))];
 /**
  * A short answer that is another letter's sound: k for ข is ก, p for พ is ป.
  * Puffed and plain sounds are different letters, so a letter card asks for the
@@ -2284,6 +2295,11 @@ function otherLetterSound(item, n) {
   return letterSounds.has(n);
 }
 const thaiCourseItem = (item) => item.toneSet !== "lo" && !!item.loRoman;
+/** English words a letter's Lao name word brings in (น: bird, from ນົກ), unless the Thai meaning has them too (ANS-6). */
+const laoNameWords = (item) => {
+  const mine = new Set((item.meaning || "").toLowerCase().match(/[a-z]+/g) || []);
+  return new Set([...(item.bridge || "").matchAll(/\(([a-z][a-z ]*)\)/gi)].map((m) => normalizeAnswer(m[1])).filter((w) => !mine.has(w)));
+};
 function thaiLetterOnly(item, list) {
   if (!thaiCourseItem(item)) return list;
   const thForms = [...romanParts(item.thRoman), ...romanParts(romanize(item.thRoman, "rtgs"))];
@@ -2291,25 +2307,56 @@ function thaiLetterOnly(item, list) {
   const thText = normalizeAnswer(thForms.join(" "));
   const lo = romanParts(item.loRoman);
   const loNorm = new Set(lo.map(normalizeAnswer));
-  const loLoose = new Set(lo.map(looseRoman));
+  const loLoose = new Set(laoSpellings(lo).map(looseRoman));
+  const laoNames = item.tier === "glyph" ? laoNameWords(item) : null;
   return list.filter((a) => {
     const n = normalizeAnswer(a);
     const l = looseRoman(a);
     if (item.tier === "glyph" && n.length <= 2 && otherLetterSound(item, n)) return false;
+    if (laoNames?.has(n)) return false;
     if (thLoose.has(l) || thText.includes(n) && n.length <= 2) return true;
     if (item.tier === "glyph") return n.length > 2 || !loNorm.has(n);
     return !loNorm.has(n) && !loLoose.has(l);
   });
 }
+/**
+ * The Lao course takes only Lao readings (ANS-7, LAO-3): ຫຍັງ is nyang, not the Thai word arai,
+ * and ແຊບ is xaep, not aroi. An answer that only matches the Thai reading is dropped; one that
+ * matches both stays (pai for ໄປ / ไป).
+ */
+function laoLetterOnly(item, list) {
+  if (item.toneSet !== "lo" || !item.thRoman || !item.loRoman) return list;
+  // Consonants only, clusters kept: plaa is Thai ปลา, paa is Lao ປາ.
+  const outline = (s) => looseRoman(s).replace(/[aeiouh]/g, "");
+  const words = item.tier !== "glyph";
+  const lo = laoSpellings(romanParts(item.loRoman));
+  const loLoose = new Set(lo.map(looseRoman));
+  const loOut = new Set(lo.map(outline));
+  // A letter card's Thai forms are its sound and name (kh, khǎw khài), not English notes like "silent".
+  const th = [...romanParts(item.thRoman), ...romanParts(romanize(item.thRoman, "rtgs"))].filter((p) => words || /[^\x00-\x7f]/.test(p) || normalizeAnswer(p).length <= 3);
+  const thLoose = new Set(th.map(looseRoman));
+  const thOut = th.map(outline);
+  const nearThai = (o) => thOut.some((r) => editDistance(r, o) <= (Math.max(r.length, o.length) >= 4 ? 1 : 0));
+  return list.filter((a) => {
+    if (/\d/.test(a)) return true;
+    const l = looseRoman(a);
+    const o = outline(a);
+    if (loLoose.has(l) || (words && loOut.has(o))) return true;
+    return !(thLoose.has(l) || (words && nearThai(o)));
+  });
+}
+/** The `accept` list as this course takes it. */
+const courseAccept = (item) => laoLetterOnly(item, thaiLetterOnly(item, item.accept || []));
+/**
+ * Is the typed text right for this card, as its reading or its meaning? Letters, vowels and
+ * marks have their own check (glyphCorrect). Meanings must match exactly here; the review's
+ * meaning box forgives small typos (meaningMatch).
+ */
 function isCorrect(item, input) {
-  const n = normalizeAnswer(input);
-  if (!n) return false;
-  const thaiCard = thaiCourseItem(item);
-  const readings = [...thaiLetterOnly(item, item.accept), item.thRoman, thaiCard ? null : item.loRoman, romanize(item.thRoman, "rtgs")].filter(Boolean).flatMap((r) => r.split(/\s*·\s*|\s*\/\s*/));
-  const pool = [...readings, ...item.meaning.split(/[\/·,()]/)];
-  if (pool.some((a) => normalizeAnswer(a) === n)) return true;
-  const l = looseRoman(input);
-  return l.length >= 2 && readings.some((a) => looseRoman(a) === l);
+  if (item.tier === "glyph") return glyphCorrect(item, input);
+  if (readingMatch(item, input)) return true;
+  const n = stripArticle(input);
+  return !!n && answerSplit(item).meanings.some((m) => stripArticle(m) === n);
 }
 
 /* ---------------------------------------------------------------------------
@@ -2317,9 +2364,10 @@ function isCorrect(item, input) {
  * meaning separately, so English alone can't pass a card. `accept` mixes both,
  * so each accepted answer is sorted by its consonant outline: one that matches a
  * romanised reading (within a letter for longer words) is a reading, the rest
- * are meanings.
+ * are meanings. The outline ignores an r after a vowel (kor, perd, maer), and a
+ * reading's kr / pl cluster may lose its second letter (kap for khráp).
  * ------------------------------------------------------------------------- */
-const consonantOutline = (s) => looseRoman(s).replace(/[aeiouh]/g, "");
+const consonantOutline = (s) => looseRoman(s).replace(/(?<=[aeiou])l(?![aeiou])/g, "").replace(/[aeiouh]/g, "");
 function editDistance(a, b) {
   if (a === b) return 0;
   const row = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -2339,9 +2387,46 @@ function editDistance(a, b) {
   }
   return row[b.length];
 }
+/** The romanised readings a card takes: the Thai course reads Thai (and its RTGS form), the Lao course reads Lao. */
 function readingForms(item) {
-  const thaiCard = thaiCourseItem(item);
-  return [item.thRoman, thaiCard ? null : item.loRoman, item.thRoman && romanize(item.thRoman, "rtgs")].filter(Boolean).flatMap((r) => r.split(/\s*·\s*|\s*\/\s*/)).filter(Boolean);
+  if (item.toneSet === "lo") return laoSpellings(romanParts(item.loRoman || item.thRoman));
+  return [item.thRoman, item.tier === "glyph" ? null : item.thRoman && romanize(item.thRoman, "rtgs")].filter(Boolean).flatMap(romanParts);
+}
+/**
+ * Spellings English speakers use for a learner reading: ee / oo for long i / u, aw / or for ɔɔ,
+ * er / ur / u for ə, eu for ʉ, b / d for a final p / t, and bp / dt for ป / ต (ANS-1).
+ */
+const VARIANT_SWAPS = [[/ii/g, "ee"], [/uu/g, "oo"], [/ɔɔ/g, "aw"], [/ɔɔ/g, "or"], [/əə/g, "er"], [/əə/g, "ur"], [/ə/g, "u"], [/ʉʉ?/g, "eu"], [/([aeiouɛɔəʉ])p(?=$|[-\s])/g, "$1b"], [/([aeiouɛɔəʉ])t(?=$|[-\s])/g, "$1d"]];
+function romanVariants(r, th = "") {
+  const out = new Set([r.normalize("NFD").replace(/[̀-ͯ]/g, "").normalize("NFC")]);
+  for (const [re, to] of VARIANT_SWAPS) for (const v of [...out]) out.add(v.replace(re, to));
+  const lead = (th || "").replace(/^[เแโใไ]/, "")[0];
+  if (lead === "ป" || lead === "ต") for (const v of [...out]) out.add(v.replace(/^([pt])/, (m) => (m === "p" ? "bp" : "dt")));
+  return [...out];
+}
+/** The number a Thai or Lao number word stands for (แปด → 8), so the meaning box takes the digit (ANS-2). */
+let numberIndex = null;
+function numberOf(item) {
+  if (!numberIndex) {
+    numberIndex = new Map();
+    [...Array(101).keys(), 1000, 10000, 100000, 1000000].forEach((n) => { numberIndex.set(numberWords(n, "th"), n); numberIndex.set(numberWords(n, "lo"), n); });
+  }
+  return numberIndex.get(item.th) ?? numberIndex.get(item.lo);
+}
+/**
+ * The meanings written on a card. A bracket note is never an answer on its own (ANS-3): สาย,
+ * "late (in the morning)", takes late and late in the morning, not morning. พา, "take (someone)
+ * along", takes take, take along and take someone along.
+ */
+function meaningTexts(item) {
+  const m = item.meaning || "";
+  const forms = [m.replace(/\([^)]*\)/g, " ")];
+  if (m.includes("(")) {
+    forms.push(m.split("(")[0]);
+    // A short note inside a phrase reads with it (take someone along); a note listing options doesn't.
+    forms.push(m.replace(/\(([^)/·,…?]*)\)/g, " $1 ").replace(/\([^)]*\)/g, " "));
+  }
+  return [...new Set(forms.flatMap((f) => f.split(/[/·,…?]/)).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean))];
 }
 const answerSplitCache = new Map();
 /** { readings, meanings } for an item, from its romanisations, meaning text and `accept` list. */
@@ -2349,11 +2434,12 @@ function answerSplit(item) {
   const key = `${item.id}:${item.toneSet || ""}`;
   if (answerSplitCache.has(key)) return answerSplitCache.get(key);
   const readings = readingForms(item);
-  const outlines = readings.map(consonantOutline);
+  const outlines = readings.flatMap((r) => { const o = consonantOutline(r); const c = o.replace(/([kpt])l/g, "$1"); return c === o ? [o] : [o, c]; });
   const loose = readings.map(looseRoman);
-  const whole = item.meaning.replace(/\([^)]*\)/g, "").trim();
-  const meanings = [whole, ...item.meaning.split(/[/·,()…?]/)].map((m) => m.trim()).filter(Boolean);
-  thaiLetterOnly(item, item.accept || []).forEach((a) => {
+  const meanings = meaningTexts(item);
+  const num = numberOf(item);
+  if (num != null) meanings.push(String(num));
+  courseAccept(item).forEach((a) => {
     if (/\d/.test(a)) { meanings.push(a); return; }
     const o = consonantOutline(a);
     const isReading = loose.includes(looseRoman(a)) || outlines.some((r) => editDistance(r, o) <= (Math.max(r.length, o.length) >= 4 ? 1 : 0));
@@ -2363,29 +2449,137 @@ function answerSplit(item) {
   answerSplitCache.set(key, out);
   return out;
 }
-/** Is the typed text this item's reading? Forgiving about aspiration, length, g/k, j/ch and r/l, as before. */
+const readingKeyCache = new Map();
+/** Exact, spelling-variant and forgiving forms of a card's readings, worked out once. */
+function readingKeys(item) {
+  const key = `${item.id}:${item.toneSet || ""}`;
+  if (readingKeyCache.has(key)) return readingKeyCache.get(key);
+  const { readings } = answerSplit(item);
+  const exact = new Set(readings.map(normalizeAnswer).filter(Boolean));
+  const thai = item.toneSet !== "lo" && item.thRoman ? [...romanParts(item.thRoman), ...romanParts(romanize(item.thRoman, "rtgs"))] : [];
+  const variants = new Set(thai.flatMap((r) => romanVariants(r, item.th)).map((v) => normalizeAnswer(v).replace(/[0-9]/g, "")).filter(Boolean));
+  // Spelling variants match exactly only: loosened, kaw (ก็) would become kao (เก่า).
+  const loose = new Set(readings.map(looseRoman).filter((l) => l.length >= 2));
+  const out = { exact, variants, loose };
+  readingKeyCache.set(key, out);
+  return out;
+}
+/** Is the typed text this item's reading? Forgiving about aspiration, length, g/k, j/ch, r/l and common English spellings. */
 function readingMatch(item, input) {
   const n = normalizeAnswer(input);
   if (!n) return false;
-  const { readings } = answerSplit(item);
-  if (readings.some((a) => normalizeAnswer(a) === n)) return true;
+  const k = readingKeys(item);
+  if (k.exact.has(n) || k.variants.has(n.replace(/[0-9]/g, ""))) return true;
   const l = looseRoman(input);
-  return l.length >= 2 && readings.some((a) => looseRoman(a) === l);
+  return l.length >= 2 && k.loose.has(l);
 }
 const stripArticle = (s) => normalizeAnswer(String(s).toLowerCase().replace(/^\s*(to|a|an|the)\s+/, ""));
-/** Is the typed text this item's meaning? Small typos pass (one letter from 5 letters, two from 9). */
+/** Who else means this: normalised meaning → ids of the two-part cards in either course that take it. */
+let meaningIndex = null;
+function meaningOwners(n) {
+  if (!meaningIndex) {
+    meaningIndex = new Map();
+    [...courseItems("th"), ...courseItems("lo")].filter(twoPartReview).forEach((it) => {
+      answerSplit(it).meanings.forEach((m) => {
+        const k = stripArticle(m);
+        if (k.length < 2) return;
+        if (!meaningIndex.has(k)) meaningIndex.set(k, new Set());
+        meaningIndex.get(k).add(it.id);
+      });
+    });
+  }
+  return meaningIndex.get(n);
+}
+/** Is the typed text exactly one of the meanings written on the card (not an accepted extra)? */
+function meaningTextHit(item, input) {
+  const n = stripArticle(input);
+  return !!n && meaningTexts(item).some((m) => stripArticle(m) === n);
+}
+/**
+ * Is the typed text this item's meaning? Small typos pass (one letter from 5 letters, two from 9),
+ * but never a real word that another card means (house for ม้า horse) and never with a different
+ * first letter (night for แปด eight): ANS-3.
+ */
 function meaningMatch(item, input) {
   const n = stripArticle(input);
   if (!n) return false;
-  return answerSplit(item).meanings.some((m) => {
-    const t = stripArticle(m);
-    if (!t) return false;
-    if (t === n) return true;
+  const mine = answerSplit(item).meanings.map(stripArticle).filter(Boolean);
+  if (mine.includes(n)) return true;
+  if ([...(meaningOwners(n) || [])].some((id) => id !== item.id)) return false;
+  return mine.some((t) => {
+    if (t[0] !== n[0] || /\d/.test(t) || /\d/.test(n)) return false;
     const slack = t.length >= 9 ? 2 : t.length >= 5 ? 1 : 0;
     // Four letters: only a swapped pair ("crwo"), so "cow" never passes for "crow".
     if (t.length === 4 && n.length === 4 && [...t].sort().join("") === [...n].sort().join("") && editDistance(t, n) === 1) return true;
     return slack > 0 && Math.abs(t.length - n.length) <= slack && editDistance(t, n) <= slack;
   });
+}
+/* ---------------------------------------------------------------------------
+ * Letter, vowel and mark cards (ANS-6). One box takes the sound, the letter's
+ * name or the name word. An answer that is exactly another card's answer with a
+ * different sound is wrong (kaw kai is ก, not ข), and the forgiving fallback keeps
+ * puffed / plain, j / ch and r / l apart, so it can't mix up a pair either. Vowel
+ * and mark cards have no fallback at all: their quality and length are the point.
+ * ------------------------------------------------------------------------- */
+const glyphGroup = (item) => (item.sign ? "sign" : /final/.test(item.thRoman || "") ? "final" : /^n-\d/.test(item.id) ? "num" : "cons");
+/** Vowel-card spelling: ɛ ae, ɔ aw, ʉ ue, ə oe, doubled for long (ɛɛ aae), so quality and length survive. */
+const signNorm = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ɛɛ/g, "aae").replace(/ɛ/g, "ae").replace(/ɔɔ/g, "aaw").replace(/ɔ/g, "aw").replace(/ʉʉ/g, "uue").replace(/ʉ/g, "ue").replace(/əə?/g, "oe").replace(/ŋ/g, "ng").replace(/[^a-z0-9]/g, "");
+/** Forgiving letter-name spelling that keeps kh / k, ph / p, th / t, ch / j and r / l apart (gaw gai = kor kai, bpaw = paw). */
+const consLoose = (s) => normalizeAnswer(s).replace(/[0-9]/g, "").replace(/bp/g, "p").replace(/dt/g, "t").replace(/(?<!n)g/g, "k").replace(/ue|eu/g, "u").replace(/ae/g, "e").replace(/(aw|or|oo)(?![aeiou])/g, "o").replace(/([a-z])\1+/g, "$1").replace(/w$/, "o").replace(/y$/, "i");
+const glyphCache = new Map();
+function glyphInfo(item) {
+  const key = `${item.id}:${item.toneSet || ""}`;
+  if (glyphCache.has(key)) return glyphCache.get(key);
+  const group = glyphGroup(item);
+  const lao = item.toneSet === "lo";
+  const N = group === "sign" ? signNorm : normalizeAnswer;
+  const L = lao ? looseRoman : consLoose;
+  const reads = readingForms(item);
+  const meaningWords = new Set((item.meaning || "").toLowerCase().match(/[a-z]+/g) || []);
+  const raw = [...courseAccept(item), ...reads, ...(item.meaning || "").split(/[/·,()]/)];
+  const variants = lao || group === "sign" ? [] : reads.flatMap((r) => romanVariants(r, item.th));
+  // A vowel's name takes the spellings its sound does (sara aw, sara or for ◌อ), unless that is another vowel's name.
+  if (group === "sign" && /sà-rà/.test(item.thRoman || "")) courseAccept(item).filter((a) => a.length >= 2).forEach((a) => variants.push(`sara ${a}`));
+  const first = romanParts(lao ? item.loRoman || item.thRoman : item.thRoman)[0] || "";
+  const out = {
+    group, N, L,
+    sound: N(group === "sign" ? first.split("(")[0] : first.split(/\s|\(/)[0]),
+    strong: new Set(raw.map(N).filter(Boolean)),
+    weak: new Set(variants.map(N).filter(Boolean)),
+    // Sounds and names only: a name word typed loosely is no reading (egg is not ek).
+    loose: new Set([...courseAccept(item).filter((a) => !meaningWords.has(normalizeAnswer(a))), ...reads, ...variants].map(L).filter((l) => l.length >= 2)),
+  };
+  glyphCache.set(key, out);
+  return out;
+}
+/** Every Thai glyph card's answers, by group: answer → the sounds it belongs to. */
+let glyphIdx = null;
+function glyphIndex() {
+  if (glyphIdx) return glyphIdx;
+  glyphIdx = { exact: new Map(), loose: new Map() };
+  courseItems("th").filter((i) => i.tier === "glyph").forEach((it) => {
+    const g = glyphInfo(it);
+    const add = (m, k) => { const key = `${g.group}|${k}`; if (!m.has(key)) m.set(key, new Set()); m.get(key).add(g.sound); };
+    g.strong.forEach((f) => add(glyphIdx.exact, f));
+    g.loose.forEach((f) => add(glyphIdx.loose, f));
+  });
+  return glyphIdx;
+}
+function glyphCorrect(item, input) {
+  const g = glyphInfo(item);
+  const n = g.N(input);
+  if (!n) return false;
+  if (g.strong.has(n)) return true;
+  // Another letter's own answer, with another sound: wrong, before any forgiving match. Thai only:
+  // the Lao letter cards share sounds in ways their readings don't spell out (ສ and ຊ are both s).
+  const idx = item.toneSet === "lo" ? null : glyphIndex();
+  const taken = (m, k) => [...(m.get(`${g.group}|${k}`) || [])].some((s) => s !== g.sound);
+  if (idx && taken(idx.exact, n)) return false;
+  if (g.weak.has(n)) return true;
+  if (/\d/.test(n) || g.group === "sign" || g.group === "final") return false;
+  const l = g.L(input);
+  if (l.length < 2 || !g.loose.has(l)) return false;
+  return !(idx && taken(idx.loose, l));
 }
 /**
  * "I mistyped" (S10): a missed answer that is a slip or two away from one of this item's own
@@ -2414,16 +2608,19 @@ const plainLearner = (r) => (r || "").split(" ·")[0].split(" / ")[0].normalize(
 const canonRoman = (s) => normalizeAnswer(s).replace(/ng/g, "N").replace(/g/g, "k").replace(/N/g, "ng").replace(/j/g, "c").replace(/ch/g, "C");
 const noAspiration = (s) => canonRoman(s).replace(/([kpt])h/g, "$1").replace(/C/g, "c");
 // Final -w / -y are written -o / -i by many learners (khao for khâaw), so they count as the same here.
-const noLength = (s) => canonRoman(s).replace(/w$/, "o").replace(/y$/, "i").replace(/(aa|ee|ii|oo|uu)/g, (m) => m[0]).replace(/ueue/g, "ue");
+const noLength = (s) => canonRoman(s).replace(/w$/, "o").replace(/y$/, "i").replace(/(aa|ee|ii|oo|uu)/g, (m) => m[0]).replace(/ueue/g, "ue").replace(/oeoe/g, "oe");
 /** What a forgiving match glossed over: "aspiration", "length" or null. Thai items only. */
 function soundSlip(item, input) {
   if (item.toneSet === "lo" || item.tier === "glyph" || !item.thRoman) return null;
   const r = plainLearner(item.thRoman);
   const n = normalizeAnswer(input);
-  if (!n || canonRoman(n) === canonRoman(r)) return null;
-  if (noLength(n) === noLength(r)) return "length";
-  if (noAspiration(n) === noAspiration(r)) return "aspiration";
-  if (noAspiration(noLength(n)) === noAspiration(noLength(r))) return "length";
+  if (!n) return null;
+  // Compare with each common spelling of the reading too (phaw / phor for phɔ̂ɔ), so a slip is found there as well.
+  const forms = romanVariants(r, item.th).map((v) => normalizeAnswer(v));
+  if (forms.some((v) => canonRoman(n) === canonRoman(v))) return null;
+  if (forms.some((v) => noLength(n) === noLength(v))) return "length";
+  if (forms.some((v) => noAspiration(n) === noAspiration(v))) return "aspiration";
+  if (forms.some((v) => noAspiration(noLength(n)) === noAspiration(noLength(v)))) return "length";
   return null;
 }
 /** Flip the feature in one syllable of a plain learner reading (khaaw → khaw, khaa → kaa). */
@@ -3028,6 +3225,15 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.48.0", title: "A fair answer checker, speech that doesn't jam", points: [
+    "Readings with ɔ, ə or ŋ now pass when typed the usual way: lung for ลุง, thueng for ถึง, phaw or por for พ่อ, dern for เดิน. Another word's reading (ruu for ลุง) no longer does.",
+    "Common spellings count as readings: khob khun, kap for ครับ, rod for รถ, bpaw and dtaw. Digits work: 8 for ๘, and 8 for แปด in the meaning box.",
+    "Typo forgiveness no longer turns one real word into another. House is not horse, night is not eight, and grandfather is not grandmother. Notes in brackets aren't answers on their own (morning isn't สาย).",
+    "Letter cards keep pairs apart: kaw kai is ก, not ข; thor isn't ต; lor isn't ร; tone mark 1 isn't tone mark 2. A Thai letter no longer takes its Lao name word (bird for น).",
+    "The Lao course asks for Lao readings: ຫຍັງ is yang, not the Thai arai.",
+    "The Guardian Trial's reading box wants the reading, not the English.",
+    "Speech: when the phone loses the end of one word, the next one still plays, and a word cut off before it started is tried once more. Leaving a screen, closing a sheet or locking the phone stops the voice, and a pitch take ends if you leave the app.",
+  ] },
   { v: "0.47.0", title: "A plan that stays put, trials that guard", points: [
     "Today's session keeps its steps once you open it. Missed cards coming back add to the reviews step instead of pushing a drill out halfway, and a step you have open stays open.",
     "Android back inside a session step now goes back to the steps, not out of the session.",
@@ -3329,10 +3535,15 @@ class SuvarnaMobileAudioEngine {
   laoVoice() {
     return this.chosenVoice("lo") || this.voices.find((v) => /^lo(-|_|$)/i.test(v.lang));
   }
-  /** iOS needs a speech call inside the first user gesture. */
+  /**
+   * iOS needs a speech call inside the first user gesture. Only iOS: on Android the silent
+   * utterance makes the first real tap hit the busy cancel-then-speak path (TTS-2).
+   */
   prime() {
     if (this.primed || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     this.primed = true;
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent || "") || (/Macintosh/.test(navigator.userAgent || "") && (navigator.maxTouchPoints || 0) > 1);
+    if (!ios) return;
     try {
       const u = new SpeechSynthesisUtterance(" ");
       u.volume = 0;
@@ -3355,9 +3566,16 @@ class SuvarnaMobileAudioEngine {
     // Settle everything still waiting, so no sequence hangs on an event that never comes.
     const waiting = [...(this.waiting || [])];
     this.waiting = new Set();
-    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+    const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
+    // Cancel only when something is queued: cancel() then speak() is the race that drops speech on Android.
+    try { if (synth && (synth.speaking || synth.pending || this.utterances?.size)) { synth.cancel(); this.cancelledAt = Date.now(); } } catch { /* ignore */ }
     try { playUrl.current?.cancel(); } catch { /* ignore */ }
     waiting.forEach((fin) => fin(false));
+  }
+  /** Stop every sound: speech, recordings and chimes. Leaving a screen or hiding the app calls it (TTS-7). */
+  stopAll() {
+    this.cancelSpeech();
+    this.stopTones();
   }
   /** Play one of your own recordings, stopping whatever else is sounding. `delayMs` leaves a gap first. */
   async playOwn(url, delayMs = 0) {
@@ -3378,17 +3596,18 @@ class SuvarnaMobileAudioEngine {
     return this.speakSequence([{ th: ttsThai, lo: laoRaw, ...opts }]);
   }
   /**
-   * One utterance through the speech engine, resolving when it ends. Guards
-   * against engine bugs seen on Chrome and Android: an utterance dropped
-   * right after cancel() or while the engine is stuck paused (retried once),
-   * and an end event that never fires (a time cap based on the text length).
+   * One utterance through the speech engine, resolving true once heard. Guards against engine
+   * bugs seen on Chrome and Android (TTS-1, TTS-2): an utterance dropped right after cancel(),
+   * interrupted before it started, or stuck behind a paused engine is retried once; an end event
+   * that never fires is capped by the text length, and the engine is cleared then, or the next
+   * part of a sequence would wait behind a ghost.
    */
   utter(e, live, attempt = 0) {
     const synth = window.speechSynthesis;
     return new Promise((resolve) => {
       const lv = e.lo ? this.laoVoice() : null;
       const text = lv ? sanitizeLao(e.lo) : sanitizeThai(e.th);
-      if (!text || !live()) { resolve(!!text); return; }
+      if (!text || !live()) { resolve(false); return; }
       const u = new SpeechSynthesisUtterance(text);
       this.dress(u, e, !!lv);
       let started = false;
@@ -3406,24 +3625,40 @@ class SuvarnaMobileAudioEngine {
         this.utterances.delete(u);
         resolve(ok);
       };
-      // Holding the utterance stops Chrome from collecting it and losing its end event.
-      this.utterances.add(u);
-      this.waiting.add(fin);
-      u.onstart = () => { started = true; };
-      u.onend = () => fin(true);
-      u.onerror = () => fin(false);
-      startTimer = setTimeout(() => {
-        if (done || started || synth.speaking) return;
-        if (attempt > 0 || !live()) { fin(false); return; }
-        // Nothing started: the engine dropped it. Clear the engine and try once more.
+      const retry = () => {
         done = true;
+        clearTimeout(startTimer);
         clearTimeout(capTimer);
         this.waiting.delete(fin);
         this.utterances.delete(u);
-        try { synth.cancel(); } catch { /* ignore */ }
-        setTimeout(() => this.utter(e, live, 1).then(resolve), 150);
-      }, 1800);
-      capTimer = setTimeout(() => fin(started || synth.speaking), Math.min(30000, 3000 + ([...text].length * 260) / (u.rate || 0.85)));
+        try { if (synth.speaking || synth.pending) { synth.cancel(); this.cancelledAt = Date.now(); } } catch { /* ignore */ }
+        setTimeout(() => this.utter(e, live, 1).then(resolve), 300);
+      };
+      // Holding the utterance stops Chrome from collecting it and losing its end event.
+      this.utterances.add(u);
+      this.waiting.add(fin);
+      u.onstart = () => { started = true; this.sawStart = true; };
+      u.onend = () => fin(true);
+      u.onerror = (ev) => {
+        const err = ev?.error || "";
+        // Interrupted before it started, though nothing of ours cancelled it: the post-cancel race. Try once more.
+        if (!started && attempt === 0 && live() && (err === "interrupted" || err === "canceled")) { retry(); return; }
+        fin(false);
+      };
+      startTimer = setTimeout(() => {
+        if (done || started) return;
+        // Engines that never send start events: until one start was seen this session, trust `speaking`.
+        if (!this.sawStart && synth.speaking) return;
+        if (attempt > 0 || !live()) { fin(false); return; }
+        // Nothing started: the engine dropped it. Clear the engine and try once more.
+        retry();
+      }, attempt || Date.now() < (this.slowStartUntil || 0) ? 2500 : 1800);
+      // A lost end event keeps Chrome's queue busy, so clear it or the next part never plays.
+      capTimer = setTimeout(() => {
+        // Settle first: cancel() fires an "interrupted" error on this same utterance.
+        fin(started);
+        try { if (synth.speaking || synth.pending) { synth.cancel(); this.cancelledAt = Date.now(); } } catch { /* ignore */ }
+      }, Math.min(20000, 1500 + ([...text].length * 150) / (u.rate || 0.85)));
       try { if (synth.paused) synth.resume(); } catch { /* ignore */ }
       synth.speak(u);
     });
@@ -3449,28 +3684,35 @@ class SuvarnaMobileAudioEngine {
     const recOf = (e) => e.synth ? null : (e.lo && voiceBank.get(voiceKey("lo", e.lo))) || (e.th && voiceBank.get(voiceKey("th", e.th))) || (!e.lo && e.th && nativeClip(e.th, e.who)?.f) || null;
     const urls = list.map(recOf); // once, so speaker rotation advances once per play
     const run = async () => {
+      let all = true;
       for (let i = 0; i < list.length; i += 1) {
         if (!live()) return false;
         // eslint-disable-next-line no-await-in-loop
         const played = urls[i] ? await playUrl(urls[i], (list[i].rate || this.rate) / 0.85) : false;
         if (!live()) return false;
         // eslint-disable-next-line no-await-in-loop
-        if (!played && synth) await this.utter(list[i], live);
+        const ok = played || (synth ? await this.utter(list[i], live) : false);
+        if (!ok) all = false;
         if (!live()) return false;
         // eslint-disable-next-line no-await-in-loop
         if (i + 1 < list.length) await new Promise((r) => setTimeout(r, gapMs));
       }
-      return live();
+      // Heard only if every part played: a failed or empty part doesn't count.
+      return live() && all;
     };
     return new Promise((resolve) => {
       const fin = (ok) => { this.waiting?.delete(fin); resolve(ok); };
       if (!this.waiting) this.waiting = new Set();
       this.waiting.add(fin);
-      // Chrome can drop speech started straight after cancel(), so wait a moment longer then.
+      // Chrome can drop speech started straight after cancel(), so wait a moment longer then,
+      // and after the app comes back from the background.
+      const cold = this.cold || Date.now() - (this.cancelledAt || 0) < 250;
+      if (this.cold) this.slowStartUntil = Date.now() + 5000;
+      this.cold = false;
       this.speechTimer = setTimeout(() => {
         this.waiting.delete(fin);
         run().then(resolve, () => resolve(false));
-      }, wasBusy ? 180 : 40);
+      }, wasBusy || cold ? 250 : 40);
     });
   }
   /** Language, voice, pitch and rate for one utterance. An explicit e.voice (Ear Dojo rotation) wins. */
@@ -3492,7 +3734,8 @@ class SuvarnaMobileAudioEngine {
     const ctx = this.ctx;
     if (ctx.state === "suspended") ctx.resume();
     const list = Array.isArray(tones) ? tones : [tones];
-    let t = ctx.currentTime + 0.03;
+    // Lead by the output latency too, so the first strike isn't clipped over Bluetooth.
+    let t = ctx.currentTime + 0.03 + Math.min(0.2, ctx.outputLatency || 0.05);
     const step = 0.2 / this.rate;
     list.forEach((tone) => {
       (TONES[tone]?.notes || []).forEach((note) => {
@@ -3551,6 +3794,19 @@ const getAudio = () => {
   if (!audioSingleton) audioSingleton = new SuvarnaMobileAudioEngine();
   return audioSingleton;
 };
+/**
+ * Hiding the app (screen lock, app switch) stops every sound and pauses the chime context;
+ * coming back marks the engine cold, so the next speech waits a little longer to start (TTS-7).
+ */
+const onAudioVisibility = () => {
+  const a = audioSingleton;
+  if (!a) return;
+  if (document.visibilityState === "hidden") {
+    a.stopAll();
+    try { if (a.ctx && a.ctx.state === "running") a.ctx.suspend(); } catch { /* ignore */ }
+  } else a.cold = true;
+};
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", onAudioVisibility);
 
 /* ---------------------------------------------------------------------------
  * Small shared UI
@@ -3917,7 +4173,7 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
           )}
 
           {p.round === "read" && (
-            <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!answer && typed.trim() && meaning) commit(isCorrect(p.item, typed) && meaning === p.item.id, { typed, pick: meaning }); }}>
+            <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!answer && typed.trim() && meaning) commit((twoPartReview(p.item) ? readingMatch : isCorrect)(p.item, typed) && meaning === p.item.id, { typed, pick: meaning }); }}>
               <div className="rounded-2xl bg-[#f4efe2] py-3 text-center text-5xl text-[#1b1b1b]" style={{ fontFamily: fam, lineHeight: 1.6 }}>{text(p.item)}</div>
               <label className="grid gap-1 text-sm font-semibold text-white" htmlFor="trial-reading">How is it read?
                 <input id="trial-reading" ref={inputRef} value={typed} disabled={!!answer} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} className="rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 font-mono text-lg text-white outline-none focus:border-amber-400" placeholder="type the reading" />
@@ -3949,6 +4205,8 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
 function Modal({ open, onClose, children, title, accent = COLORS.gold, wide }) {
   useBackClose(open, onClose);
   useWakeLock(open);
+  // Closing a sheet stops whatever it was saying (TTS-7).
+  useEffect(() => (open ? () => getAudio().stopAll() : undefined), [open]);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => e.key === "Escape" && onClose();
@@ -7073,7 +7331,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     if (two) {
       const rOk = readingMatch(item, input);
       // English in the reading box: ask for the sound instead of marking it wrong.
-      if (!rOk && meaningMatch(item, input)) { setNudge("That's the meaning. First type how it sounds, like maa or khâaw."); return undefined; }
+      if (!rOk && meaningTextHit(item, input)) { setNudge("That's the meaning. First type how it sounds, like maa or khâaw."); return undefined; }
       setNudge(null);
       // Right only if you ignore aspiration or vowel length: ask which it is (B2).
       const kindSlip = rOk ? soundSlip(item, input) : null;
@@ -10609,7 +10867,17 @@ function useMicPitch() {
     return new Promise((resolve) => {
       let raf = 0;
       let lastT = -1;
+      let done = false;
+      // A hidden page pauses animation frames, so a timer ends the take too, and hiding the app
+      // ends it at once and marks it abandoned: the caller neither scores nor keeps it (SEC-8).
+      const hard = setTimeout(() => finish(), ms + 300);
+      const onHide = () => { if (document.visibilityState === "hidden") { frames.abandoned = true; finish(); } };
+      document.addEventListener("visibilitychange", onHide);
       const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(hard);
+        document.removeEventListener("visibilitychange", onHide);
         cancelAnimationFrame(raf);
         stopRef.current = null;
         const close = () => {
@@ -10786,6 +11054,8 @@ function TalkPaths({ mode, shadow, logActivity }) {
     setPhase("recording");
     try {
       const frames = await mic.capture(1200 + line.tones.length * 450);
+      // The app was hidden mid-take: neither score nor keep it (SEC-8).
+      if (frames.abandoned) { setPhase("idle"); return; }
       const run = voicedRun(frames);
       if (!run) setErr("I couldn't hear the line. Say it a little louder.");
       else { const r = scorePhrase(line, run, shadow?.base); setState((s) => ({ ...s, result: r })); logActivity?.({ shadow: 1 }); haptic(r.score >= SHADOW_PASS ? "ok" : "bad"); }
@@ -11142,6 +11412,8 @@ function DialogueShadow({ shadow, setShadow, logActivity }) {
         const ref = shadow.base || median(v);
         setLive(v.map((h) => toSt(h, ref)));
       });
+      // The app was hidden mid-take: neither score nor keep it (SEC-8).
+      if (frames.abandoned) { setPhase("idle"); return; }
       const run = voicedRun(frames);
       if (!run) setErr("I couldn't hear the line. Say it a little louder, close to the microphone.");
       else {
@@ -11256,6 +11528,8 @@ function ShadowMirror({ ear, shadow, setShadow, sandbox, logActivity }) {
     setPhase(calibrate ? "calibrating" : "recording");
     try {
       const frames = await mic.capture(calibrate ? 2000 : 2200, (fr) => setLive(liveSt(fr)));
+      // The app was hidden mid-take: neither score nor keep it (SEC-8).
+      if (frames.abandoned) { setPhase("idle"); return; }
       const seg = voicedSegment(frames);
       if (!seg) {
         setErr("I couldn't hear a voice. Hold the syllable a little longer, closer to the microphone.");
@@ -11919,6 +12193,9 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
   const [hidden, setHidden] = useState(false);
   const runRef = useRef(null);
   runRef.current = run;
+  const playTimer = useRef(null);
+  // Leaving the sprint silences the last card and any card still about to play (TTS-7).
+  useEffect(() => () => { clearTimeout(playTimer.current); getAudio().stopAll(); }, []);
   const deck = decks.find((d) => d.id === deckId) || decks.find((d) => open.has(d.id)) || decks[0];
   useEffect(() => { if (hard) loadGauntletFonts(); }, [hard]);
   const elapsed = run ? (now - run.start) / 1000 + run.penalty : 0;
@@ -11938,7 +12215,8 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     const options = sprintOptions(deck, item, mode);
     if (hard) setFace(SPRINT_FACES[Math.floor(Math.random() * SPRINT_FACES.length)]);
     setHidden(false);
-    if (mode === "hear") setTimeout(() => play(item), 60);
+    clearTimeout(playTimer.current);
+    if (mode === "hear") playTimer.current = setTimeout(() => play(item), 60);
     return { item, options, shownAt: Date.now(), picked: null, revealed: false };
   };
   // Hard mode: the text shows for SPRINT_FLASH_MS, then hides.
@@ -11948,6 +12226,8 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     return () => clearTimeout(id);
   }, [run?.item, hard, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const finish = (r) => {
+    clearTimeout(playTimer.current);
+    getAudio().stopAll();
     const res = { deck: deck.id, mode, score: r.score, misses: r.misses, times: r.times, speed: r.speed, target: deck.target, bestCombo: r.bestCombo, hard, prevBest: sprint.best?.[`${deck.id}:${mode}`] || 0 };
     setResult(res);
     setRun(null);
@@ -14126,8 +14406,11 @@ function SuvarnaKaniApp({ boot }) {
     const audio = getAudio();
     audio.rate = rate;
     audio.muted = muted;
-    if (muted) { audio.cancelSpeech(); audio.stopTones(); }
+    if (muted) audio.stopAll();
   }, [rate, muted]);
+
+  // Leaving a screen stops its voice, so a dialogue doesn't talk over the next one (TTS-7).
+  useEffect(() => () => getAudio().stopAll(), [tab, practiceTab, labTab, readTab, earTab]);
 
   useEffect(() => {
     getAudio().vp = { gender: prefs.voiceGender || "auto", th: prefs.voiceTh || "", lo: prefs.voiceLo || "", speakers: prefs.speakerVoices !== false };

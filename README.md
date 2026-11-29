@@ -33,6 +33,13 @@ Progress is stored on the phone, per browser and per web address. Install from o
 For audio, set Settings → General management → Text-to-speech → Preferred engine to Speech Services by Google, then download Thai in that engine's settings.
 
 ## Changelog
+- **0.48.0**: A fair answer checker and speech that doesn't jam ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X6, X10).
+  - `normalizeAnswer` keeps ɔ (o), ə (oe), ŋ (ng) and digits; `looseRoman` drops digits, folds final b/d and "or". `romanVariants` adds ee/oo, aw/or, er/ur/u, eu, final b/d and bp/dt spellings as exact matches (`readingKeys`).
+  - `answerSplit` builds meanings from `meaningTexts` (a bracket note is never an answer alone), adds a number word's digit (`numberOf`) and files readings by an outline that ignores "or" and kr/pl clusters.
+  - `meaningMatch` refuses a typo that is another card's meaning (`meaningOwners`) or starts with another letter. The "That's the meaning" nudge needs the card's own meaning text (`meaningTextHit`).
+  - Letter, vowel and mark cards use `glyphCorrect`: another Thai glyph's answer with a different sound is wrong first, the forgiving fallback (`consLoose`) keeps aspiration, j/ch and r/l, vowel and mark cards have no fallback (`signNorm` keeps quality and length), and RTGS forms are gone. `thaiLetterOnly` drops the Lao name word.
+  - The Lao course reads `loRoman` only (`laoSpellings`: x as s, ee/ii, eu/ue, ny/y); `laoLetterOnly` drops accept entries that only match the Thai reading. The trial's reading box uses `readingMatch` for words.
+  - Speech: the length cap clears the engine before the next part, an utterance interrupted before it starts is retried once, `speakSequence` resolves true only if every part played, `cancelSpeech` cancels only a busy engine, `prime()` runs on iOS only, and the chime leads by the output latency. `stopAll()` runs when a sheet closes, the tab changes, the sprint ends, or the page is hidden (which also suspends the chime context; the next speech waits longer). `useMicPitch` ends a take on a timer and abandons it when the page is hidden.
 - **0.47.0**: The plan stays put, Script first keeps its trials, one study-day rule ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X2, X4, X11).
   - `planToday({ pinned })` keeps the day's steps once the session opens (`marks.plan`, from `planPinFor`; a new day, course or daily minutes start afresh). Live steps update their labels; a step that has gone stays ticked if it ran today (`STEP_LOG`); steps that open later join if the minutes allow, and a trial always does.
   - `SessionSheet` keeps the open step (`view.snap`), and back inside a step returns to the list.
