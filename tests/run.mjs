@@ -604,6 +604,75 @@ check(mined.some((c) => c.id === "lib-morning:0:th") && !mined.some((c) => c.id 
   eq(T.loanRound(L.slice(0, 5), {}, rnd).length, 5, "a round never repeats a word");
   check(T.loanBetter({ score: 9, of: 10 }, { score: 8, of: 10 }) && !T.loanBetter({ score: 4, of: 5 }, { score: 8, of: 10 }), "best round: more right in proportion, then the longer round");
 }
+// The ear (H1–H4): Lao respelt for the Thai voice, tone partners, talkers, fading mix-ups, the hardest pair.
+{
+  const HUE = { lo_rising: "rising", lo_high: "high", lo_mid: "mid", lo_lowfall: "low", lo_highfall: "falling" };
+  let syl = 0; let hit = 0;
+  T.courseItems("lo").filter((i) => i.tier !== "glyph" && i.lo).forEach((it) => it.lo.split(/\s+/).filter(Boolean).forEach((w) => {
+    const want = T.laoSyllables(w).map((s) => HUE[T.laoSyllable(s)?.tone]);
+    if (want.some((x) => !x)) return;
+    const got = T.readThai(T.laoTts(w), null, false);
+    syl += want.length;
+    if (got.length === want.length) hit += got.filter((r, k) => r.tone === want[k]).length;
+  }));
+  check(syl > 800 && hit / syl >= 0.9, `the Thai voice reads at least 90% of Lao syllables with the card's tone (${hit}/${syl})`);
+  const tonesOf = (lo) => T.readThai(T.laoTts(lo), null, false).map((r) => r.tone).join(" ");
+  eq(tonesOf("ມາ"), "high", "ມາ is read high, as Vientiane says it");
+  eq(tonesOf("ກາ"), "rising", "ກາ is read rising");
+  eq(tonesOf("ສະບາຍດີ"), "high rising rising", "ສະບາຍດີ keeps the card's tones");
+  check(T.laoTts("ສະບາຍດີ ຫຼາຍ").includes(" "), "spaces between Lao words stay");
+  for (const set of T.EAR_LAO_SETS) {
+    const tones = set.words.map((w) => tonesOf(w.lo));
+    eq(new Set(tones).size, set.words.length, `Lao set ${set.label}: every word sounds different through the Thai voice`);
+  }
+  // Minimal sets (EAR-8): each word's tone is what the engine reads, and no two in a set share one.
+  check(T.EAR_SETS.length >= 16, `at least 16 single-syllable sets (got ${T.EAR_SETS.length})`);
+  for (const set of T.EAR_SETS) {
+    eq(new Set(set.words.map((w) => w.tone)).size, set.words.length, `Ear set ${set.label}: no two words share a tone`);
+    for (const w of set.words) { const r = T.readThai(w.th); check(r.length === 1 && r[0].tone === w.tone, `Ear set word ${w.th} reads ${w.tone}`); }
+  }
+  // Tone partners (H2).
+  const th = (w) => T.courseItems("th").find((i) => i.th === w);
+  check(T.tonePartners(th("ใกล้"), "th").some((x) => x.th === "ไกล"), "ใกล้ has ไกล as a tone partner");
+  eq(T.tonePartners(th("เท่าไร"), "th").length, 0, "two spellings of one word are not partners");
+  eq(T.hearOptions(th("ใกล้"), "th")[0].th, "ไกล", "a hear-it turn offers the tone partner first");
+  eq(T.hearOptions(th("ใกล้"), "th").length, 3, "and three choices in all");
+  eq(T.toneSlip(th("ใกล้"), th("ไกล"), "th"), "falling>mid", "picking ไกล for ใกล้ is a falling-heard-as-mid slip");
+  eq(T.toneSlip(th("ใกล้"), th("กล้วย"), "th"), null, "a different word is not a tone slip");
+  check(T.courseItems("th").filter((i) => i.tier !== "glyph" && T.tonePartners(i, "th").length).length >= 60, "the Thai course has 60 or more words with a tone partner");
+  // Talkers (H3).
+  let seed = 3; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const ear0 = { tones: {}, confusions: {}, ladders: { single: 3 } };
+  const talks = Array.from({ length: 50 }, () => T.earTalker(null, ear0, "single", [], rnd));
+  check(talks.every((t) => t.pitch >= 0.9 && t.pitch <= 1.12 && t.rate >= 0.88 && t.rate <= 1.12), "talkers stay in a natural pitch and speed range");
+  check(new Set(talks.map((t) => t.pitch)).size >= 4 && new Set(talks.map((t) => t.rate)).size >= 10, "and vary from trial to trial");
+  check(talks.every((t) => t.synth), "with no recordings for the set, the device voice plays");
+  const steady = T.earTalker(null, { ...ear0, varyVoices: false }, "single", [], rnd);
+  check(steady.pitch === 1 && steady.rate === 1, "one steady voice when variety is off");
+  check(!("voice" in T.earEntry({ lo: "ມາ" }, talks[0])) && T.earEntry({ th: "มา" }, talks[0]).pitch === talks[0].pitch, "Lao entries keep the Lao voice; Thai entries carry the talker");
+  // Fading mix-ups (H4, EAR-4).
+  let e = { tones: {}, confusions: {} };
+  for (let k = 0; k < 40; k += 1) e = T.earScore(e, "falling", k < 20 ? "high" : "falling");
+  eq(e.recent.falling.length, 30, "the recent window keeps 30 answers");
+  eq(e.tones.falling, [20, 40], "lifetime totals still count everything");
+  check(T.earRecentAccuracy(e, "falling") > 0.6 && T.earRecentAccuracy(e, "falling") > 20 / 40, "weights read the recent window, not the lifetime");
+  eq(T.decayConfusions({ "falling>high": 10, "mid>low": 0.5 }), { "falling>high": 8.5 }, "mix-ups fade 15% a session and small ones drop");
+  eq(T.earSessionEnd({ confusions: { "a>b": 2 }, sessions: 4 }).sessions, 5, "a session end counts the session");
+  // The hardest pair (H4, EAR-7).
+  const pair = T.topConfusedPair({ confusions: { "falling>high": 4, "high>falling": 2, "mid>low": 1 } });
+  eq(pair?.key, T.tonePairKey("falling", "high"), "the top pair counts both directions");
+  eq(T.topConfusedPair({ confusions: { "falling>high": 1, "mid>low": 1 } }), null, "too few mix-ups offer no focus");
+  const trials = T.focusTrials(pair.tones, rnd);
+  eq(trials.length, 20, "a focus session is 20 trials");
+  eq(trials.filter((t) => t.kind === "id").length, 10, "ten name-the-tone, ten same-or-different");
+  check(trials.every((t) => pair.tones.includes(t.word.tone) && (t.kind === "id" || (t.second === t.word) === t.same)), "every trial uses only the pair's two tones");
+  let f = { tones: {}, confusions: { "falling>high": 4, "high>falling": 2 } };
+  f = T.focusOutcome(f, pair.key, 19, 20);
+  check(f.focus[pair.key].passes === 1 && f.confusions["falling>high"] === 4, "one pass at 90% counts");
+  f = T.focusOutcome(f, pair.key, 18, 20);
+  check(!f.confusions["falling>high"] && !f.confusions["high>falling"] && f.focus[pair.key].cleared, "two passes clear the pair");
+  check(T.focusOutcome({ confusions: {} }, pair.key, 10, 20).focus[pair.key].passes === 0, "a session under 90% isn't a pass");
+}
 // 12. Wave E: Sound Dojo sets keep one tone; Talk Path lines read the way the engine reads them.
 for (const s of T.SOUND_SETS) {
   // A length pair differs only in length (EAR-1: ขน/ขาน also differed in vowel).
@@ -928,7 +997,11 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq(a.resolveVoice("th", "male").pitch, T.PITCH_MALE, "one voice: male is pitched down");
   eq(a.resolveVoice("th", "female").pitch, 1, "one voice: an unnamed voice counts as female");
   a.vp = { ...a.vp, gender: "male" };
-  eq(a.resolveVoice("th", null).pitch, T.PITCH_MALE, "a male narrator uses the shift too");
+  eq(a.resolveVoice("th", null).pitch, 1, "a male narrator with no male voice keeps the device voice, so drills are never shifted (TTS-6)");
+  check(T.PITCH_MALE >= 0.8 && T.PITCH_MALE < 1, `the dialogue male shift is gentle (${T.PITCH_MALE})`);
+  const u = {};
+  a.dress(u, { th: "มา", voice: V("th-TH-language"), pitch: 1.06, rate: 0.9 }, false);
+  check(u.pitch === 1.06 && u.rate === 0.9, "an Ear Dojo talker's pitch and speed reach the utterance");
   a.vp = { ...a.vp, gender: "auto", speakers: false };
   eq(a.resolveVoice("th", "male").pitch, 1, "with one voice per dialogue, speakers don't change it");
   eq(a.resolveVoice("th", "male", true).pitch, T.PITCH_MALE, "the Settings test button still forces it");
