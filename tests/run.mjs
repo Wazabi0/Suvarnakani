@@ -706,7 +706,7 @@ check(T.voiceBankLists("th").every((l) => l.items.length && l.items.every((x) =>
 const thLetters = [..."กขฃคฅฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ"];
 const thMarks = [..."ะัาำิีึืุู็่้๊๋์เแโใไๆฯฤฦ๐๑๒๓๔๕๖๗๘๙"];
 for (const ch of [...thLetters, ...thMarks]) check(!!T.keyFor(ch, "th"), `Kedmanee has ${ch}`);
-const allKeys = (sc) => [...T.KEYMAPS[sc].rows.join(""), ...T.KEYMAPS[sc].shift.join("")];
+const allKeys = (sc) => [T.KEYMAPS[sc].rows, T.KEYMAPS[sc].shift, T.KEYMAPS[sc].digits || []].flatMap((page) => page.flatMap((r) => (Array.isArray(r) ? r : [...r]))).filter((k) => [...k].length === 1);
 for (const sc of ["th", "lo"]) { const k = allKeys(sc); check(new Set(k).size === k.length, `${sc} layout has no duplicate keys`); }
 eq(T.KEYMAPS.th.rows.map((r) => [...r].length), [12, 13, 11, 10], "Kedmanee row lengths");
 eq(T.KEYMAPS.th.shift.map((r) => [...r].length), [12, 13, 11, 10], "Kedmanee shifted row lengths");
@@ -2778,6 +2778,82 @@ for (const mode of ["th", "lo"]) {
   const g4 = T.letterGate((() => { const s = {}; T.courseItems("th").filter((i) => i.level <= 4).forEach((i) => { s[i.id] = { stage: 1, next: 0 }; }); return s; })(), "th");
   const early = T.corralFor("th", g4);
   check(early.items.every((it) => early.pens.some((p) => p[0] === it[3])), "a thing waits for its pen's letters");
+}
+
+// Wave 4, PR 7 (0.70): Lao drills of its own (L14: LAO-7, LAO-8, LAO-9, LAO-10, LAO-11, RDG-10).
+{
+  let a7 = 7;
+  const rnd = () => (a7 = (a7 * 16807) % 2147483647) / 2147483647;
+  const lo = T.courseItems("lo");
+  const allLo = Object.fromEntries(lo.map((i) => [i.id, { stage: 1 }]));
+  const upToLo = (n) => Object.fromEntries(lo.filter((i) => i.level <= n).map((i) => [i.id, { stage: 1 }]));
+  // LAO-10: the closed ua and short e/ae cards, one monkey spelling, one name for ◌ົ.
+  for (const id of ["lo-v-ua-closed", "lo-v-e-closed"]) { const it = lo.find((i) => i.id === id); check(it && it.level === 5 && it.tier === "glyph", `${id} is a Level 5 Lao sign card`); }
+  check(!T.GARDEN_ITEMS.some((i) => i.lo === "ລິງ") && T.GARDEN_ITEMS.some((i) => i.th === "ลิง" && i.lo === "ລີງ"), "the monkey is ລີງ everywhere");
+  check(!T.BRIDGE_LAWS.some((l) => /mai kon\b/.test(JSON.stringify(l))), "◌ົ is called mai kong in every law");
+  check(T.SCRIPT_SIGNS.length && lo.find((i) => i.id === "sym-paiyannoi")?.ttsLo !== "กรุงเทพ", "ຯ has its own Lao voice line");
+  // LAO-11: five more laws, every word a course word in both scripts, and รถ is a loanword now.
+  eq(T.BRIDGE_LAWS.length, 15, "fifteen Mekong laws");
+  for (const id of ["r-loan", "thr", "taikhu", "silent-tail", "nyo"]) {
+    const law = T.BRIDGE_LAWS.find((l) => l.id === id);
+    check(law && law.words.length >= 2 && law.words.every((w) => T.courseIdOf(w.th, "th") && w.naive.length), `law ${id} uses course words, each with a naive slip`);
+  }
+  check(!JSON.stringify(T.BRIDGE_LAWS).includes("Law breaker"), "no word is filed as a law breaker any more");
+  check(T.BRIDGE_LAWS.flatMap((l) => l.words).every((w) => w.naive.every(([x]) => x !== w.lo)), "no naive slip is the right answer");
+  // LAO-7: the tone bridge table, from both engines.
+  const rows = Object.fromEntries(T.toneBridgeRows().map((r) => [r.id, r]));
+  const row = (id, th, lov) => eq([rows[id].th.join("/"), rows[id].lo.join("/")], [th, lov], `tone bridge: ${rows[id].label}`);
+  row("mid-live", "mid", "lo_rising"); row("high-live", "rising", "lo_rising"); row("low-live", "mid", "lo_high");
+  row("ek", "low", "lo_mid"); row("low-ek", "falling", "lo_mid"); row("tho", "falling/high", "lo_highfall"); row("high-tho", "falling", "lo_lowfall");
+  row("dead-short", "low", "lo_high"); row("dead-long", "low", "lo_lowfall"); row("low-dead-short", "high", "lo_mid"); row("low-dead-long", "falling", "lo_highfall");
+  const tw = T.toneBridgeWords();
+  check(tw.length >= 100, `tone bridge has words for practice (${tw.length})`);
+  check(tw.every((w) => rows[w.row].lo.includes(w.loTone) && rows[w.row].th.includes(w.thTone)), "every tone bridge word sits in its table row on both banks");
+  check(new Set(T.toneBridgeRound(tw, rnd).map((w) => w.row)).size >= 6, "a tone bridge round spreads over the rows");
+  const few = T.toneBridgeWords(T.bridgeAccess(upToLo(3), "lo").gate.ready);
+  check(few.length < tw.length && few.every((w) => T.letterGate(upToLo(3), "lo").ready(w.th, w.lo)), "tone bridge words wait for their letters");
+  eq(T.reactorLao({ cls: "mid", live: true, long: true, mark: "tri" }), null, "the Reactor has no Vientiane rule for ◌໊");
+  eq(T.reactorLao({ cls: "low", live: true, long: true, mark: "none", hn: true }).tone, "lo_rising", "ຫ in front lifts a Lao sonorant to High class: Rising");
+  eq(T.reactorLao({ cls: "low", live: false, long: false, mark: "none" }).tone, "lo_mid", "Low class, dead short is Mid in Vientiane");
+  // LAO-9: the standard Lao shift page.
+  const at = (ch) => { const k = T.keyFor(ch, "lo"); return k && [k.row, k.col, k.shift, !!k.digits]; };
+  eq([at("໌"), at("ຼ"), at("ຣ"), at("ໜ"), at("ຽ"), at("ຫຼ"), at("໊"), at("໋"), at("₭"), at("ຯ"), at("ໆ"), at("ໝ")],
+    [[0, 4, true, false], [0, 5, true, false], [1, 7, true, false], [1, 8, true, false], [1, 9, true, false], [1, 11, true, false], [2, 5, true, false], [2, 6, true, false], [3, 0, true, false], [3, 2, true, false], [3, 6, true, false], [3, 7, true, false]], "Lao shifted keys sit where the standard layout puts them");
+  eq(T.KEYMAPS.lo.shift.map((r) => T.keysOf(r).length), T.KEYMAPS.lo.rows.map((r) => T.keysOf(r).length), "the Lao shift page lines up with the base rows");
+  eq(at("໑"), [0, 0, false, true], "Lao digits are on their own page");
+  // RDG-10: unspaced Lao splits into words.
+  const seg = (t) => T.segmentLao(t).map((w) => (w.known ? w.text : `?${w.text}`)).join("|");
+  eq(seg("ຂ້ອຍກິນເຂົ້າແລະດື່ມນ້ຳ"), "ຂ້ອຍ|ກິນ|ເຂົ້າ|ແລະ|ດື່ມ|ນ້ຳ", "segmentLao splits a real unspaced line");
+  eq(seg("ຂ້ອຍ ກິນ ເຂົ້າ"), "ຂ້ອຍ|ກິນ|ເຂົ້າ", "spaces still break words");
+  eq(seg("ລາຄາເທົ່າໃດ"), "ລາຄາ|ເທົ່າໃດ", "a sign question splits too");
+  check(T.segmentLao("ໄປຕະຫຼາດ").every((w) => w.known && w.meaning && w.syllables.length), "known Lao words carry a meaning and syllables");
+  const loCards = T.sentenceCards({ mode: "lo", course: lo, stageOf: () => 3 });
+  check(loCards.length > 10 && loCards.every((c) => !/\s/.test(c.text)), "Lao sentence cards run their words together");
+  check(T.examplePool("lo").every((e) => !/\s/.test(e.text)), "Lao example lines run their words together");
+  eq(T.laoSpoken({ text: "ຂ້ອຍກິນ", words: ["ຂ້ອຍ", "ກິນ"] }), "ຂ້ອຍ ກິນ", "the voice still gets the words one by one");
+  // LAO-8: Lao Sound it out and Tone in three taps.
+  eq([T.composeSyllableLo("◌ັ", "ກ", "", "ນ"), T.composeSyllableLo("◌ຽ", "ຮ", "", "ນ"), T.composeSyllableLo("◌ົ", "ນ", "", "ກ"), T.composeSyllableLo("◌ວ", "ຄ", "", "ນ"), T.composeSyllableLo("◌ໍ", "ບ", "່")], ["ກັນ", "ຮຽນ", "ນົກ", "ຄວນ", "ບໍ່"], "Lao closed forms and mark order");
+  check(T.LAO_DECODE_VOWELS.every((v) => T.laoSyllables(T.composeSyllableLo(v.open, "ກ")).length === 1 && (!v.closed || T.laoSyllables(T.composeSyllableLo(v.closed, "ກ", "", "ນ")).length === 1)), "every Lao vowel form makes one syllable, open and closed");
+  const k1 = T.decodeKitLo(upToLo(1));
+  check(k1.ready && k1.vowels.every((v) => v.id) && T.decodeReadyLo(upToLo(1)), "Lao Sound it out opens at Level 1");
+  check(!T.decodeReadyLo({}), "and not before any letters");
+  const kAll = T.decodeKitLo(allLo);
+  const r15 = T.decodeRoundLo(kAll, 40, rnd);
+  check(r15.length === 40 && r15.every((it) => { const p = T.laoSyllable(it.text); return p && p.tone === it.tone && it.roman && T.laoSyllables(it.text).length === 1 && ["none", "ek", "tho"].includes(p.mark); }), "Lao rounds are single syllables whose tone the Lao engine agrees on");
+  check(r15.every((it) => !it.real || !it.real.loParts || it.real.loParts[0].tone === it.tone), "a real Lao word in a round has its own tone");
+  check(T.decodeRoundLo(k1, 15, rnd).every((it) => it.real || [...it.text].every((c) => !/[ກ-ຮ]/.test(c) || k1.cons.includes(c))), "a made-up Level 1 syllable uses only letters met");
+  check(T.decodeOptions("nyaa", rnd, null, true).includes("yaa") || T.decodeOptions("nyaa", rnd, null, true).length === 4, "Lao reading choices know ny from y");
+  check(!T.decodeOptions("chaa", rnd, null, true).includes("jaa"), "Lao has no ch/j choice");
+  eq(T.toolWaits({ srs: allLo, mode: "lo" }).decode, null, "Lao Sound it out is open in the Lao course");
+  // LAO-8: the Lao sprint.
+  const decksLo = T.sprintDecksLo(allLo, false, rnd);
+  check(decksLo.every((d) => d.ready && d.items.every((x) => x.text && x.answer && x.audio && !/[ก-๛]/.test(x.text))), "every Lao sprint deck is ready on the whole course, all in Lao letters");
+  check(decksLo.find((d) => d.id === "letters").items.every((x) => x.answer === (T.LAO_INITIAL[x.text] || "silent")), "Lao letters answer with their sound");
+  check(decksLo.find((d) => d.id === "marks").items.every((x) => T.TONES[x.answer]?.lao), "Lao marked syllables answer with Vientiane tones");
+  check(new Set(decksLo.find((d) => d.id === "vowels").items.map((x) => x.answer)).size >= 20, "Lao vowels keep their lengths apart");
+  check(T.sprintReadyLo(upToLo(1)) && !T.sprintReadyLo({}), "the Lao sprint opens with four Lao letters");
+  eq(T.toolWaits({ srs: allLo, mode: "lo" }).sprint, null, "the sprint is open in the Lao course");
+  eq(T.toolWaits({ srs: allLo, mode: "lo" }).passport, "Thai only for now", "the passport stays Thai for now");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
