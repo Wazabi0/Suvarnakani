@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.57.0";
+const APP_VERSION = "0.58.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -465,6 +465,8 @@ function readThai(word, before = null, known = true) {
   const sylls = thaiSplit(word);
   const out = [];
   sylls.forEach((sy, n) => {
+    // ๆ (mai yamok) says the syllable before it again: ช้าๆ is cháa-cháa (TST-8).
+    if (sy.raw && sy.text === "ๆ" && out.length && !out[out.length - 1].raw) { out.push({ ...out[out.length - 1], text: "ๆ", repeat: true }); return; }
     if (sy.raw) { out.push({ text: sy.text, raw: true }); return; }
     let cls = sy.onset.cls;
     const notes = [];
@@ -616,6 +618,12 @@ function segmentThai(text) {
         }));
         words.push({ text: t, known: true, meaning: e.meaning, id: e.id, roman: e.roman, syllables: sylls });
         return;
+      }
+      // ๆ repeats the whole word before it, as in หายใจลึกๆ (lʉ́k-lʉ́k) or เด็ก ๆ with a space (TST-8).
+      if (t === "ๆ") {
+        flush();
+        const prev = [...words].reverse().find((w) => !w.other && w.syllables.length && !w.repeat);
+        if (prev) { words.push({ ...prev, text: "ๆ", repeat: true, syllables: prev.syllables.map((x) => ({ ...x })) }); return; }
       }
       const sy = readThai(t, pending?.syllables[pending.syllables.length - 1] || null);
       if (!pending) pending = { text: "", known: false, syllables: [] };
@@ -2144,12 +2152,16 @@ const LEVEL_PASS = 0.9;
  * lessons counts its other items instead, leaving out any still waiting on
  * letters from a later level so they can't hold the gate shut.
  */
-function levelGoal(n, course, srs, chain) {
+/** The items a level's guardian counts. A level with only a few letters also counts its ready
+ *  words, so Lao Level 4 (◌ູ, ໂ◌) isn't passed by one card (CUR-10). */
+function levelKey(n, course, chain) {
   const items = course.filter((i) => i.level === n);
   const glyphs = items.filter((i) => i.tier === "glyph");
-  // A level with only a few letters also counts its ready words, so Lao Level 4 (◌ູ, ໂ◌) isn't passed by one card (CUR-10).
   const words = () => items.filter((i) => i.tier !== "glyph" && chain.ready(i));
-  const key = glyphs.length >= 5 ? glyphs : glyphs.length ? [...glyphs, ...words()] : words();
+  return { key: glyphs.length >= 5 ? glyphs : glyphs.length ? [...glyphs, ...words()] : words(), glyphs };
+}
+function levelGoal(n, course, srs, chain) {
+  const { key, glyphs } = levelKey(n, course, chain);
   const done = key.filter((i) => (srs[i.id]?.stage || 0) >= 2).length;
   const met = key.filter((i) => (srs[i.id]?.stage || 0) >= 1).length;
   return { letters: glyphs.length >= 5, done, met, total: key.length, need: Math.max(key.length ? 1 : 0, Math.floor(key.length * LEVEL_PASS)) };
@@ -2157,6 +2169,117 @@ function levelGoal(n, course, srs, chain) {
 function levelPassed(n, course, srs, chain) {
   const g = levelGoal(n, course, srs, chain);
   return g.done >= g.need;
+}
+
+/**
+ * The hours of the day you usually review at: the two most common among the last 30 days'
+ * answers (INS-5). Empty with fewer than 10 answers, and then the forecast assumes each card is
+ * answered the moment it comes due.
+ */
+function usualHours(srs, now = Date.now()) {
+  const counts = new Array(24).fill(0);
+  let n = 0;
+  Object.values(srs).forEach((s) => Object.values(s?.fsrs || {}).forEach((t) => {
+    if (t?.last && t.last > now - 30 * DAY && t.last <= now) { counts[new Date(t.last).getHours()] += 1; n += 1; }
+  }));
+  if (n < 10) return [];
+  return counts.map((c, h) => [c, h]).filter(([c]) => c > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 2).map(([, h]) => h);
+}
+/** The first moment at or after `t` inside one of your usual hours. */
+function snapToHours(t, hours) {
+  if (!hours?.length || hours.includes(new Date(t).getHours())) return t;
+  for (let k = 1; k <= 24; k += 1) {
+    const x = new Date(t);
+    x.setMinutes(0, 0, 0);
+    x.setHours(x.getHours() + k);
+    if (hours.includes(x.getHours())) return x.getTime();
+  }
+  return t;
+}
+/**
+ * The earliest an item can reach Novice Monk if each review is done on time (or in your usual
+ * hours): the rest of its 4h / 8h / 1d / 2d ladder from its next review. A new item starts with
+ * its lesson at `lessonAt`. A relearn answer doesn't climb, so it repeats its rung.
+ */
+function noviceAt(s, now, hours = [], lessonAt = now) {
+  if ((s?.stage || 0) >= 2) return now;
+  const walk = (start, rungs) => rungs.reduce((t, h) => snapToHours(t + h * HOUR, hours), snapToHours(Math.max(start, now), hours));
+  if (!s?.stage) return walk(lessonAt, LADDER_HOURS);
+  if (s.ladder == null) return walk(s.next || now, []);
+  return walk(s.next || now, LADDER_HOURS.slice(s.relearn ? s.ladder : s.ladder + 1));
+}
+/**
+ * When level `n`'s guardian could be ready (G4, INS-5): the need-th earliest Novice Monk time among
+ * the items it counts. New items take their lessons `perDay` a day from today. `lessons` is how many
+ * of the counted items still need a lesson. Null once the guardian is ready or there's nothing to count.
+ */
+function guardianEta(n, course, srs, chain, { now = Date.now(), hours = [], perDay = 5 } = {}) {
+  const { key } = levelKey(n, course, chain);
+  const g = levelGoal(n, course, srs, chain);
+  if (!g.need || g.done >= g.need) return null;
+  let k = 0;
+  const times = key.map((i) => {
+    const s = srs[i.id];
+    if (s?.stage) return { at: noviceAt(s, now, hours), fresh: false };
+    const day = Math.floor(k / Math.max(1, perDay));
+    k += 1;
+    return { at: noviceAt(null, now, hours, day ? snapToHours(now + day * DAY, hours) : now), fresh: true };
+  }).sort((a, b) => a.at - b.at);
+  const first = times.slice(0, g.need);
+  return { at: first[first.length - 1].at, lessons: first.filter((x) => x.fresh).length };
+}
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "today ~21:00", "tomorrow ~09:00", "Wed ~21:00", or "Wed 9 Dec" a week or more out. */
+function etaText(at, now = Date.now()) {
+  const r = new Date(at + 30 * 60 * 1000);
+  r.setMinutes(0, 0, 0);
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY);
+  const clock = `~${String(r.getHours()).padStart(2, "0")}:00`;
+  const d = new Date(at);
+  if (days <= 0) return `today ${clock}`;
+  if (days === 1) return `tomorrow ${clock}`;
+  if (days < 7) return `${WEEKDAYS[d.getDay()]} ${clock}`;
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+/** "9 Dec", with the year when it isn't this year's. */
+function dateText(at, now = Date.now()) {
+  const d = new Date(at);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() !== new Date(now).getFullYear() ? ` ${d.getFullYear()}` : ""}`;
+}
+/**
+ * The Ledger's pace (G4, INS-5): days per level from the first lesson and each guardian you passed,
+ * and when the course levels and the A1 words would be done at this pace. Levels opened by a river
+ * run or an old save have no real date of their own, so they time nothing (the next level counts
+ * from them). A1 words are the Word Garden words outside the "beyond A1" boxes, at the last two
+ * weeks' lessons a day, plus 3.5 days for the last ones to climb their ladder.
+ */
+function levelPace({ trials = {}, mode, srs = {}, log = {}, course, now = Date.now() }) {
+  const levels = [...new Set(course.filter((i) => !i.garden).map((i) => i.level))].sort((a, b) => a - b);
+  const starts = Object.values(srs).map((s) => s?.learnedAt).filter((t) => t > 0);
+  let prev = starts.length ? Math.min(...starts) : null;
+  const rows = [];
+  levels.forEach((n) => {
+    const t = trials[trialKey(mode, n)];
+    if (!t?.passed) return;
+    if (!t.legacy && !t.river && prev != null && t.passed >= prev) rows.push({ n, days: (t.passed - prev) / DAY });
+    prev = t.passed;
+  });
+  const left = levels.filter((n) => !trials[trialKey(mode, n)]?.passed).length;
+  const perLevel = rows.length ? rows.reduce((a, r) => a + r.days, 0) / rows.length : null;
+  const beyond = (i) => !!GARDEN_BEDS.find((b) => b.id === i.garden)?.boxes[i.box]?.beyond;
+  const a1Left = course.filter((i) => i.garden && !beyond(i) && !((srs[i.id]?.stage || 0) > 0)).length;
+  const perDay = Array.from({ length: 14 }, (_, k) => log[todayKey(calendarDay(now, -k))]?.lessons || 0).reduce((a, b) => a + b, 0) / 14;
+  return {
+    rows, perLevel, left, a1Left, perDay,
+    courseAt: !left ? 0 : perLevel ? now + left * perLevel * DAY : null,
+    a1At: !a1Left ? 0 : perDay > 0 ? now + (a1Left / perDay + 3.5) * DAY : null,
+  };
+}
+/** The gate line: "The guardian could be ready Wed ~21:00 if you do each review on time." */
+function etaLine(eta, now = Date.now()) {
+  if (!eta) return null;
+  return `The guardian could be ready ${etaText(eta.at, now)} if you do each review on time${eta.lessons ? ` and take ${eta.lessons === 1 ? "1 more lesson" : `${eta.lessons} more lessons`}` : ""}.`;
 }
 /** Past the 4-hour and 8-hour reviews: the same "young" line Script first uses. */
 const pastYoung = (s) => !!s && (s.stage >= 2 || (s.stage === 1 && s.ladder != null && s.ladder >= SCRIPT_YOUNG_RUNG));
@@ -2377,7 +2500,8 @@ function fsrsUpdate(track, g, now = Date.now()) {
     nextS = Math.min(S, FSRS_W[11] * D ** -FSRS_W[12] * ((S + 1) ** FSRS_W[13] - 1) * Math.exp(FSRS_W[14] * (1 - R)));
   } else {
     const hard = g === 2 ? FSRS_W[15] : 1;
-    nextS = S * (Math.exp(FSRS_W[8]) * (11 - D) * S ** -FSRS_W[9] * (Math.exp(FSRS_W[10] * (1 - R)) - 1) * hard + 1);
+    const easy = g === 4 ? FSRS_W[16] : 1; // the app grades 1–3 today; Easy follows FSRS anyway (TST-7)
+    nextS = S * (Math.exp(FSRS_W[8]) * (11 - D) * S ** -FSRS_W[9] * (Math.exp(FSRS_W[10] * (1 - R)) - 1) * hard * easy + 1);
   }
   return { S: Math.max(0.05, nextS), D: nextD, last: now, lapses: (track.lapses || 0) + (g === 1 ? 1 : 0) };
 }
@@ -2410,6 +2534,9 @@ const REVIEW_GAP_MS = 20 * HOUR;
  * other practice updates the memory model but leaves the ladder and due time alone.
  */
 function scheduleItem(cur, ratings, now = Date.now(), { ladder: useLadder = false } = {}) {
+  // No answer, no change: an empty set of ratings would otherwise read as "every track right" and
+  // climb a rung, or burn an item with no tracks at all (TST-7).
+  if (!Object.values(ratings || {}).some(Boolean)) return cur;
   const fsrs = { ...(cur.fsrs || {}) };
   // A track added to an item you already know (spelling, hear-it, tone questions on words) is a
   // new skill, not a forgotten one. Answered right, it starts from the reading's memory as of now
@@ -3339,7 +3466,7 @@ function playUrl(url, rate = 1) {
     a.onended = () => fin(true);
     a.onerror = () => fin(false);
     // A clip that hasn't started within 4 s (slow network) gives way to the speech voice.
-    timer = setTimeout(() => fin(false), 4000);
+    timer = setTimeout(() => fin(false), SPEECH_TIMING.stall);
     a.onplaying = () => {
       clearTimeout(timer);
       const secs = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 8;
@@ -3483,6 +3610,13 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.58.0", title: "When the next level opens", points: [
+    "Your level card and the course map now say when the guardian could be ready, for example “Thu ~21:00 if you do each review on time and take 3 more lessons”. It plans around the hours you usually review.",
+    "The Ledger has a Pace section: days per level, and when you'd pass Level 9 and start every A1 word at your current pace.",
+    "ๆ is read as a repeat: ช้าๆ reads cháa-cháa in the Decoder and the Shadow Mirror.",
+    "A tone miss on a word said against its spelling, like ก็, now says so instead of quoting a rule that doesn't fit.",
+    "Behind the scenes: tests for the memory engine, leeches, Ear Dojo picks, tone notes, pitch tracking and the drill sets, and a test run twice as fast.",
+  ] },
   { v: "0.57.0", title: "A first week that makes sense", points: [
     "Your onboarding answers now count: Skip starts Thai, “Some letters” turns on Script first, and the minutes set your new items.",
     "A sound check comes before the first lesson, and a note appears if your phone has no Thai voice, with a tap to the fix.",
@@ -3807,6 +3941,11 @@ function speakerGender(line, particle) {
   return me === "male" ? "female" : "male";
 }
 
+/** The speech watchdogs, in ms: a start that never comes is retried after `start` (`slowStart` on the
+ *  first words after a restart), a lost end is cleared at the cap, and a clip that doesn't play
+ *  gives way after `stall`. One object, so the tests can run them fast (TST-10). */
+const SPEECH_TIMING = { start: 1800, slowStart: 2500, retry: 300, capBase: 1500, capPerChar: 150, capMax: 20000, stall: 4000 };
+
 class SuvarnaMobileAudioEngine {
   constructor() {
     this.ctx = null;
@@ -3964,7 +4103,7 @@ class SuvarnaMobileAudioEngine {
         this.waiting.delete(fin);
         this.utterances.delete(u);
         try { if (synth.speaking || synth.pending) { synth.cancel(); this.cancelledAt = Date.now(); } } catch { /* ignore */ }
-        setTimeout(() => this.utter(e, live, 1).then(resolve), 300);
+        setTimeout(() => this.utter(e, live, 1).then(resolve), SPEECH_TIMING.retry);
       };
       // Holding the utterance stops Chrome from collecting it and losing its end event.
       this.utterances.add(u);
@@ -3986,13 +4125,13 @@ class SuvarnaMobileAudioEngine {
         if (attempt > 0 || !live()) { fin(false); return; }
         // Nothing started: the engine dropped it. Clear the engine and try once more.
         retry();
-      }, attempt || Date.now() < (this.slowStartUntil || 0) ? 2500 : 1800);
+      }, attempt || Date.now() < (this.slowStartUntil || 0) ? SPEECH_TIMING.slowStart : SPEECH_TIMING.start);
       // A lost end event keeps Chrome's queue busy, so clear it or the next part never plays.
       capTimer = setTimeout(() => {
         // Settle first: cancel() fires an "interrupted" error on this same utterance.
         fin(started);
         try { if (synth.speaking || synth.pending) { synth.cancel(); this.cancelledAt = Date.now(); } } catch { /* ignore */ }
-      }, Math.min(20000, 1500 + ([...text].length * 150) / (u.rate || 0.85)));
+      }, Math.min(SPEECH_TIMING.capMax, SPEECH_TIMING.capBase + ([...text].length * SPEECH_TIMING.capPerChar) / (u.rate || 0.85)));
       try { if (synth.paused) synth.resume(); } catch { /* ignore */ }
       synth.speak(u);
     });
@@ -6001,6 +6140,10 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const currentLvl = COURSE_LEVELS.find((l) => l.n === currentLevel);
   const currentGoal = currentLvl ? levelGoal(currentLvl.n, course, srs, chain) : null;
   const nextLvl = COURSE_LEVELS.find((l) => l.n === currentLevel + 1);
+  // When the next guardian could come, at your usual review hours (G4, INS-5).
+  const reviewHours = usualHours(srs, now);
+  const etaFor = (n) => guardianEta(n, course, srs, chain, { now, hours: reviewHours, perDay: lessonBase(dailyMinutes) });
+  const currentEta = currentLvl && readyTrial !== currentLvl.n && nextLvl && !unlockedLevels.has(nextLvl.n) ? etaLine(etaFor(currentLvl.n), now) : null;
   // The next tool to open, so the home screen always says what's coming (D3).
   const nextTool = !sandbox && [
     { open: unlockedLevels.has(3), text: "the Mekong Predictor, with Level 3" },
@@ -6013,7 +6156,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     <>
       <GuardianTrial run={trialRun} mode={mode} font={font} onClose={() => setTrialRun(null)} onFinish={finishTrial} />
       {prodOpen && prodToday && <ProductionSession open={prodOpen} onClose={() => setProdOpen(false)} queue={prodToday.queue} deck={prodSrs} setDeck={setProdSrs} logActivity={logActivity} />}
-      <Ledger open={ledgerOpen} onClose={() => setLedgerOpen(false)} log={log} srs={srs} ear={ear} mode={mode} />
+      <Ledger open={ledgerOpen} onClose={() => setLedgerOpen(false)} log={log} srs={srs} ear={ear} mode={mode} trials={trials} />
       <LessonModal open={lessonOpen} queue={lessonQueue.slice(0, plan.lessonsPaused ? lessonBase(dailyMinutes) : plan.lessonBatch)} mode={mode} font={font} srs={srs} onClose={() => setLessonOpen(false)} onFinish={finishLessons}
         primer={!prefs.tonePrimerSeen && !sandbox && !Object.values(srs).some((x) => x?.stage > 0)} onPrimerDone={() => setPref?.("tonePrimerSeen", true)} />
       <ReviewModal open={reviewOpen} queue={reviewQueue} directions={reviewDirections} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={() => setReviewOpen(false)} onAnswer={answer} order={reviewSheetOrder} />
@@ -6078,6 +6221,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
                       ? `${currentGoal.met > currentGoal.done ? `${currentGoal.met} met · ` : ""}${currentGoal.done} of ${currentGoal.total} ${currentGoal.letters ? "letters" : "items"} learned. The guardian comes at ${currentGoal.need}.`
                       : `${course.filter((i) => i.level === currentLvl.n && stageOf(i.id) >= 2).length} of ${course.filter((i) => i.level === currentLvl.n).length} items learned.`}
                 </p>
+                {currentEta && <p className="mt-0.5 text-xs text-amber-200/90" data-guardian-eta>{currentEta}</p>}
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -6212,7 +6356,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       </Card>
 
 
-      <Ledger open={ledgerOpen} onClose={() => setLedgerOpen(false)} log={log} srs={srs} ear={ear} mode={mode} />
+      <Ledger open={ledgerOpen} onClose={() => setLedgerOpen(false)} log={log} srs={srs} ear={ear} mode={mode} trials={trials} />
 
       <SentenceDeck mode={mode} font={font} deck={sentSrs} setDeck={setSentSrs} saved={decoderSaved} mined={mined} sandbox={sandbox} logActivity={logActivity} course={course} stageOf={stageOf} />
       {mode !== "lo" && <PatternDeck deck={sentSrs} setDeck={setSentSrs} sandbox={sandbox} logActivity={logActivity} stageOf={stageOf} />}
@@ -6334,6 +6478,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
                       <>
                         <p className="mt-2 text-xs text-slate-300" data-gate-goal>The guardian appears when {goal.need} of the {goal.total} Level {lvl.n - 1} {goal.letters ? "letters" : "items"} reach Novice Monk: {Math.min(goal.done, goal.need)} so far.</p>
                         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full" style={{ width: `${(Math.min(goal.done, goal.need) / Math.max(1, goal.need)) * 100}%`, background: lvl.accent }} /></div>
+                        {(() => { const line = etaLine(etaFor(lvl.n - 1), now); return line ? <p className="mt-1.5 text-xs text-amber-200/90" data-gate-eta>{line}</p> : null; })()}
                       </>
                     );
                   })()}
@@ -7591,7 +7736,7 @@ function dueForecast(srs, days = 30, now = Date.now()) {
   return counts;
 }
 
-function Ledger({ open, onClose, log = {}, srs = {}, ear, mode }) {
+function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {} }) {
   const [reviews, setReviews] = useState([]);
   useEffect(() => { if (open) readReviews(Date.now() - 90 * DAY).then(setReviews); }, [open]);
   const course = useMemo(() => courseItems(mode), [mode]);
@@ -7618,6 +7763,9 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode }) {
   const hardest = course.map((i) => ({ i, s: srs[i.id] })).filter((x) => x.s?.fsrs).map((x) => ({ ...x, lapses: lapsesOf(x.s), D: Math.max(...Object.values(x.s.fsrs).map((tk) => tk.D || 0)) })).filter((x) => x.lapses > 0 || x.D > 7).sort((a, b) => b.lapses - a.lapses || b.D - a.D).slice(0, 10);
   const forecast = dueForecast(srs, 30, now);
   const fMax = Math.max(1, ...forecast);
+  const pace = levelPace({ trials, mode, srs, log, course, now });
+  const paceMax = Math.max(1, ...pace.rows.map((r) => r.days));
+  const lastLevel = COURSE_LEVELS[COURSE_LEVELS.length - 1]?.n;
   const label = "text-[11px] font-bold uppercase tracking-wider text-slate-400";
   return (
     <Modal open={open} onClose={onClose} title="Ledger · your statistics" wide>
@@ -7698,6 +7846,25 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode }) {
             {forecast.map((n, k) => <div key={k} className="flex-1 rounded-t bg-purple-400/70" style={{ height: `${(n / fMax) * 100}%`, minHeight: n ? 2 : 0 }} title={`${n}`} />)}
           </div>
           <div className="mt-1 flex justify-between text-[10px] text-slate-500"><span>today</span><span>+15 d</span><span>+30 d</span></div>
+        </section>
+        <section data-ledger-pace>
+          <div className={label}>Pace · days per level</div>
+          {pace.rows.length ? (
+            <div className="mt-2 space-y-1.5">
+              {pace.rows.map((r) => (
+                <div key={r.n} className="flex items-center gap-3 text-sm">
+                  <span className="w-16 shrink-0 text-slate-300">Level {r.n}</span>
+                  <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400/80" style={{ width: `${(r.days / paceMax) * 100}%` }} /></div>
+                  <span className="w-16 shrink-0 text-right tabular-nums text-slate-200">{r.days < 1 ? "<1" : Math.round(r.days)} day{Math.round(r.days) === 1 || r.days < 1 ? "" : "s"}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="mt-1 text-sm text-slate-400">Pass a guardian to see how long your levels take.</p>}
+          <p className="mt-2 text-sm text-slate-300" data-pace-line>
+            {pace.courseAt === 0 ? `Every course level is open.` : pace.courseAt ? `At this pace: Level ${lastLevel} passed ≈ ${dateText(pace.courseAt, now)}.` : ""}
+            {" "}
+            {pace.a1At === 0 ? "Every A1 word is started." : pace.a1At ? `A1 words (${pace.a1Left} to go at ${pace.perDay < 1 ? pace.perDay.toFixed(1) : Math.round(pace.perDay)} a day) ≈ ${dateText(pace.a1At, now)}.` : `${pace.a1Left} A1 words to go.`}
+          </p>
         </section>
         <p className="text-xs text-slate-400">Time studied: {fmtMinutes(secs30)} in 30 days, {fmtMinutes(secsAll)} in all. Everything here stays on this phone.</p>
       </div>
@@ -8048,6 +8215,9 @@ function diagnoseTone(item, picked) {
   const p = item.parts || eng?.[0]?.parts;
   if (!p) return `This word is ${TONES[right].name}${pitchTag(right)}. Listen and compare with ${TONES[picked].name}.`;
   const first = item.parts ? (p.hn ? item.th.replace(/^[เแโใไ]/, "")[1] : item.th.replace(/^[เแโใไ]/, "")[0]) : eng[0].first;
+  // A word said against its spelling (ก็ is kɔ̂): the rule would mislead, so say so (TST-7).
+  const rule = computeTone(p);
+  if (rule.tone !== right) return `${item.th} is said with a ${TONES[right].name} tone${pitchTag(right)}, against its spelling: the rule (${rule.formula}) would give ${TONES[rule.tone].name}. Learn this one by ear.`;
   return toneWhy(p, right, picked, first);
 }
 
@@ -15972,4 +16142,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
