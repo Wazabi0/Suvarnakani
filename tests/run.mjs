@@ -1561,6 +1561,69 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq(T.STREET_LEVEL, 4, "Street Reader and Ride the line open with Level 4 (CUR-5)");
 }
 
+// S11, H7, L12 (0.57): onboarding that listens, a sound check, tone spelling before it's tested.
+{
+  // Placement: each level has its own two lanterns, so one miss doesn't end the run (ONB-3).
+  let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const prompts = T.placementPrompts([1, 2, 3], "th", {}, rnd);
+  check(prompts.length === 3 * T.PLACEMENT_PER_LEVEL && [1, 2, 3].every((n) => prompts.filter((q) => q.lvl === n).length === T.PLACEMENT_PER_LEVEL), `placement asks ${T.PLACEMENT_PER_LEVEL} per level`);
+  const res = (ok) => ok.split("").map((c) => ({ ok: c === "1" }));
+  const run = T.placementOutcome(res("11111" + "10111" + "0110"), prompts);
+  check(run.done && run.failedAt === 3 && run.passedLevels.join() === "1,2", `one miss keeps the level, two end the run at that level (${JSON.stringify(run.passedLevels)} / ${run.failedAt})`);
+  const mid = T.placementOutcome(res("11111" + "11"), prompts);
+  check(!mid.done && mid.passedLevels.join() === "1", "leaving mid-run keeps the levels already passed");
+  const all = T.placementOutcome(res("1".repeat(15)), prompts);
+  check(all.done && all.passedLevels.join() === "1,2,3" && all.failedAt == null, "a clean run opens every level asked");
+  const zero = T.placementOutcome(res("00"), prompts);
+  check(zero.done && !zero.passed && zero.failedAt === 1, "two misses on Level 1 open nothing");
+  // Locked tools say what opens them instead of a New badge (ONB-12).
+  const waits = T.toolWaits({ srs: {}, sandbox: false, mode: "th", ear: {} });
+  check(["decode", "sprint", "passport", "shadow"].every((k) => typeof waits[k] === "string" && waits[k].length > 5), "a fresh start lists what each locked tool waits for");
+  eq(Object.keys(T.toolWaits({ srs: {}, sandbox: true, mode: "th", ear: {} })).length, 0, "Test mode waits for nothing");
+  // The finish screen's next-review line (ONB-7).
+  const at = new Date(2026, 10, 29, 13, 10).getTime();
+  eq(T.nextReviewLine(at, at - 4 * 3600e3), "Your next review is in 4 h (about 13:10).", "next review in hours gives the clock time");
+  eq(T.nextReviewLine(at, at - 25 * 60e3), "Your next review is in 25 min (about 13:10).", "next review in minutes");
+  eq(T.nextReviewLine(at, at - 3 * 86400e3), "Your next review is in 3 days.", "next review in days");
+  eq(T.nextReviewLine(null, at), null, "no line with nothing waiting");
+  const lvl1 = T.courseItems("th").filter((i) => i.level === 1 && i.tier === "glyph");
+  const g1 = T.levelGoal(1, T.courseItems("th"), { [lvl1[0].id]: { stage: 1 }, [lvl1[1].id]: { stage: 2 } }, T.unlockChain(T.courseItems("th"), {}));
+  check(g1.met === 2 && g1.done === 1, `the level card counts met and learned apart (${g1.met} met, ${g1.done} learned)`);
+  // The tone primer: three cards, shown once, and its tone row reads as the engine reads it (ONB-5, CPY-6).
+  check(T.TONE_PRIMER.th.length === 3 && T.TONE_PRIMER.lo.length === 3, "three primer cards for each script");
+  T.TONE_PRIMER.th.flatMap((c) => c.play || []).forEach(([th, tone]) => eq(T.readThai(th)[0]?.tone, tone, `primer: ${th} is ${tone}`));
+  check(T.TONE_PRIMER.lo.every((c) => !c.play), "no Lao tone examples until a speaker checks them");
+  eq(T.DEFAULT_PREFS.tonePrimerSeen, false, "the primer hasn't been seen on a new install");
+  // The Try beat picks a letter by its look, from letters of the same kind (ONB-6).
+  for (const mode of ["th", "lo", "dual"]) {
+    const kind = (o) => (o.mark ? "mark" : o.sign ? "sign" : "cons");
+    const byId = new Map(T.courseItems(mode).map((i) => [i.id, i]));
+    const bad = T.courseItems(mode).filter((i) => i.tier === "glyph").filter((i) => {
+      const o = T.tryGlyphChoices(i, mode);
+      return o.length !== 4 || o.filter((x) => x.id === i.id).length !== 1 || new Set(o.map((x) => x.glyph)).size !== 4 || o.some((x) => kind(byId.get(x.id)) !== kind(i)) || o.some((x) => !x.name);
+    });
+    check(!bad.length, `${mode}: every letter's Try beat has it and three others of its kind (${bad.slice(0, 3).map((i) => i.id).join(", ")})`);
+  }
+  const ko = T.CURRICULUM.find((i) => i.th === "ก" && i.tier === "glyph");
+  check(T.tryGlyphChoices(ko, "th").some((o) => o.glyph === "ถ"), "ก's Try beat shows ถ, the lookalike its trap line names");
+  eq(T.glyphName(ko, "th"), "kɔɔ kài", "a letter is asked for by its name");
+  eq(T.glyphName(T.SCRIPT_SIGNS.find((x) => x.id === "vw-aa"), "th"), "sà-rà aa", "a vowel by its name");
+  // Sound it out: meeting อ doesn't open the vowel ◌อ, and wrong choices use vowels you know (ONB-9).
+  const g = (th) => T.CURRICULUM.find((i) => i.th === th && i.tier === "glyph").id;
+  const srs = Object.fromEntries([..."กจดตบปอ"].map(g).concat(["vw-aa", "vw-i", "vw-ii"]).map((id) => [id, { stage: 1 }]));
+  const kit = T.decodeKit(srs, false);
+  check(!kit.vowels.includes("◌อ") && kit.vowels.length === 3, `the letter อ doesn't open the vowel ◌อ (${kit.vowels.join(" ")})`);
+  eq([...kit.nuclei].sort().join(), "aa,i,ii", "the kit knows which vowel sounds you've met");
+  const known = /^(?:[^aeiouɛɔʉə]*)(aa|ii|i)(?:[^aeiouɛɔʉə]*)$/;
+  T.decodeRound(kit, 40, rnd).forEach((it) => {
+    const opts = T.decodeOptions(it.roman, rnd, kit.nuclei);
+    check(opts.length === 4 && opts.every((o) => known.test(o)), `${it.text}: four choices, all with vowels you've met (${opts.join(" ")})`);
+  });
+  check(T.decodeKit({ ...srs, "vw-aw": { stage: 1 } }, false).vowels.includes("◌อ"), "◌อ joins once its own lesson is done");
+  eq(T.ipaHints(["kɔɔ kài", "dii"]), ["ɔ = aw in saw"], "a reading symbol gets its plain key");
+  eq(T.ipaHints(["kaa"]), [], "no key when no symbol shows");
+}
+
 // X11: one rule for a study day, calendar-day streaks, a log that keeps old study days, fair vacations.
 {
   const DAY = 86400000, now = new Date(2026, 10, 17, 12).getTime();
