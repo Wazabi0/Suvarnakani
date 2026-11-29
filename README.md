@@ -33,6 +33,14 @@ Progress is stored on the phone, per browser and per web address. Install from o
 For audio, set Settings → General management → Text-to-speech → Preferred engine to Speech Services by Google, then download Thai in that engine's settings.
 
 ## Changelog
+- **0.47.0**: The plan stays put, Script first keeps its trials, one study-day rule ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X2, X4, X11).
+  - `planToday({ pinned })` keeps the day's steps once the session opens (`marks.plan`, from `planPinFor`; a new day, course or daily minutes start afresh). Live steps update their labels; a step that has gone stays ticked if it ran today (`STEP_LOG`); steps that open later join if the minutes allow, and a trial always does.
+  - `SessionSheet` keeps the open step (`view.snap`), and back inside a step returns to the list.
+  - `todayPractice` plans shadowing only once a tone is open (it can return null) and keeps the pinned practice kind. `ShadowMirror` opens on the least-practised open tone.
+  - The leech step ticks on `leech` (logged by the leech drill only). The lessons step keeps `today.lessons`. `DECODE_DAILY` equals `DECODE_ROUND`.
+  - `openLevels` ignores letter cards when deciding a level is "started", and the garden opens once Level 5 is open. An open level with a ready, unpassed trial shows Face the guardian (`data-trial-open`). Trials whose gate is already open are `optional`: misses change nothing.
+  - Street Reader pins a word to the front of the lessons (`prefs.pinnedLessons`) through `lessonGate` instead of writing stage 1.
+  - `ACTIVITY_KEYS`, `dayActivity` and `isStudyDay` are the one rule for the streak, Ledger and Today. `computeStreak`, `weekAccuracy`, `forecast` and vacation rest days step by calendar day (`calendarDay`). `pruneLog` compacts days older than a year to `{ a: 1 }` instead of deleting them. `vacationShift` leaves cards studied while away; lessons record `learnedAt`. Sentence, pattern and production decks pause during a vacation.
 - **0.46.0**: Reviews and practice respect the schedule ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X1, X3, S10).
   - `reviewDirection` treats reading and tone as one direction (the earlier of `read`/`second` counts). After a right review off the ladder, `scheduleItem` keeps the item away for at least `REVIEW_GAP_MS` (20 h), so a spelling turn no longer leaves the reading due.
   - A track added to a known item starts from the reading's `S`/`D` as of now with no lapses (half `S` for a guess). Its first miss is not an item lapse: stage, rung, `lastMiss` and lapses stay, and the new track returns in about half a day.
