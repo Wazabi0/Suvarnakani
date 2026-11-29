@@ -129,16 +129,33 @@ if (existsSync(join(root, "voices", "th", "index.json"))) {
 writeFileSync(join(dist, "sw.js"), `// App shell and the bundled fonts are cached on install, so the app works
 // offline from the first launch. Google Fonts (only used if the build could not
 // bundle them) are cached as they load.
-const SHELL = "suvarnakani-${version}";
+const BUILD = "${version}";
+const SHELL = "suvarnakani-" + BUILD;
 const FONTS = "suvarnakani-fonts";
 const VOICES = "suvarnakani-voices";
+const OWN = [SHELL, FONTS, VOICES];
 const FILES = ${JSON.stringify(["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "icon-monochrome-512.png", ...fontFiles])};
-self.addEventListener("install", (e) => { e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES))); self.skipWaiting(); });
+// Install fetches every file past the browser's HTTP cache (GitHub Pages caches for 10 minutes),
+// and refuses a page from an older build, so "Reload" really opens the new version (K3).
+self.addEventListener("install", (e) => {
+  e.waitUntil((async () => {
+    const c = await caches.open(SHELL);
+    await Promise.all(FILES.map(async (f) => {
+      const r = await fetch(new Request(f, { cache: "reload" }));
+      if (!r.ok) throw new Error(f + " " + r.status);
+      if ((f === "./" || f === "index.html") && !(await r.clone().text()).includes('content="' + BUILD + '"')) throw new Error("stale " + f);
+      await c.put(f, r);
+    }));
+  })());
+  self.skipWaiting();
+});
+// Only this app's own old caches are removed; other apps on the same site keep theirs.
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== FONTS && k !== VOICES).map((k) => caches.delete(k)))));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith("suvarnakani-") && !OWN.includes(k)).map((k) => caches.delete(k)))));
   self.clients.claim();
 });
 self.addEventListener("fetch", (e) => {
+  if (e.request.method !== "GET") return;
   const url = new URL(e.request.url);
   if (url.hostname.endsWith("fonts.googleapis.com") || url.hostname.endsWith("fonts.gstatic.com")) {
     e.respondWith(caches.open(FONTS).then(async (c) => {
@@ -156,11 +173,24 @@ self.addEventListener("fetch", (e) => {
       return r;
     }));
   } else if (url.origin === location.origin) {
-    e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request)));
+    // Own cache first. A miss is fetched and put back, so a shell that another app's
+    // service worker deleted repairs itself; offline, any page falls back to the app.
+    e.respondWith(caches.open(SHELL).then(async (c) => {
+      const hit = await c.match(e.request, { ignoreSearch: true });
+      if (hit) return hit;
+      try {
+        const r = await fetch(e.request);
+        if (r.ok && (e.request.mode === "navigate" || FILES.some((f) => url.pathname.endsWith("/" + f.replace("./", ""))))) c.put(e.request.mode === "navigate" ? "./" : e.request, r.clone());
+        return r;
+      } catch (err) {
+        if (e.request.mode === "navigate") { const app = await c.match("./"); if (app) return app; }
+        throw err;
+      }
+    }));
   }
 });
 `);
-const register = `if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+const register = `if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) navigator.serviceWorker.register("sw.js");
 // Ask Android not to clear saved progress when the phone runs low on space.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});`;
 // Content-Security-Policy: the installed app may only run its own two scripts and may only talk to
@@ -182,7 +212,7 @@ const csp = [
   "form-action 'none'",
   "object-src 'none'",
 ].join("; ");
-const appHtml = `${head(`<meta http-equiv="Content-Security-Policy" content="${csp}">\n<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">\n`, fontTag)}
+const appHtml = `${head(`<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="sk-build" content="${version}">\n<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">\n`, fontTag)}
 <body><div id="root"></div><script>${js}</script>
 <script>${register}</script></body></html>`;
 writeFileSync(join(dist, "index.html"), appHtml);

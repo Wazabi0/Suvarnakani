@@ -85,6 +85,49 @@ const b = T.makeBackup({ srs: { a: { stage: 2 } } });
 eq(T.readBackup(JSON.stringify(b)).state, { srs: { a: { stage: 2 } } }, "backup round trip");
 let threw = false; try { T.readBackup("{\"x\":1}"); } catch { threw = true; }
 check(threw, "a non-backup file is refused");
+// Damaged saves are repaired instead of white-screening the app (K1).
+{
+  const now = 1_800_000_000_000;
+  const r = T.sanitizeState({ onboarded: true, mode: "xx", garden: {}, log: [], trials: 5, prefs: null,
+    srs: { a: null, b: { stage: 2, next: null }, c: { stage: 7, next: "soon" }, d: { stage: 5, next: null }, e: { stage: 3, next: NaN, fsrs: 4 }, f: { stage: 1, next: now + 5 }, __new: { n: 2 } },
+    sentSrs: { s1: "x", s2: { stage: 4, next: null } }, prodSrs: [] }, now);
+  check(!r.broken, "a readable save with damaged parts still opens");
+  check(!("a" in r.state.srs), "a card saved as null is dropped");
+  eq(r.state.srs.b.next, now, "a live card whose date was lost comes due now");
+  check(r.state.srs.c.stage === 5 && r.state.srs.c.next === Infinity, "an out-of-range stage is clamped and a broken date on a finished card stays finished");
+  check(r.state.srs.d.next === Infinity, "a finished card saved as null stays finished");
+  check(r.state.srs.e.next === now && !("fsrs" in r.state.srs.e), "a NaN date comes due now and a broken memory record is dropped");
+  eq(r.state.srs.f.next, now + 5, "a healthy card is untouched");
+  eq(r.state.srs.__new, { n: 2 }, "deck counters are kept");
+  check(!("s1" in r.state.sentSrs) && r.state.sentSrs.s2.next === now, "sentence cards are repaired the same way");
+  check(!("garden" in r.state) && !("log" in r.state) && !("trials" in r.state) && !("prodSrs" in r.state) && !("mode" in r.state) && !("prefs" in r.state), "parts with the wrong type are left out");
+  eq([...r.problems].sort(), ["garden", "log", "mode", "prodSrs", "sentSrs s1", "srs a", "srs c", "srs e", "trials"], "every repair is named");
+  eq(T.sanitizeState({ srs: { a: { stage: 2, next: now } }, garden: ["people", 4] }).problems, [], "garden ids that aren't text are dropped quietly");
+  check(T.sanitizeState([]).broken && T.sanitizeState(null).broken && T.sanitizeState("x").broken, "a save that isn't a record can't be read");
+}
+// Backup files are checked before they replace anything (K2).
+{
+  const good = { srs: { a: { stage: 2, next: 5 } }, log: { "2026-11-01": { reviews: 3 } } };
+  const refuses = (obj, msg, re) => { let m = ""; try { T.readBackup(typeof obj === "string" ? obj : JSON.stringify(obj)); } catch (e) { m = e.message; } check(re.test(m), `${msg}: got "${m}"`); };
+  refuses("not json", "a file that isn't JSON is refused", /isn't JSON/);
+  refuses({ app: "suvarnakani", state: [] }, "a backup whose progress is a list is refused", /isn't a SuvarṇaKani backup/);
+  refuses({ ...T.makeBackup(good), schema: T.SCHEMA + 1 }, "a backup from a newer version is refused", /newer version/);
+  refuses(T.makeBackup({}), "a backup with no progress is refused", /no progress/);
+  refuses(T.makeBackup({ ...good, log: "x", garden: 3 }), "a backup with damaged parts is refused", /damaged: its log, garden parts are unreadable/);
+  eq(T.makeBackup(good).schema, T.SCHEMA, "backups carry the schema version");
+  const lying = { ...T.makeBackup(good), summary: { started: 900, burned: 900, days: 900 } };
+  eq(T.readBackup(JSON.stringify(lying)).summary, { started: 1, burned: 0, days: 1 }, "the summary is worked out from the progress, not taken from the file");
+  const extra = { ...T.makeBackup(good),
+    voices: [{ key: "th:ก", type: "audio/webm", data: "AAAA" }, { key: 4, type: "audio/webm", data: "AAAA" }, { key: "x", type: "text/html", data: "AAAA" }, { key: "y", type: "audio/mp4", data: "<script>" }],
+    reviews: [{ t: 1, id: "a", track: "read", g: 3 }, { t: "x", id: "a", track: "read", g: 3 }, null] };
+  const rb = T.readBackup(JSON.stringify(extra));
+  eq(rb.voices.map((v) => v.key), ["th:ก"], "only well-formed audio recordings are restored");
+  eq(rb.reviews.length, 1, "only well-formed review records are restored");
+  eq(rb.skipped, 3, "skipped recordings are counted");
+  eq(T.readBackup(JSON.stringify(T.makeBackup(good))).reviews, null, "an older backup without a review log leaves the log alone");
+  eq(T.backupSummary(null), { started: 0, burned: 0, days: 0 }, "a summary of nothing is empty");
+  check(/update to 0\.45\.0/.test(T.snapshotLabel({ kind: "update", label: "0.45.0", at: 0 })), "update snapshots name the version");
+}
 check(T.verCmp("0.20.0", "0.9.0") > 0, "version compare is numeric");
 
 // 7. Thai reading engine: syllable splits, romanisation and tones from spelling alone.
@@ -1025,6 +1068,25 @@ export const render = () => renderToString(React.createElement(App));`);
   for (const [pname, extra] of profiles) for (const mode of ["th", "lo", "dual"]) for (const sandbox of [false, true]) for (const [tab, sub] of screens) {
     renderOne(`${pname} ${mode}${sandbox ? " unlocked" : ""} ${tab}${sub ? "/" + sub : ""}`, { onboarded: true, seenVersion: version, mode, sandbox, tab, earTab: sub, labTab: sub, readTab: sub, ...extra });
   }
+  // Damaged saves open the app (with the damage repaired) or the rescue screen, never a blank page (K1).
+  const firstId = T.courseItems("dual")[0].id;
+  const damaged = { onboarded: true, seenVersion: version, mode: "dual", srs: { [firstId]: null, x: { stage: 2, next: null }, y: { stage: 3, next: "soon", fsrs: 3 } }, sentSrs: { s: null }, prodSrs: { p: "x" }, garden: {}, log: [], trials: 5, prefs: "x", marks: null, dailyMinutes: "lots" };
+  for (const tab of ["today", "learn", "practice", "read", "me", "nowhere"]) {
+    renderOne(`damaged save ${tab}`, { ...damaged, tab });
+    check(!/data-recovery/.test(render()), `damaged save ${tab}: repaired instead of the rescue screen`);
+  }
+  const rescue = (label, raw) => {
+    store["suvarnakani.v1"] = raw;
+    try {
+      const html = render();
+      check(/data-recovery="unreadable"/.test(html) && /couldn(’|'|&#x27;)t be read/.test(html), `${label}: shows the rescue screen`);
+      rendered += 1;
+    } catch (e) {
+      check(false, `${label}: render threw ${String(e?.message || e).split("\n")[0]}`);
+    }
+  };
+  rescue("unreadable save (cut-off JSON)", '{"onboarded":true,"srs":{"a":');
+  rescue("unreadable save (a list)", "[1,2,3]");
   console.log(`  screens rendered: ${rendered}`);
   globalThis.window = saved.window;
   globalThis.speechSynthesis = saved.speechSynthesis;

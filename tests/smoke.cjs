@@ -34,7 +34,7 @@ function serve() {
 
 async function session(browser, url, label, state, steps) {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, serviceWorkers: "block" });
-  if (state) await ctx.addInitScript(([k, s]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem(k, s); sessionStorage.setItem("seeded", "1"); } }, [KEY, JSON.stringify(state)]);
+  if (state) await ctx.addInitScript(([k, s]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem(k, s); sessionStorage.setItem("seeded", "1"); } }, [KEY, typeof state === "string" ? state : JSON.stringify(state)]);
   const page = await ctx.newPage();
   let where = "load";
   page.on("pageerror", (e) => problems.push(`${label} @ ${where}: ${e.message.split("\n")[0]}`));
@@ -44,8 +44,9 @@ async function session(browser, url, label, state, steps) {
   const step = async (name, fn) => {
     where = name;
     try { await fn(); await page.waitForTimeout(300); visited += 1; } catch (e) { problems.push(`${label} @ ${name}: ${e.message.split("\n")[0]}`); }
-    const st = await page.evaluate(() => ({ text: (document.getElementById("root")?.innerText || "").trim().length, sw: document.documentElement.scrollWidth, w: innerWidth }));
+    const st = await page.evaluate(() => ({ text: (document.getElementById("root")?.innerText || "").trim().length, sw: document.documentElement.scrollWidth, w: innerWidth, rescue: document.querySelector("[data-recovery]")?.dataset.recovery || "" }));
     if (st.text < 20) problems.push(`${label} @ ${name}: the screen is blank`);
+    if (st.rescue && !label.startsWith("unreadable")) problems.push(`${label} @ ${name}: the rescue screen opened (${st.rescue})`);
     if (st.sw > st.w + 1) problems.push(`${label} @ ${name}: the page scrolls sideways (${st.sw}px in a ${st.w}px screen)`);
   };
   await steps(page, step, label);
@@ -59,6 +60,19 @@ async function session(browser, url, label, state, steps) {
   try {
     await session(browser, url, "fresh", null, async (page, step) => {
       await step("onboarding", () => page.getByText(/./).first().waitFor());
+    });
+    // A save with damaged parts opens the app with the damage repaired; an unreadable one opens
+    // the rescue screen, which must not overwrite the saved data (K1).
+    await session(browser, url, "damaged", { onboarded: true, sandbox: true, mode: "dual", seenVersion: VERSION, srs: { a: null, b: { stage: 2, next: null } }, garden: {}, log: [], trials: 5 }, async (page, step) => {
+      for (const t of ["today", "learn", "me"]) await step(`tab ${t}`, () => page.click(`[data-nav=${t}]`));
+    });
+    const broken = '{"onboarded":true,"srs":{"a":';
+    await session(browser, url, "unreadable", broken, async (page, step, label) => {
+      await step("rescue screen", async () => {
+        await page.waitForSelector('[data-recovery="unreadable"]', { timeout: 3000 });
+        await page.waitForTimeout(1200); // give any stray save a chance to run
+        if ((await page.evaluate((k) => localStorage.getItem(k), KEY)) !== broken) problems.push(`${label}: the unreadable save was overwritten`);
+      });
     });
     const prefs = { toolsSeen: Object.fromEntries(TOOLS.map((t) => [t, true])) };
     for (const mode of ["th", "lo", "dual"]) {
