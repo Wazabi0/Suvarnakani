@@ -11,7 +11,7 @@ const { chromium } = require("playwright");
 const root = path.join(__dirname, "..", "dist");
 const KEY = "suvarnakani.v1";
 const VERSION = /const APP_VERSION = "([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, "..", "SuvarnaKani.jsx"), "utf8"))[1];
-const TOOLS = ["dojo", "shadow", "talk", "bank", "write", "reactor", "orbit", "bridge", "decode", "sprint", "passport", "tonetaps", "clock", "corral"];
+const TOOLS = ["dojo", "shadow", "talk", "bank", "write", "reactor", "orbit", "bridge", "decode", "loans", "sprint", "passport", "tonetaps", "clock", "corral"];
 const READ = ["Library", "Decoder", "Script Slicer", "Street Reader", "Font Gauntlet", "Ride the line"];
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg" };
 
@@ -98,8 +98,8 @@ async function session(browser, url, label, state, steps) {
         for (const tool of TOOLS) {
           await step(`tool ${tool}`, async () => { await page.click("[data-nav=practice]"); await page.click(`[data-tool=${tool}]`); await page.waitForSelector("[data-practice-back]", { timeout: 3000 }); });
         }
-        // Sprint, Sound it out and Tone in three taps are Thai only for now.
-        const runs = [["sprint", "[data-sprint-start]"], ["decode", "[data-decode-start]"], ["tonetaps", "[data-decode-start]"], ["dojo", "[data-ear-start]"]].filter(([t]) => mode !== "lo" || t === "dojo");
+        // Sprint, Sound it out, Loanwords and Tone in three taps are Thai only for now.
+        const runs = [["sprint", "[data-sprint-start]"], ["decode", "[data-decode-start]"], ["tonetaps", "[data-decode-start]"], ["loans", "[data-loan-start]"], ["dojo", "[data-ear-start]"]].filter(([t]) => mode !== "lo" || t === "dojo");
         for (const [tool, sel] of runs) {
           await step(`run ${tool}`, async () => {
             await page.click("[data-nav=practice]");
@@ -109,7 +109,7 @@ async function session(browser, url, label, state, steps) {
             await b.click({ timeout: 2000 });
             await page.waitForTimeout(400);
             for (let i = 0; i < 3; i += 1) {
-              const o = page.locator("[data-sprint-opt],[data-step-opt],[data-read-opt]").first();
+              const o = page.locator("[data-sprint-opt],[data-step-opt],[data-read-opt],[data-loan-opt]").first();
               if (await o.count()) await o.click({ timeout: 1000 }).catch(() => {});
               await page.waitForTimeout(200);
             }

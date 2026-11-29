@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback, useId } from "react";
 import {
-  Landmark, PenTool, FlaskConical, Orbit, Scissors, MessageCircle, Clock, Layers, BarChart3, Train, Library, Volume2, VolumeX, Music, Unlock, Lock,
+  Globe, Landmark, PenTool, FlaskConical, Orbit, Scissors, MessageCircle, Clock, Layers, BarChart3, Train, Library, Volume2, VolumeX, Music, Unlock, Lock,
   Dumbbell, Type, Languages, X, ChevronLeft, ChevronRight, Sparkles, RotateCcw, Check, Eye, Info,
   Headphones, BookOpen, Trophy, Eraser, Play, Zap, Compass, AlertTriangle,
   Cloud, Sun, Waves, Ear, Target, Flame, Mic,
@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.59.0";
+const APP_VERSION = "0.60.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -333,6 +333,10 @@ const TH_SPLITS = {
   จราจร: ["จ", "รา", "จร"],
   // Signs (L1, L3)
   อันตราย: ["อัน", "ต", "ราย"], กรุงเทพมหานคร: ["กรุง", "เทพ", "ม", "หา", "น", "คร"],
+  // The next words (L6)
+  ชาร์จ: ["ชาร์จ"],
+  // Loanwords (L4)
+  คอนเสิร์ต: ["คอน", "เสิร์ต"], อพาร์ตเมนต์: ["อ", "พาร์ต", "เมนต์"], ฟาร์ม: ["ฟาร์ม"], กอล์ฟ: ["กอล์ฟ"], ไอศกรีม: ["ไอ", "ศ", "กรีม"],
 };
 /* Common words outside the course that the spelling rules read wrong (TONE-8, TONE-9), so the
  * Decoder knows them. Their syllables are in TH_SPLITS. */
@@ -1250,7 +1254,7 @@ const GARDEN_SRC = `#food
 #people
 พ่อ|ພໍ່|phɔ̂ɔ|father|พ่อของฉัน|my father
 พี่|ອ້າຍ|phîi|older sibling (Lao ອ້າຍ = older brother)|พี่ของฉัน|my older brother or sister|older brother (older sister is ເອື້ອຍ)
-น้อง|ນ້ອງ|nɔ́ɔng|younger sibling|น้องชาย|younger brother
+น้อง|ນ້ອງ|nɔ́ɔng|younger sibling|น้องของฉัน|my younger sibling
 ผู้ชาย|ຜູ້ຊາຍ|phûu-chaai|man|ผู้ชายคนนั้น|that man
 ผู้หญิง|ຜູ້ຍິງ|phûu-yǐng|woman|ผู้หญิงคนนี้|this woman
 เพื่อน|ໝູ່|phʉ̂an|friend|เพื่อนของฉัน|my friend
@@ -1614,7 +1618,7 @@ const GARDEN_SRC = `#food
 นาน|ດົນ|naan|a long time|รอนาน|wait a long time
 ตั้งแต่|ຕັ້ງແຕ່|tâng-tɛ̀ɛ|since|ตั้งแต่เช้า|since the morning
 ผ่าน|ຜ່ານ|phàan|pass / through|ผ่านไป|pass by
-สัก|ສັກ|sàk|about / just one|สักครู่|just a moment
+สัก|ສັກ|sàk|about / just one|สักห้านาที|about five minutes
 ทราบ|ຊາບ|sâap|know (polite)|ทราบแล้ว|noted, understood
 เก็บ|ເກັບ|kèp|collect / keep|เก็บเงินด้วย|the bill, please (also: save money)
 ติด|ຕິດ|tìt|stuck / attached|รถติด|traffic jam
@@ -1642,7 +1646,96 @@ const GARDEN_SRC = `#food
 อันตราย|ອັນຕະລາຍ|an-tà-raai|danger|ห้ามเข้า อันตราย|no entry, danger
 ทิ้ง|ຖິ້ມ|thíng|throw away|ห้ามทิ้งขยะ|no littering
 ขยะ|ຂີ້ເຫຍື້ອ|khà-yà|rubbish|ถุงขยะ|a rubbish bag
-ต้อนรับ|ຕ້ອນຮັບ|tɔ̂ɔn-ráp|welcome, receive|ยินดีต้อนรับ|welcome`;
+ต้อนรับ|ຕ້ອນຮັບ|tɔ̂ɔn-ráp|welcome, receive|ยินดีต้อนรับ|welcome
+#a1plus
+หน่อย|ແດ່|nɔ̀i|a bit, please (softener)|ช่วยหน่อย|help me, please|please (softens a request)
+นิดหน่อย|ໜ້ອຍໜຶ່ງ|nít-nɔ̀i|slightly, a tiny bit|เผ็ดนิดหน่อย|a little spicy
+แค่|ພຽງແຕ່|khɛ̂ɛ|just, only|แค่นี้|just this
+เท่านั้น|ເທົ່ານັ້ນ|thâo-nán|only (that's all)|วันนี้เท่านั้น|today only
+ทั้ง|ທັງ|tháng|whole, both|ทั้งวัน|all day
+ละ|ລະ|lá|per, each|คนละร้อย|a hundred each
+หรือยัง|ຫຼືຍັງ|rʉ̌ʉ-yang|…yet?|กินข้าวหรือยัง|have you eaten yet?
+เกินไป|ເກີນໄປ|kəən-pai|too (much)|แพงเกินไป|too expensive
+ประมาณ|ປະມານ|prà-maan|about, roughly|ประมาณสิบนาที|about ten minutes
+ไม่ค่อย|ບໍ່ຄ່ອຍ|mâi-khɔ̂i|not very|ไม่ค่อยเผ็ด|not very spicy
+การ|ການ|kaan|the act of (makes nouns)|การเดินทาง|travel, the journey
+อย่างไร|ແນວໃດ|yàang-rai|how (written)|ไปอย่างไร|how do I get there?
+เท่าไหร่|ເທົ່າໃດ|thâo-rài|how much (everyday spelling)|ราคาเท่าไหร่|how much is it?
+เมื่อไหร่|ເມື່ອໃດ|mʉ̂a-rài|when? (everyday spelling)|มาเมื่อไหร่|when are you coming?
+ต่อไป|ຕໍ່ໄປ|tɔ̀ɔ-pai|next|สถานีต่อไป|the next station
+ทำให้|ເຮັດໃຫ້|tham-hâi|make, cause|ทำให้ดีใจ|makes me happy
+โมง|ໂມງ|moong|o'clock (daytime)|เปิดแปดโมง|opens at eight
+ทุ่ม|ທຸ່ມ|thûm|o'clock (7 to 11 p.m.)|สองทุ่ม|8 p.m.
+ตี|ຕີ|tii|o'clock (1 to 5 a.m.), hit|ตีสอง|2 a.m.
+เช้า|ເຊົ້າ|cháao|morning|เจ็ดโมงเช้า|7 a.m.
+บ่าย|ບ່າຍ|bàai|afternoon|บ่ายสองโมง|2 p.m.
+ดึก|ເດິກ|dʉ̀k|late at night|ดึกแล้ว|it's late
+เที่ยงคืน|ທ່ຽງຄືນ|thîang-khʉʉn|midnight|ถึงเที่ยงคืน|until midnight
+นาฬิกา|ນາລິກາ|naa-lí-kaa|clock; o'clock (24-hour, written น.)|สิบนาฬิกา|10:00
+กลางวัน|ກາງເວັນ|klaang-wan|daytime|ตอนกลางวัน|in the daytime
+วันที่|ວັນທີ|wan-thîi|date (the …th)|วันที่สิบ|the 10th
+มือถือ|ມືຖື|mʉʉ-thʉ̌ʉ|mobile phone|เบอร์มือถือ|mobile number
+เบอร์|ເບີ|bəə|number (phone), size|ขอเบอร์หน่อย|can I have your number?
+ข้อความ|ຂໍ້ຄວາມ|khɔ̂ɔ-khwaam|message|ส่งข้อความ|send a message
+ไลน์|ລາຍ|lai|LINE (chat app)|มีไลน์ไหม|are you on LINE?
+รูป|ຮູບ|rûup|photo, picture|ส่งรูป|send a photo
+ถ่าย|ຖ່າຍ|thàai|take (a photo)|ถ่ายรูป|take a photo
+ชาร์จ|ສາກ|cháat|charge (a battery)|ชาร์จมือถือ|charge the phone
+เน็ต|ເນັດ|nét|internet|เน็ตช้า|the internet is slow
+รหัส|ລະຫັດ|rá-hàt|password, code|รหัสอะไร|what's the password?
+ฮัลโหล|ຮັນໂຫຼ|han-lǒo|hello (on the phone)|ฮัลโหล ครับ|hello? (on the phone)
+ตกลง|ຕົກລົງ|tòk-long|OK, agreed|ตกลงครับ|OK, agreed
+เสียใจ|ເສຍໃຈ|sǐa-jai|sorry (sad)|เสียใจด้วย|I'm sorry to hear that
+ยินดี|ຍິນດີ|yin-dii|glad, pleased|ยินดีที่ได้รู้จัก|nice to meet you
+สักครู่|ບຶດໜຶ່ງ|sàk-khrûu|a moment|รอสักครู่|wait a moment
+เดี๋ยว|ຈັກໜ້ອຍ|dǐaw|in a moment, hang on|เดี๋ยวมา|back in a moment
+แนะนำ|ແນະນຳ|nɛ́-nam|recommend, introduce|แนะนำอะไรดี|what do you recommend?
+เรียบร้อย|ຮຽບຮ້ອຍ|rîap-rɔ́ɔi|all done, neat|เรียบร้อยแล้ว|all done
+เก่ง|ເກັ່ງ|kèng|good at, skilled|พูดไทยเก่ง|speaks Thai well
+คุย|ເວົ້າລົມ|khui|chat, talk|คุยกัน|chat together
+แกง|ແກງ|kɛɛng|curry|แกงเขียว|green curry
+กะเพรา|ກະເພົາ|kà-phrao|holy basil|ผัดกะเพรา|stir-fried holy basil
+ข้าวผัด|ເຂົ້າຂົ້ວ|khâaw-phàt|fried rice|ข้าวผัดกุ้ง|shrimp fried rice
+ต้มยำ|ຕົ້ມຍຳ|tôm-yam|tom yum (hot and sour soup)|ต้มยำกุ้ง|tom yum with shrimp
+ปู|ປູ|puu|crab|ข้าวผัดปู|crab fried rice
+มะนาว|ໝາກນາວ|má-naaw|lime|น้ำมะนาว|lime juice
+พิเศษ|ພິເສດ|phí-sèet|special, large portion|เอาพิเศษ|a large one, please
+ทาน|ຮັບປະທານ|thaan|eat (polite)|ทานที่นี่|eat here
+อาหารกลางวัน|ເຂົ້າສວາຍ|aa-hǎan-klaang-wan|lunch|กินอาหารกลางวัน|eat lunch
+อาหารเย็น|ເຂົ້າແລງ|aa-hǎan-yen|dinner|อาหารเย็นวันนี้|tonight's dinner
+ซอย|ຊອຍ|sɔɔi|lane (soi)|ซอยสิบ|Soi 10
+แยก|ທາງແຍກ|yɛ̂ɛk|junction|เลี้ยวซ้ายที่แยก|turn left at the junction
+ไฟแดง|ໄຟແດງ|fai-dɛɛng|traffic light|จอดที่ไฟแดง|stop at the lights
+ข้าม|ຂ້າມ|khâam|cross (over)|ข้ามถนน|cross the road
+ตรงข้าม|ກົງກັນຂ້າມ|trong-khâam|opposite|ตรงข้ามโรงแรม|opposite the hotel
+ข้างใน|ຂ້າງໃນ|khâang-nai|inside|นั่งข้างใน|sit inside
+ข้างนอก|ຂ້າງນອກ|khâang-nɔ̂ɔk|outside|รอข้างนอก|wait outside
+รถไฟฟ้า|ລົດໄຟຟ້າ|rót-fai-fáa|skytrain|สถานีรถไฟฟ้า|skytrain station
+ไทย|ໄທ|thai|Thai, Thailand|อาหารไทย|Thai food
+ลาว|ລາວ|laao|Lao, Laos|ประเทศลาว|Laos (the country)
+กรุงเทพ|ບາງກອກ|krung-thêep|Bangkok|ไปกรุงเทพ|go to Bangkok
+เกิด|ເກີດ|kə̀ət|happen, be born|เกิดอะไรขึ้น|what happened?
+ต่อ|ຕໍ່|tɔ̀ɔ|continue, connect|ทำต่อ|keep going
+เสีย|ເສຍ|sǐa|broken, spoiled, lose|รถเสีย|the car broke down
+มอง|ມອງ|mɔɔng|look at|มองหา|look for
+พบ|ພົບ|phóp|meet, find (written)|พบกันใหม่|see you again
+ได้ยิน|ໄດ້ຍິນ|dâi-yin|hear|ไม่ได้ยิน|I can't hear
+หาย|ຫາຍ|hǎai|disappear, get better|กระเป๋าหาย|the bag is lost
+รีบ|ຟ້າວ|rîip|hurry|ไม่ต้องรีบ|no need to hurry
+เสร็จ|ສຳເລັດ|sèt|finished|เสร็จแล้ว|it's finished
+ใบเสร็จ|ໃບບິນ|bai-sèt|receipt|ขอใบเสร็จ|a receipt, please
+โอน|ໂອນ|oon|transfer (money)|โอนได้ไหม|can I transfer?
+กิโล|ກິໂລ|kì-loo|kilo, kilometre|กิโลละร้อย|a hundred a kilo
+กลาง|ກາງ|klaang|middle, medium|ขนาดกลาง|medium size
+คัน|ຄັນ|khan|counting word: vehicles|รถสองคัน|two cars
+ม่วง|ມ່ວງ|mûang|purple|สีม่วง|purple
+หวัด|ຫວັດ|wàt|common cold (illness)|เป็นหวัด|have a cold
+ท้องเสีย|ຖອກທ້ອງ|thɔ́ɔng-sǐa|diarrhoea|ท้องเสียมาก|bad diarrhoea
+เม็ด|ເມັດ|mét|pill (counting word), seed|วันละสองเม็ด|two pills a day
+น้องชาย|ນ້ອງຊາຍ|nɔ́ɔng-chaai|younger brother|น้องชายของฉัน|my younger brother
+น้องสาว|ນ້ອງສາວ|nɔ́ɔng-sǎao|younger sister|น้องสาวสองคน|two younger sisters
+ผู้ใหญ่|ຜູ້ໃຫຍ່|phûu-yài|adult|ผู้ใหญ่ร้อยบาท|adults 100 baht
+เพิ่ม|ເພີ່ມ|phə̂əm|add, more|เพิ่มไข่|add an egg`;
 
 /* The beds you see, each split into boxes of about 8 to 15 words on one topic,
  * most useful words first. `#bed|title|Thai|Lao|colour`, then `+Box title|words`;
@@ -1656,15 +1749,19 @@ const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳ�
 +For, like, such as|ว่า เพื่อ สำหรับ ตาม อย่าง เช่น แบบ
 +Every, some, other|ทุก บาง บ้าง หลาย อื่น อีก เดียว แรก พอ สัก เอง
 +Probably, at all, don't|คง สามารถ เลย อย่า กัน กว่า ที่สุด
++A bit, only, too|หน่อย นิดหน่อย แค่ เท่านั้น ทั้ง ละ หรือยัง เกินไป ประมาณ ไม่ค่อย
++Reading forms|การ อย่างไร เท่าไหร่ เมื่อไหร่ ต่อไป ทำให้
 #food|Food and ordering|อาหารและการสั่ง|ອາຫານແລະການສັ່ງ|#F59E0B
 +Hungry? Order!|สั่ง หิว ดื่ม อิ่ม อร่อย หวาน เมนู ร้านอาหาร เค็ม เผ็ด เปรี้ยว เช็คบิล
 +On the plate|เนื้อ หมู ผัก ไข่ กุ้ง ทอด ก๋วยเตี๋ยว ข้าวเหนียว ต้ม ผัด ย่าง ลาบ ส้มตำ อาหารเช้า
 +Drinks and fruit|ชา นม กาแฟ ผลไม้ น้ำแข็ง น้ำเปล่า กล้วย เบียร์ มะพร้าว มะม่วง น้ำส้ม
 +On the table|แก้ว จาน ชาม ช้อน น้ำตาล ส้อม เกลือ น้ำปลา ตะเกียบ พริก
++On the menu|แกง กะเพรา ข้าวผัด ต้มยำ ปู มะนาว พิเศษ ทาน อาหารกลางวัน อาหารเย็น
 #people|People and family|คนและครอบครัว|ຄົນແລະຄອບຄົວ|#F472B6
-+Close family|พ่อ พี่ ครอบครัว น้อง ภรรยา สามี พี่ชาย ลูกชาย พี่สาว ลูกสาว แฟน
-+Who's who|คน เพื่อน ชื่อ ผู้หญิง ผู้ชาย อายุ ครู นักเรียน ฝรั่ง คนลาว คนไทย หมอ เพื่อนบ้าน
++Close family|พ่อ พี่ ครอบครัว น้อง ภรรยา สามี พี่ชาย ลูกชาย พี่สาว ลูกสาว แฟน น้องชาย น้องสาว
++Who's who|คน เพื่อน ชื่อ ผู้หญิง ผู้ชาย อายุ ครู นักเรียน ฝรั่ง คนลาว คนไทย หมอ เพื่อนบ้าน ผู้ใหญ่
 +Grandparents and relatives|ยาย ป้า อา ย่า ปู่ หลาน ญาติ น้า แต่งงาน
++Being polite|ตกลง เสียใจ ยินดี สักครู่ เดี๋ยว แนะนำ เรียบร้อย เก่ง คุย
 #time|Numbers and time|ตัวเลขและเวลา|ຕົວເລກແລະເວລາ|#FFD166
 +Count to nine|ศูนย์ หนึ่ง สอง สาม สี่ ห้า หก เจ็ด แปด เก้า
 +Big numbers|เอ็ด ยี่สิบ ร้อย พัน หมื่น แสน ล้าน ครึ่ง
@@ -1673,16 +1770,19 @@ const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳ�
 +Days of the week|วันจันทร์ วันอังคาร วันพุธ วันพฤหัส วันศุกร์ วันเสาร์ วันอาทิตย์
 +*Months|มกราคม กุมภาพันธ์ มีนาคม เมษายน พฤษภาคม มิถุนายน กรกฎาคม สิงหาคม กันยายน ตุลาคม พฤศจิกายน ธันวาคม
 +How long and when|นาน คืน ตอน เมื่อ ตั้งแต่ ครั้ง
++Telling the time|โมง ทุ่ม ตี เช้า บ่าย ดึก เที่ยงคืน นาฬิกา กลางวัน วันที่
 #travel|Getting around|การเดินทาง|ການເດີນທາງ|#22D3EE
 +Which way?|ไป ตรงไป หยุด ซ้าย ใกล้ ทาง เดิน ไกล เลี้ยว วิ่ง ข้างหน้า ที่นี่ ที่นั่น ข้างหลัง แผนที่
 +Getting a ride|ขึ้น เรือ รถไฟ รถเมล์ ลง เครื่องบิน แท็กซี่ ถนน มอเตอร์ไซค์ ตั๋ว สถานี สนามบิน
 +Around town|ร้าน เข้า วัด เมือง โรงแรม ออก โรงพยาบาล ธนาคาร เที่ยว ตำรวจ สะพาน
 +Sides and ways|ข้าง ตรง ระหว่าง ผ่าน พา
++Finding the place|ซอย แยก ไฟแดง ข้าม ตรงข้าม ข้างใน ข้างนอก รถไฟฟ้า ไทย ลาว กรุงเทพ
 #shop|Shopping and colours|การซื้อของ|ການຊື້ເຄື່ອງ|#F87171
 +At the shop|ขาย ซื้อ จ่าย ลด แพง ใส่ ขนาด ถุง บัตร ทอน เงินสด ห้าง
-+Colours|สี ขาว แดง ดำ เขียว เหลือง ฟ้า ส้ม ชมพู น้ำเงิน เทา
++Colours|สี ขาว แดง ดำ เขียว เหลือง ฟ้า ส้ม ชมพู น้ำเงิน เทา ม่วง
 +Clothes|เสื้อ เสื้อผ้า กางเกง กระเป๋า รองเท้า กระโปรง หมวก แว่นตา
-+Counting words|อัน ใบ คู่ ชิ้น เล่ม แผ่น ขวด
++Counting words|อัน ใบ คู่ ชิ้น เล่ม แผ่น ขวด คัน
++Paying|ใบเสร็จ โอน กิโล กลาง เพิ่ม
 #home|Home and daily life|บ้านและชีวิตประจำวัน|ເຮືອນແລະຊີວິດປະຈຳວັນ|#2DD4BF
 +Around the house|ห้อง ประตู หน้าต่าง ไฟ เก้าอี้ เตียง ห้องนอน ห้องครัว กุญแจ ทีวี ตู้เย็น แอร์
 +My day|ตื่น อาบน้ำ ล้าง นอน แปรงฟัน ซัก ฝัน ทำอาหาร ง่วง ทำความสะอาด
@@ -1690,7 +1790,8 @@ const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳ�
 +Keep, hold, all gone|เก็บ ไว้ จับ ติด หมด ไม้ ตาย
 #body|Body and health|ร่างกายและสุขภาพ|ຮ່າງກາຍແລະສຸຂະພາບ|#34D399
 +Head to toe|หน้า หัว มือ หู ตัว เท้า คอ หัวใจ แขน ฟัน จมูก ท้อง เลือด ผิว
-+At the doctor|เจ็บ ยา ป่วย ช่วย ไอ ปวด สบาย ระวัง แข็งแรง หายใจ แพ้ ไข้ ร้านขายยา
++At the doctor|เจ็บ ป่วย ช่วย ปวด สบาย ระวัง แข็งแรง หายใจ แพ้
++At the pharmacy|ร้านขายยา ยา ไอ ไข้ หวัด ท้องเสีย เม็ด
 #feel|Feelings and thinking|ความรู้สึก|ຄວາມຮູ້ສຶກ|#A78BFA
 +How do you feel?|รู้สึก ชอบ สนุก กลัว โกรธ เศร้า มีความสุข เหนื่อย คิดถึง เบื่อ เกลียด
 +Thinking words|รู้ คิด เข้าใจ รู้จัก ต้องการ เชื่อ หวัง สงสัย
@@ -1703,6 +1804,7 @@ const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳ�
 +Talk and listen|พูด บอก เห็น ดู ถาม ฟัง อ่าน ตอบ เขียน สอน โทร
 +Get things done|ให้ ทำ ใช้ เอา หา รับ เลือก ส่ง เรียก รอ เจอ ลอง ถือ วาง
 +On the move|นั่ง เริ่ม ยืน เล่น จบ พัก เปลี่ยน ขับ จอด ร้องเพลง เต้น
++Happen, break, finish|เกิด ต่อ เสีย มอง พบ ได้ยิน หาย รีบ เสร็จ
 #nature|Weather, nature and animals|ธรรมชาติ|ທຳມະຊາດ|#4ADE80
 +Weather|ร้อน เย็น อากาศ ฝน ลม แดด ฝนตก เมฆ
 +Out in nature|ทะเล ป่า แม่น้ำ เกาะ ต้นไม้ ภูเขา ดอกไม้ หาด ดาว ดวงอาทิตย์ น้ำตก ดวงจันทร์
@@ -1713,7 +1815,9 @@ const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳ�
 +Ideas and problems|เรื่อง ปัญหา วิธี ตัวอย่าง โอกาส ค่า เสียง ทราบ
 #signs|Signs and notices|ป้ายและประกาศ|ປ້າຍແລະປະກາດ|#EAB308
 +On the door|ทางเข้า ชาย หญิง ดึง ผลัก ชั้น เต็ม ถอด
-+Please and don't|ป้าย กรุณา โปรด ฉุกเฉิน อันตราย ทิ้ง ขยะ ต้อนรับ`;
++Please and don't|ป้าย กรุณา โปรด ฉุกเฉิน อันตราย ทิ้ง ขยะ ต้อนรับ
+#phone|Phone and messages|โทรศัพท์และข้อความ|ໂທລະສັບແລະຂໍ້ຄວາມ|#38BDF8
++On the phone|มือถือ เบอร์ ข้อความ ไลน์ รูป ถ่าย ชาร์จ เน็ต รหัส ฮัลโหล`;
 
 /** Lao spelling written with Thai letters, for the Thai voice and the Thai reading engine. */
 const LAO_TO_THAI = { ກ: "ก", ຂ: "ข", ຄ: "ค", ງ: "ง", ຈ: "จ", ສ: "ส", ຊ: "ซ", ຍ: "ย", ດ: "ด", ຕ: "ต", ຖ: "ถ", ທ: "ท", ນ: "น", ບ: "บ", ປ: "ป", ຜ: "ผ", ຝ: "ฝ", ພ: "พ", ຟ: "ฟ", ມ: "ม", ຢ: "อย", ຣ: "ร", ລ: "ล", ວ: "ว", ຫ: "ห", ອ: "อ", ຮ: "ฮ", ໜ: "หน", ໝ: "หม",
@@ -3633,6 +3737,12 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.60.0", title: "Loanwords and 88 everyday words", points: [
+    "New in Practice: Loanwords. Words like เซเว่น, ไวไฟ, ลิฟต์ and คอนโด are English in Thai letters, so sounding one out tells you what it means. Read the word, pick the English, then hear it. The answer shows where speech and spelling part: ฟรี is said fríi, and ์ marks a letter that isn't said. 76 words, each opening as you meet its letters, and the Decoder now knows them all.",
+    "88 everyday words join the Word Garden: telling the time (โมง, ทุ่ม, ตี, บ่าย), little words like หน่อย, แค่, เดี๋ยว and ตกลง, menus, directions (ซอย, แยก), paying, the pharmacy, family and being polite. They go in new boxes at the end of their beds, so nothing you've started moves.",
+    "A new bed, Phone and messages: มือถือ, เบอร์, ไลน์, ชาร์จ, เน็ต, รหัส and more.",
+    "Every new word has a Lao form, waiting for a native speaker's check like the rest.",
+  ] },
   { v: "0.59.0", title: "Real Thai on signs", points: [
     "The Decoder reads what signs actually print: abbreviations like ถ. ซ. จ.-ศ. พ.ศ. ม.ค. รพ. กทม., prices like ฿350 and 120.-, times like 08.30-16.30 น., dates like 29 พ.ย. 69, and phone numbers. Tap one to see what it stands for and hear it said.",
     "Market Clock has an On the sign view for prices and times as tags and boards print them, and a new Dates drill: Thai month abbreviations, Buddhist-era years and expiry dates.",
@@ -11590,7 +11700,7 @@ function MekongPredictor({ mode, font, bridge, setBridge, sched = {}, setSched, 
 const STREET_PACKS = [
   { id: "cafe", script: "th", title: "Café menu", place: "Bangkok", style: "cafe", lines: [
     [{ t: "ข้าว", id: "v-khaaw" }, { t: "ผัด", r: "phàt", m: "stir-fried", tone: ["low"] }, { t: "กุ้ง", r: "kûng", m: "shrimp", tone: ["falling"] }, { price: true, t: "๘๐", r: "pɛ̀ɛt-sìp", m: "80", tts: "แปดสิบ" }, { price: true, t: "บาท", id: "v-baht" }],
-    [{ t: "น้ำ", id: "v-naam" }, { t: "มะนาว", r: "má-naaw", m: "lime", tone: ["high", "mid"] }, { price: true, t: "๓๕", r: "sǎam-sìp-hâa", m: "35", tts: "สามสิบห้า" }, { price: true, t: "บาท", id: "v-baht" }],
+    [{ t: "น้ำ", id: "v-naam" }, { t: "มะนาว", id: "w-a1plus-51" }, { price: true, t: "๓๕", r: "sǎam-sìp-hâa", m: "35", tts: "สามสิบห้า" }, { price: true, t: "บาท", id: "v-baht" }],
     [{ t: "ส้มตำ", r: "sôm-tam", m: "papaya salad", tone: ["falling", "mid"] }, { t: "แซ่บ", id: "v-saep" }, { price: true, t: "๖๐", r: "hòk-sìp", m: "60", tts: "หกสิบ" }, { price: true, t: "บาท", id: "v-baht" }],
     [{ t: "กาแฟ", r: "kaa-fɛɛ", m: "coffee", tone: ["mid", "mid"] }, { t: "เย็น", r: "yen", m: "cold / iced", tone: ["mid"] }, { price: true, t: "๕๕", r: "hâa-sìp-hâa", m: "55", tts: "ห้าสิบห้า" }, { price: true, t: "บาท", id: "v-baht" }],
   ] },
@@ -11606,7 +11716,7 @@ const STREET_PACKS = [
   ] },
   { id: "temple", script: "th", title: "Temple notice", place: "Chiang Mai", style: "temple", lines: [
     [{ t: "กรุณา", id: "w-signs-10" }, { t: "ถอด", id: "w-signs-8" }, { t: "รองเท้า", r: "rɔɔng-tháaw", m: "shoes", tone: ["mid", "high"] }],
-    [{ t: "ห้าม", id: "v-forbid" }, { t: "ถ่าย", r: "thàai", m: "take (a photo)", tone: ["low"] }, { t: "รูป", r: "rûup", m: "picture", tone: ["falling"] }],
+    [{ t: "ห้าม", id: "v-forbid" }, { t: "ถ่าย", id: "w-a1plus-32" }, { t: "รูป", id: "w-a1plus-31" }],
   ] },
   { id: "market", script: "lo", title: "Morning market", place: "Vientiane", style: "market", lines: [
     [{ t: "ຕະຫຼາດ", id: "v-talaat" }, { t: "ເຊົ້າ", r: "sao", m: "morning", tts: "เซ้า" }],
@@ -11630,7 +11740,7 @@ const STREET_PACKS = [
     [{ t: "ได้", id: "p-dai" }, { t: "เลย", id: "w-core-10" }, { t: "จ้า", r: "jâa", m: "sure, OK (casual)", tone: ["falling"] }],
   ] },
   { id: "grab-th", script: "th", title: "Grab app", place: "Your phone", style: "chat", lines: [
-    [{ t: "ยืนยัน", r: "yʉʉn-yan", m: "confirm", tone: ["mid", "mid"] }, { t: "การ", r: "kaan", m: "the act of (makes a noun)", tone: ["mid"] }, { t: "จอง", r: "jɔɔng", m: "book, reserve", tone: ["mid"] }],
+    [{ t: "ยืนยัน", r: "yʉʉn-yan", m: "confirm", tone: ["mid", "mid"] }, { t: "การ", id: "w-a1plus-11" }, { t: "จอง", r: "jɔɔng", m: "book, reserve", tone: ["mid"] }],
     [{ t: "ยกเลิก", r: "yók-lə̂ək", m: "cancel", tone: ["high", "falling"] }],
     [{ t: "คนขับ", r: "khon-khàp", m: "driver", tone: ["mid", "low"] }, { t: "กำลัง", id: "w-grammar-12" }, { t: "มา", id: "v-maa" }],
     [{ t: "คนขับ", r: "khon-khàp", m: "driver", tone: ["mid", "low"] }, { t: "ถึง", id: "s-thueng" }, { t: "แล้ว", id: "w-grammar-10" }],
@@ -11657,18 +11767,18 @@ const SIGN_SRC = [
   { id: "cart", script: "th", title: "Street food cart", place: "Bangkok", style: "worn", src: `
 ข้าวมันไก่=khâaw-man-kài=chicken rice $$50 $บาท :: Chicken rice, 50 baht
 ก๋วยเตี๋ยว หมู $$60 $บาท :: Pork noodle soup, 60 baht
-พิเศษ=phí-sèet=large (special) $$70 $บาท :: Large size, 70 baht
+พิเศษ $$70 $บาท :: Large size, 70 baht
 น้ำเปล่า=náam-plàao=plain water $$10 $บาท :: Plain water, 10 baht` },
   { id: "road", script: "th", title: "Road sign", place: "Bangkok", style: "road", src: `
 ถนน สุขุมวิท=sù-khǔm-wít=Sukhumvit :: Sukhumvit Road
-ซอย=sɔɔi=lane (soi) #11 :: Soi 11
+ซอย #11 :: Soi 11
 ไป สนามบิน :: To the airport
 เลี้ยว ซ้าย :: Turn left` },
   { id: "pharmacy", script: "th", title: "Pharmacy", place: "Chiang Mai", style: "green", src: `
 ร้านขายยา :: Pharmacy
 ยา แก้=kɛ̂ɛ=relieve ปวด :: Painkillers
 ยา แก้ ไอ :: Cough medicine
-เปิด #8 โมง=moong=o'clock เช้า=cháao=morning :: Opens at 8 in the morning` },
+เปิด #8 โมง เช้า :: Opens at 8 in the morning` },
   { id: "hospital", script: "th", title: "Hospital", place: "Bangkok", style: "hospital", src: `
 โรงพยาบาล :: Hospital
 ฉุกเฉิน :: Emergency
@@ -11677,7 +11787,7 @@ const SIGN_SRC = [
   { id: "nightmarket", script: "th", title: "Night market", place: "Bangkok", style: "neon", src: `
 ตลาด กลางคืน=klaang-khʉʉn=night :: Night market
 เบียร์ เย็น $90 $บาท :: Cold beer, 90 baht
-เปิด #6 โมง เย็น ถึง=thʉ̌ng=until เที่ยงคืน=thîang-khʉʉn=midnight :: Open 6 p.m. to midnight` },
+เปิด #6 โมง เย็น ถึง=thʉ̌ng=until เที่ยงคืน :: Open 6 p.m. to midnight` },
   { id: "sale", script: "th", title: "Shop banner", place: "Pattaya", style: "banner", src: `
 ลดราคา=lót-raa-khaa=sale (lower the price) #50% :: Sale, 50% off
 ซื้อ #1 แถม=thɛ̌ɛm=get free #1 :: Buy one, get one free
@@ -11721,12 +11831,12 @@ const SIGN_SRC = [
   { id: "fire", script: "th", title: "Fire exit", place: "Chiang Mai", style: "green", src: `
 ทางออก ฉุกเฉิน :: Emergency exit
 ทางหนีไฟ=thaang-nǐi-fai=fire escape :: Fire escape
-ห้าม ใช้ ลิฟต์=líp=lift เมื่อ เกิด=kə̀ət=happen ไฟไหม้=fai-mâi=fire :: Don't use the lift in a fire` },
+ห้าม ใช้ ลิฟต์=líp=lift เมื่อ เกิด ไฟไหม้=fai-mâi=fire :: Don't use the lift in a fire` },
   { id: "atm", script: "th", title: "Cash machine", place: "Pattaya", style: "market", src: `
 ถอน=thɔ̌ɔn=withdraw เงิน :: Withdraw cash
 ฝาก=fàak=deposit เงิน :: Deposit cash
 ยอด=yɔ̂ɔt=total เงิน คงเหลือ=khong-lʉ̌a=remaining :: Balance
-กรุณา ใส่ รหัส=rá-hàt=code (PIN) :: Please enter your PIN` },
+กรุณา ใส่ รหัส :: Please enter your PIN` },
   { id: "seven", script: "th", title: "7-Eleven shelf", place: "Bangkok", style: "shop", src: `
 น้ำ ดื่ม ฿7 :: Drinking water, 7 baht
 ขนมปัง=khà-nǒm-pang=bread 25.- :: Bread, 25 baht
@@ -11740,7 +11850,7 @@ const SIGN_SRC = [
 ส. 09.00-12.00 น. :: Saturday, 9 a.m. to noon
 ปิด ทุก วันอาทิตย์ :: Closed every Sunday` },
   { id: "mall", script: "th", title: "Mall directory", place: "Bangkok", style: "transit", src: `
-ยินดี=yin-dii=glad ต้อนรับ :: Welcome
+ยินดี ต้อนรับ :: Welcome
 ชั้น #1 ร้านค้า=ráan-kháa=shops :: Floor 1: shops
 ชั้น #4 ศูนย์อาหาร=sǔun-aa-hǎan=food court :: Floor 4: food court
 ชั้น #5 โรงหนัง=roong-nǎng=cinema :: Floor 5: cinema` },
@@ -13571,6 +13681,265 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
 }
 
 /* ============================================================================
+ * Loanwords (0.60, L4). English words in Thai letters are the one place where
+ * sounding a word out gives its meaning, so they prove that reading works long
+ * before the vocabulary does. Read the word, pick the English, then hear it. The
+ * reveal gives the spoken reading and says where speech and spelling part: loans
+ * often take a high or falling tone that isn't written (ฟรี is fríi), and ์ marks
+ * a letter kept from the English but not said (ลิฟต์ is líp). A word opens once
+ * you've met its letters, and every loan joins the Decoder's word list. Thai
+ * only; nothing here touches your reviews.
+ * ========================================================================== */
+const LOAN_SRC = `
+#food|Food and drink
+เค้ก=kéek=cake
+ไอศกรีม=ai-sà-kriim=ice cream
+ช็อกโกแลต=chɔ́k-koo-lɛ́t=chocolate
+แซนด์วิช=sɛɛn-wít=sandwich
+พิซซ่า=phít-sâa=pizza
+ลาเต้=laa-têe=latte
+อเมริกาโน่=à-mee-rí-kaa-nôo=americano
+คาปูชิโน่=khaa-puu-chí-nôo=cappuccino
+คุกกี้=khúk-kîi=cookie
+โดนัท=doo-nát=doughnut
+สเต๊ก=sà-ték=steak
+ซุป=súp=soup
+สลัด=sà-lát=salad
+เบอร์เกอร์=bəə-kə̂ə=burger
+โค้ก=khóok=Coke
+ชีส=chíit=cheese
+ไวน์=waai=wine
+โซดา=soo-daa=soda
+แฮม=hɛɛm=ham
+เบคอน=bee-khɔ̂n=bacon
+ซอส=sɔ́ɔt=sauce
+โกโก้=koo-kôo=cocoa
+ไมโครเวฟ=mai-khroo-wéep=microwave
+#places|Shops and places
+เซเว่น=see-wên=7-Eleven
+คลินิก=khlí-ník=clinic
+ฟิตเนส=fít-nét=gym (fitness)
+คอนโด=khɔn-doo=condo
+ออฟฟิศ=ɔ́p-fít=office
+ปั๊ม=pám=petrol station (pump)
+สปา=sà-paa=spa
+ล็อบบี้=lɔ́p-bîi=lobby
+ปาร์ตี้=paa-tîi=party
+คอนเสิร์ต=khɔn-sə̀ət=concert
+บาร์=baa=bar
+ผับ=phàp=pub
+คาเฟ่=khaa-fêe=café
+อพาร์ตเมนต์=à-pháat-mén=apartment
+ฟาร์ม=faam=farm
+ทัวร์=thua=tour
+#phone|Phone and apps
+แอป=ɛ́p=app
+ไวไฟ=wai-fai=Wi-Fi
+ออนไลน์=ɔn-lai=online
+แชท=chɛ́t=chat
+อินเทอร์เน็ต=in-thəə-nét=internet
+คอมพิวเตอร์=khɔm-phiw-tə̂ə=computer
+อีเมล=ii-meen=email
+เฟซบุ๊ก=féet-búk=Facebook
+แกร็บ=krɛ́p=Grab
+โพสต์=phóot=post
+ไลก์=láik=like
+แบต=bɛ̀t=battery
+โปรแกรม=proo-krɛɛm=program
+วิดีโอ=wí-dii-oo=video
+คลิก=khlík=click
+สแกน=sà-kɛɛn=scan
+ดาวน์โหลด=daaw-lôot=download
+อัปเดต=àp-dèet=update
+เกม=keem=game
+#signs|Signs and services
+ลิฟต์=líp=lift
+โปรโมชั่น=proo-moo-chân=promotion
+ฟรี=fríi=free
+เช็คอิน=chék-in=check-in
+เช็คเอาท์=chék-áo=check-out
+วีซ่า=wii-sâa=visa
+ไกด์=kái=guide
+เคาน์เตอร์=khao-tə̂ə=counter
+คิว=khiw=queue
+โอเค=oo-khee=OK
+ไซซ์=sái=size
+ทิชชู่=thít-chûu=tissue
+แชมพู=chɛm-phuu=shampoo
+ช้อปปิ้ง=chɔ́p-pîng=shopping
+แบรนด์=brɛn=brand
+ฟุตบอล=fút-bɔn=football
+กอล์ฟ=kɔ́p=golf
+บัส=bát=bus
+`;
+const LOAN_ROUND = 10;
+const LOAN_MIN = 4; // readable loans before the deck opens
+const LOANS = (() => {
+  const out = [];
+  let group = null;
+  LOAN_SRC.trim().split("\n").forEach((line) => {
+    if (line.startsWith("#")) { const [id, title] = line.slice(1).split("|"); group = { id, title, n: 0 }; return; }
+    const [th, roman, meaning] = line.split("=");
+    group.n += 1;
+    out.push({ id: `ln-${group.id}-${group.n}`, th, roman, meaning, group: group.id, groupTitle: group.title, tone: roman.split("-").map(toneOfRoman) });
+  });
+  return out;
+})();
+// Typed or shared into the Decoder, a loan reads the way it's said, not the way it's spelt.
+registerThaiWords(LOANS.map((l) => ({ th: l.th, thRoman: l.roman, meaning: l.meaning, tone: l.tone })));
+
+/**
+ * What the reveal says about a loan (RWB-3): the spelling's own reading when the spoken tones
+ * differ, whether the spelling splits into syllables at all, and the letters ์ silences.
+ */
+function loanNotes(l) {
+  const spelt = readThai(l.th, null, false);
+  const plain = spelt.length === l.tone.length && !spelt.some((s) => s.raw);
+  return {
+    spelt: plain ? spelt.map((s) => s.roman).join("-") : null,
+    toneDiff: plain && spelt.some((s, i) => s.tone !== l.tone[i]),
+    whole: !plain,
+    silent: [...new Set([...l.th.matchAll(/([ก-ฮ])์/g)].map((m) => m[1]))],
+  };
+}
+
+/** The loans you can read now: every letter in them met (letterGate); all of them in Test mode. */
+function loanDeck(srs = {}, sandbox = false) {
+  const gate = letterGate(srs, "th", sandbox);
+  const open = LOANS.filter((l) => gate.ready(l.th));
+  return { open, ready: open.length >= LOAN_MIN, total: LOANS.length };
+}
+
+/**
+ * One round from the open loans: last missed first, then ones not seen yet, then the rest at
+ * random. Each gets four English choices, the wrong ones from its own group where it can, so
+ * the word has to be read rather than guessed from the topic. `stats` is drills.loans.words,
+ * { id: [right, seen, lastRight] }.
+ */
+function loanRound(open, stats = {}, rnd = Math.random, n = LOAN_ROUND) {
+  const rank = (l) => { const s = stats[l.id]; return !s ? 1 : s[2] ? 0 : 2; };
+  const items = shuffleWith(open, rnd).sort((a, b) => rank(b) - rank(a)).slice(0, Math.min(n, open.length));
+  return items.map((l) => {
+    const same = shuffleWith(LOANS.filter((x) => x.group === l.group), rnd);
+    const other = shuffleWith(LOANS.filter((x) => x.group !== l.group), rnd);
+    const wrong = [...new Set([...same, ...other].map((x) => x.meaning).filter((m) => m !== l.meaning))].slice(0, 3);
+    return { ...l, opts: shuffleWith([l.meaning, ...wrong], rnd) };
+  });
+}
+/** The better of two rounds: more right in proportion, then the longer round. */
+const loanBetter = (a, b) => !b || a.score / a.of > b.score / b.of || (a.score / a.of === b.score / b.of && a.of > b.of);
+
+function LoanwordDeck({ mode, srs = {}, sandbox = false, drills = {}, setDrills, logActivity }) {
+  const deck = useMemo(() => loanDeck(srs, sandbox), [srs, sandbox]);
+  const state = drills.loans || {};
+  const [round, setRound] = useState(null); // { items, idx, right, missed }
+  const [pick, setPick] = useState(null);
+  const [finished, setFinished] = useState(false);
+  const item = round?.items[round.idx];
+  const notes = useMemo(() => (item ? loanNotes(item) : null), [item]);
+  const say = (t) => getAudio().speakHumanVoice(t);
+  if (mode === "lo") return <LetterLock icon={Globe} title="Loanwords" sub="Thai only for now" color="#F5A524" why="These are English words written in Thai letters. Switch the course to Thai or Thai + Lao in Settings to use them." />;
+  if (!deck.ready) return <LetterLock icon={Globe} title="Loanwords" sub="English words in Thai letters" color="#F5A524" why={`This opens once you've met every letter in ${LOAN_MIN} of them. After that, each word joins as you meet its letters.`} progress={`${deck.open.length} of ${deck.total} words readable so far`} />;
+  const start = () => { setRound({ items: loanRound(deck.open, state.words), idx: 0, right: 0, missed: [] }); setPick(null); setFinished(false); };
+  const choose = (o) => {
+    if (pick) return;
+    const ok = o === item.meaning;
+    haptic(ok ? "ok" : "miss");
+    setPick(o);
+    say(item.th);
+    setRound((r) => ({ ...r, right: r.right + (ok ? 1 : 0), missed: ok ? r.missed : [...r.missed, item] }));
+    setDrills?.((d) => {
+      const cur = d.loans || {};
+      const s = cur.words?.[item.id] || [0, 0, 1];
+      return { ...d, loans: { ...cur, words: { ...(cur.words || {}), [item.id]: [s[0] + (ok ? 1 : 0), s[1] + 1, ok ? 1 : 0] } } };
+    });
+  };
+  const next = () => {
+    if (round.idx + 1 >= round.items.length) {
+      setFinished(true);
+      const res = { score: round.right, of: round.items.length, day: todayKey() };
+      setDrills?.((d) => { const cur = d.loans || {}; return { ...d, loans: { ...cur, rounds: (cur.rounds || 0) + 1, best: loanBetter(res, cur.best) ? res : cur.best } }; });
+      logActivity?.({ drills: 1 });
+      return;
+    }
+    setRound((r) => ({ ...r, idx: r.idx + 1 }));
+    setPick(null);
+  };
+  const sylls = (l) => l.roman.split("-");
+  return (
+    <div className="space-y-4" data-loans>
+      <Card className="p-4">
+        <div className="text-xs font-bold uppercase tracking-widest text-amber-300">Loanwords</div>
+        <p className="mt-1 text-sm text-slate-300">English words written in Thai letters. Sound one out and you know what it means: read it, pick the English, then hear how it's said.</p>
+        <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-300">
+          <span className="rounded-full border border-white/10 px-2 py-0.5" data-loans-open>{deck.open.length} of {deck.total} words readable</span>
+          {state.best ? <span className="rounded-full border border-white/10 px-2 py-0.5" data-loans-best>Best round {state.best.score} / {state.best.of}</span> : null}
+        </div>
+      </Card>
+      {!round || finished ? (
+        <Card className="p-5 text-center">
+          {finished && round && (
+            <div className="mb-4" data-loans-summary>
+              <Trophy size={36} className="mx-auto text-amber-400" />
+              <div className="mt-2 text-xl font-black text-white">{round.right} / {round.items.length} read right</div>
+              {round.missed.length > 0 && (
+                <ul className="mx-auto mt-3 max-w-xs space-y-1 text-left text-sm text-slate-300">
+                  {round.missed.map((l) => (
+                    <li key={l.id} className="flex items-baseline justify-between gap-3"><span lang="th" className="text-lg text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>{l.th}</span><span>{R(l.roman)} · {l.meaning}</span></li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-2 text-sm text-slate-400">Practice only: nothing here changes your reviews. Missed words come first next round.</p>
+            </div>
+          )}
+          <button type="button" onClick={start} data-loan-start className="rounded-2xl bg-amber-500 px-6 py-3 font-bold text-black">{round ? "Another round" : `Start ${Math.min(LOAN_ROUND, deck.open.length)} words`}</button>
+        </Card>
+      ) : item ? (
+        <Card className="p-5">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>{round.idx + 1} / {round.items.length}</span>
+            <span>{item.groupTitle}</span>
+          </div>
+          {pick ? (
+            <button type="button" onClick={() => say(item.th)} className="mx-auto mt-2 block text-6xl leading-[1.6] text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }} data-loan-text>{item.th}</button>
+          ) : (
+            <div className="mt-2 text-center text-6xl leading-[1.6] text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }} data-loan-text>{item.th}</div>
+          )}
+          <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-slate-400">Sound it out. Which English word is it?</div>
+          <div className="grid grid-cols-2 gap-2">
+            {item.opts.map((o) => {
+              const right = o === item.meaning;
+              const st = !pick ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]" : right ? "border-emerald-400 bg-emerald-500/20" : pick === o ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
+              return <button key={o} type="button" disabled={!!pick} onClick={() => choose(o)} data-loan-opt={right ? "right" : "wrong"} className={`rounded-2xl border-2 px-2 py-3 text-base font-semibold text-white transition ${st}`}>{o}</button>;
+            })}
+          </div>
+          {pick && notes && (
+            <div className="mt-4 space-y-2 rounded-2xl bg-white/[0.04] p-3 text-sm" data-loan-result>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {sylls(item).map((s, i) => (
+                  <span key={i} className="inline-flex items-center gap-1"><b className="text-white">{R(s)}</b><ToneBadge small tone={item.tone[i]} /></span>
+                ))}
+              </div>
+              {notes.toneDiff && (
+                <p className="text-slate-300" data-loan-speech><b className="text-amber-200">Spelling vs speech:</b> the letters give {R(notes.spelt)}, but people say {R(item.roman)}. English words often take a high or falling tone that isn't written.</p>
+              )}
+              {notes.whole && <p className="text-slate-300" data-loan-whole><b className="text-amber-200">Read it whole:</b> this spelling doesn't break into syllables the usual way, so learn how the word sounds.</p>}
+              {notes.silent.length > 0 && (
+                <p className="text-slate-300" data-loan-silent>{notes.silent.map((c, i) => <React.Fragment key={c}>{i ? " and " : ""}<span lang="th" className="text-base text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>{c}</span></React.Fragment>)} {notes.silent.length > 1 ? "aren't" : "isn't"} said: <span lang="th" className="text-base text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>◌์</span> marks a letter kept from the English spelling.</p>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button type="button" onClick={() => say(item.th)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>
+                <button type="button" onClick={next} data-loan-next className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">{round.idx + 1 >= round.items.length ? "Finish" : "Next"}</button>
+              </div>
+            </div>
+          )}
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+/* ============================================================================
  * One-minute sprints (0.43, R3 + R7). As many as you can in 60 seconds: see a
  * letter and tap its sound, hear it and tap the letter, or say it out loud and mark
  * yourself. Every answer is timed, and letters you get right but slowly come back
@@ -15064,7 +15433,8 @@ function toolWaits({ srs = {}, sandbox = false, mode = "th", ear = null }) {
   const sprint = thaiOnly || (sprintDecks(srs, false)[0]?.ready ? null : "after 4 consonants with different sounds");
   const passport = thaiOnly || (PASSPORT_TESTS.some((t) => passportReady(t.id, srs, false)) ? null : "with more letters");
   const shadow = TONE_ORDER.some((t) => (ear?.tones?.[t]?.[1] || 0) >= SHADOW_UNLOCK.trials && earAccuracy(ear, t) >= SHADOW_UNLOCK.acc) ? null : "after 10 Ear Dojo trials on one tone at 80%";
-  return { decode, tonetaps: decode, sprint, passport, shadow };
+  const loans = thaiOnly || (loanDeck(srs, false).ready ? null : `after the letters of ${LOAN_MIN} loanwords`);
+  return { decode, tonetaps: decode, sprint, passport, shadow, loans };
 }
 function PracticeHub({ levelsOpen, sandbox, seen, onOpen, waits = {} }) {
   const open = (t) => sandbox || !t.level || levelsOpen.has(t.level);
@@ -16080,6 +16450,7 @@ const LAB_TABS = [
   { id: "orbit", label: "Vowel Orbit", icon: Orbit },
   { id: "bridge", label: "Mekong Predictor", icon: Languages },
   { id: "decode", label: "Sound it out", icon: Target },
+  { id: "loans", label: "Loanwords", icon: Globe },
   { id: "tonetaps", label: "Tone in three taps", icon: Zap },
   { id: "sprint", label: "Sprint", icon: Timer },
   { id: "passport", label: "Passport", icon: Stamp },
@@ -16131,6 +16502,7 @@ const PRACTICE_TOOLS = [
   { id: "orbit", tab: "lab", sub: "orbit", group: "How the script works", label: "Vowel Orbit", icon: Orbit, blurb: "Where each vowel sits.", intro: "Vowels go in front of, above, below, after or around the consonant. Spin a consonant through them to see each shape." },
   { id: "bridge", tab: "lab", sub: "bridge", group: "How the script works", label: "Mekong Predictor", icon: Languages, blurb: "Thai spelling to Lao, by rule.", intro: "Ten rules turn a Thai spelling into Lao and back. Build the other script's word from tiles.", level: 3 },
   { id: "decode", tab: "lab", sub: "decode", group: "Read faster", label: "Sound it out", icon: Target, blurb: "Read syllables you've never seen.", intro: "Every syllable is built from letters, vowels and marks you've had lessons on, and about half are made up, so you can't have memorised them. Pick how it sounds, then work out the tone. Nothing here changes your reviews." },
+  { id: "loans", tab: "lab", sub: "loans", group: "Read faster", label: "Loanwords", icon: Globe, blurb: "English words in Thai letters.", intro: "Words like เซเว่น and ไวไฟ are English written in Thai letters, so once you can sound them out you know what they mean. Read the word, pick the English, then hear how it's said: loans often take a tone the spelling doesn't show. Each word joins as you meet its letters. Nothing here changes your reviews." },
   { id: "sprint", tab: "lab", sub: "sprint", group: "Read faster", label: "One-minute sprint", icon: Timer, blurb: "As many as you can in 60 s.", intro: "See a letter and tap its sound, hear it and tap the letter, or say it aloud and check yourself. Every answer is timed: slow ones come back more, a miss costs 2 seconds, and a ghost shows your best run. Reach a deck's fluent mark on two days to open the next. Nothing here changes your reviews." },
   { id: "passport", tab: "lab", sub: "passport", group: "Read faster", label: "Script passport", icon: Stamp, blurb: "Four alphabet tests, timed.", intro: "Consonants, Vowels, Tones and Reading: 20 questions each. 90% right earns silver; 90% right and fast earns gold. Missed letter and vowel cards come due in your reviews straight away. Retake any time." },
   { id: "tonetaps", tab: "lab", sub: "tonetaps", group: "Read faster", label: "Tone in three taps", icon: Zap, blurb: "Class, ending, mark: tone.", intro: "Tap the class, live or dead ending and tone mark, then the tone. Get eight in a row and a step drops away, until you see the syllable and just know the tone." },
@@ -16655,6 +17027,7 @@ function SuvarnaKaniApp({ boot }) {
             {labTab === "reactor" && <Reactor mode={mode} font={font} />}
             {labTab === "orbit" && <OrbitModule mode={mode} font={font} />}
             {labTab === "decode" && <SoundItOut mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
+            {labTab === "loans" && <LoanwordDeck mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "tonetaps" && <SoundItOut key="tone" focus="tone" mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "passport" && <ScriptPassport mode={mode} srs={srs} setSrs={setSrs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "sprint" && <OneMinuteSprint mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
@@ -16718,4 +17091,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };

@@ -249,7 +249,7 @@ check(T.SENTENCES.filter((s) => s.script === "lo").every((s) => s.words.every((w
 // 9. Word Garden: unique ids, no clash with the course, tones from the reading agree with the engine.
 // Read by segmentation, or spoken against the spelling (ตำรวจ tam-rùat, ประโยค prà-yòok).
 const GARDEN_KNOWN = new Set(["มีความสุข", "ภูมิใจ", "ตำรวจ", "ประโยค"]);
-check(T.GARDEN_BEDS.length === 14, "fourteen garden beds (Signs and notices is the 14th, 0.59)");
+check(T.GARDEN_BEDS.length === 15, "fifteen garden beds (Signs and notices 0.59, Phone and messages 0.60)");
 check(T.GARDEN_ITEMS.length >= 450, `at least 450 garden words (got ${T.GARDEN_ITEMS.length})`);
 eq(T.GARDEN_CHECK, { missing: [], unplaced: [] }, "every garden word sits in exactly one box");
 for (const b of T.GARDEN_BEDS) for (const x of b.boxes) check(x.size >= 5 && x.size <= 15, `box ${b.id}/${x.title} has 5 to 15 words (${x.size})`);
@@ -565,6 +565,44 @@ check(mined.some((c) => c.id === "lib-morning:0:th") && !mined.some((c) => c.id 
   check(run.length <= 10, `a ride is ten stops at most (got ${run.length})`);
   const order = run.map((s) => T.RIDE_ROUTES.th.stops.indexOf(s.pack.id));
   check(order.every((x, k) => !k || x > order[k - 1]), "and keeps the route order");
+}
+// Loanwords (L4, RWB-3): English in Thai letters, read like Sound it out, gated on letters.
+{
+  const L = T.LOANS;
+  check(L.length >= 70, `about 80 loanwords (got ${L.length})`);
+  eq(new Set(L.map((l) => l.id)).size, L.length, "loan ids are unique");
+  eq(new Set(L.map((l) => l.meaning)).size, L.length, "no two loans share an English meaning");
+  check(L.every((l) => /^[ก-๎]+$/.test(l.th) && /^[a-zA-Z0-9 ()'.-]+$/.test(l.meaning.normalize("NFD").replace(/[̀-ͯ]/g, ""))), "every loan is Thai letters with an English meaning");
+  const lex = T.thaiLexicon();
+  for (const l of L) {
+    const rd = T.readThai(l.th);
+    check(rd.length === l.tone.length && !rd.some((s) => s.raw), `loan ${l.th} reads as ${l.tone.length} syllables (got ${rd.map((s) => s.roman || "?").join("-")})`);
+    check(!!lex.get(l.th), `loan ${l.th} is in the Decoder's word list`);
+  }
+  const seg = T.segmentThai("ไวไฟฟรี");
+  eq(seg.map((w) => w.text), ["ไวไฟ", "ฟรี"], "the Decoder splits ไวไฟฟรี into two loans");
+  eq(seg[1].roman, "fríi", "and reads ฟรี the way it is said");
+  const free = T.loanNotes(L.find((l) => l.th === "ฟรี"));
+  check(free.toneDiff && free.spelt === "frii", "ฟรี: the spelling gives frii, people say fríi");
+  eq(T.loanNotes(L.find((l) => l.th === "ลิฟต์")).silent, ["ต"], "ลิฟต์: ์ silences ต");
+  check(!T.loanNotes(L.find((l) => l.th === "เค้ก")).toneDiff, "เค้ก is said as spelt");
+  check(T.loanNotes(L.find((l) => l.th === "ฟาร์ม")).whole, "ฟาร์ม is read whole");
+  check(L.every((l) => { const n = T.loanNotes(l); return !n.toneDiff || T.readThai(l.th, null, false).every((s, i) => s.tone === l.tone[i] || ["high", "falling"].includes(l.tone[i])); }), "where a loan's tone differs from its spelling it is high or falling, as the note says");
+  eq(T.loanDeck({}, false).open.length, 0, "a new learner can read no loans yet");
+  check(!T.loanDeck({}, false).ready && T.loanDeck({}, true).ready, "the deck waits for letters, Test mode opens it");
+  const all = {}; T.courseItems("th").forEach((i) => { all[i.id] = { stage: 1, next: 0 }; });
+  eq(T.loanDeck(all, false).open.length, L.length, "every loan opens by the end of the course");
+  const gate = T.letterGate(all, "th");
+  check(T.loanDeck(all, false).open.every((l) => gate.ready(l.th)), "open loans use only met letters");
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const round = T.loanRound(L, {}, rnd);
+  eq(round.length, T.LOAN_ROUND, "a round is ten words");
+  check(round.every((r) => r.opts.length === 4 && new Set(r.opts).size === 4 && r.opts.includes(r.meaning)), "each word has four different English choices with the answer");
+  check(round.every((r) => r.opts.filter((o) => L.find((l) => l.meaning === o).group === r.group).length >= 3), "the wrong choices come from the word's own group");
+  const missed = L[5]; const stats = Object.fromEntries(L.map((l) => [l.id, [1, 1, 1]])); stats[missed.id] = [0, 1, 0];
+  eq(T.loanRound(L, stats, rnd)[0].id, missed.id, "a word missed last time comes first");
+  eq(T.loanRound(L.slice(0, 5), {}, rnd).length, 5, "a round never repeats a word");
+  check(T.loanBetter({ score: 9, of: 10 }, { score: 8, of: 10 }) && !T.loanBetter({ score: 4, of: 5 }, { score: 8, of: 10 }), "best round: more right in proportion, then the longer round");
 }
 // 12. Wave E: Sound Dojo sets keep one tone; Talk Path lines read the way the engine reads them.
 for (const s of T.SOUND_SETS) {
@@ -965,7 +1003,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
     if (!T.meaningMatch(it, first)) misses += 1;
     if (!T.readingMatch(it, it.thRoman.split(" ·")[0]) && !T.readingMatch(it, it.loRoman)) misses += 1;
     // An English meaning should not pass as a reading, except loanwords (menu, baht).
-    if (/^[a-z ]{4,}$/.test(first) && T.readingMatch(it, first) && !/menu|baht|kip/.test(first)) leaks += 1;
+    if (/^[a-z ]{4,}$/.test(first) && T.readingMatch(it, first) && !/menu|baht|kip|kilo/.test(first)) leaks += 1;
   }
   eq(misses, 0, "own reading and meaning always pass");
   eq(leaks, 0, "English meanings never pass as readings");
@@ -1251,7 +1289,8 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   const order = T.scriptOrder("th");
   check(order.length === T.courseItems("th").filter((i) => i.tier === "glyph" && !i.garden).length, "script order covers every letter card");
   check(order.slice(0, 12).some((i) => i.th === "◌า") && order.slice(0, 12).some((i) => i.th === "น"), "most-used letters come first");
-  check(order.indexOf(order.find((i) => i.th === "ฬ")) > order.length - 15, "rare letters come last");
+  // ฬ comes in the last quarter (นาฬิกา, 0.60, made it a little less rare).
+  check(order.indexOf(order.find((i) => i.th === "ฬ")) > order.length * 0.75, "rare letters come last");
   const first = T.scriptFirstLessons({}, "th");
   check(first.length === T.SCRIPT_WAVE, "a fresh start gets one wave");
   const young = Object.fromEntries(first.map((i) => [i.id, { stage: 1, ladder: 1 }]));
@@ -1837,7 +1876,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(zero.done && !zero.passed && zero.failedAt === 1, "two misses on Level 1 open nothing");
   // Locked tools say what opens them instead of a New badge (ONB-12).
   const waits = T.toolWaits({ srs: {}, sandbox: false, mode: "th", ear: {} });
-  check(["decode", "sprint", "passport", "shadow"].every((k) => typeof waits[k] === "string" && waits[k].length > 5), "a fresh start lists what each locked tool waits for");
+  check(["decode", "sprint", "passport", "shadow", "loans"].every((k) => typeof waits[k] === "string" && waits[k].length > 5), "a fresh start lists what each locked tool waits for");
   eq(Object.keys(T.toolWaits({ srs: {}, sandbox: true, mode: "th", ear: {} })).length, 0, "Test mode waits for nothing");
   // The finish screen's next-review line (ONB-7).
   const at = new Date(2026, 10, 29, 13, 10).getTime();
@@ -2100,7 +2139,7 @@ export const render = () => renderToString(React.createElement(App));`);
   const { render } = await import(pathToFileURL(ssrOut).href);
   const version = /const APP_VERSION = "([^"]+)"/.exec(readFileSync(join(root, "SuvarnaKani.jsx"), "utf8"))[1];
   const screens = [["today"], ["learn"], ["me"], ["practice"], ...["dojo", "shadow", "talk", "bank"].map((s) => ["ear", s]), ["tracer"],
-    ...["reactor", "orbit", "bridge", "decode", "tonetaps", "sprint", "passport", "clock", "corral"].map((s) => ["lab", s]),
+    ...["reactor", "orbit", "bridge", "decode", "loans", "tonetaps", "sprint", "passport", "clock", "corral"].map((s) => ["lab", s]),
     ...["library", "decoder", "slicer", "street", "fonts", "ride"].map((s) => ["read", s])];
   // A learner well into the course: every item at Naga Adept, so sentences, patterns, production and trials all show.
   const deep = Object.fromEntries(T.courseItems("dual").map((i) => [i.id, { stage: 3, next: Date.now() + 86400000, ladder: null, grad: true, fsrs: { read: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 }, second: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 } } }]));
