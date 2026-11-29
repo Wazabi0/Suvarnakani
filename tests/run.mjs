@@ -2240,6 +2240,123 @@ for (const mode of ["th", "lo"]) {
   eq(T.loadPrefs({ nativeVoices: true, nativeOff: true }).nativeVoices, true, "turning them back on in Settings sticks");
 }
 
+// Wave 3, PR 5: the review log keeps why a card was missed (G1), pairs you mix up (G5), the load
+// ahead walks the whole ladder (G3), the Ledger's rows (G2, G6), the album (G7) and safe saving (K4).
+{
+  eq(JSON.stringify(T.reviewExtra({ stage: 2, relearn: true, ladder: 1 }, "th", { ms: 1234.4, reading: true, meaning: false, as: "g-to", typo: true }, "read")), JSON.stringify({ st: 2, sc: "th", ms: 1234, rl: 1, lad: 1, rd: 1, mn: 0, as: "g-to", typo: 1 }), "G1: a reading answer keeps time, stage, both parts and the card typed");
+  eq(JSON.stringify(T.reviewExtra({ stage: 3, ladder: null }, "lo", { kind: "tone", p: "rising", why: "mark" }, "second")), JSON.stringify({ st: 3, sc: "lo", k: "tone", p: "rising", why: "mark" }), "G1: a tone answer keeps the kind, the pick and the rule");
+  eq(JSON.stringify(T.reviewExtra(null, "dual", { dir: "hear-spell", pick: "g-ko" }, "spell")), JSON.stringify({ st: 0, sc: "dual", dir: "hear-spell", p: "g-ko" }), "G1: a spelling answer keeps the direction and the card picked");
+  check(JSON.stringify(T.reviewExtra({ stage: 3 }, "th", {}, "read")).length < 100, "G1: an entry stays small");
+  const it = (id) => T.courseItems("dual").find((x) => x.id === id);
+  eq(T.toneMissCode(it("mk-tho"), "mid"), "mark", "G1: a tone mark card missed is the mark rule");
+  eq(T.toneMissCode(it("s-maa-h"), "falling"), "lowShift", "G1: ม้า read falling misses the low-class shift");
+  eq(T.toneMissCode(it("s-maa-r"), "mid"), "silentH", "G1: หมา read mid misses the silent ห");
+  eq(T.toneMissCode(it("s-kaa"), "rising"), "class", "G1: กา read rising is a class slip");
+  eq(T.toneMissCode(it("s-kaa"), "low"), "liveDead", "G1: กา read low is a live/dead slip");
+  eq(T.toneMissCode(it("w-grammar-32"), "mid"), "exception", "G1: ก็ is said against its spelling");
+  eq(T.toneMissCode(it("s-kaa"), "mid"), null, "G1: a right tone has no rule");
+  eq(T.toneMissCode({ id: "x", tone: [] }, "mid"), null, "G1: a card with no tone has no rule");
+  check(Object.keys(T.TONE_RULES).length === 8, "G1: eight rule codes");
+  eq(T.typedAs(it("g-do"), "t")?.id, "g-to", "G1: ด read as t is logged as ต");
+  eq(T.typedAs(it("g-do"), "zzz"), null, "G1: a reading no card has is not a mix-up");
+
+  const now = Date.UTC(2026, 10, 29, 12);
+  const pairs = T.countPairs([
+    { t: now, id: "g-do", track: "confuse", g: 1, p: "g-to" }, { t: now, id: "g-to", track: "confuse", g: 1, p: "g-do" },
+    { t: now, id: "g-bo", track: "confuse", g: 1, p: "g-po" }, { t: now - 40 * 86400000, id: "g-bo", track: "confuse", g: 1, p: "g-po" },
+    { t: now, id: "g-bo", track: "read", g: 1 }, { t: now, id: "g-bo", track: "confuse", g: 1, p: "g-bo" },
+  ], now - 30 * 86400000);
+  eq(JSON.stringify(pairs), JSON.stringify([{ a: "g-do", b: "g-to", n: 2 }, { a: "g-bo", b: "g-po", n: 1 }]), "G5: pairs count both ways, inside the window, confusions only");
+  eq(T.pairKey("b", "a"), "a|b", "G5: a pair has one key");
+  check(T.isCardId("g-do") && !T.isCardId("rising"), "G5: only course cards make pairs");
+  const ko = it("g-do");
+  const before = T.confusables(ko, "th", 30);
+  T.personalPairs.set(T.pairKey("g-do", "g-ro"), 3);
+  const after = T.confusables(ko, "th", 30);
+  check(after.findIndex((o) => o.id === "g-ro") < Math.max(0, before.findIndex((o) => o.id === "g-ro")) || (before.findIndex((o) => o.id === "g-ro") === -1 && after.some((o) => o.id === "g-ro")), "G5: a pair you mixed up twice moves up the distractors");
+  T.personalPairs.clear();
+  const po = T.pairOptions(it("g-bo"), it("g-po"), "th");
+  check(po.length >= 2 && po.some((o) => o.id === "g-bo") && po.some((o) => o.id === "g-po"), "G5: a pair drill offers both cards");
+
+  // G3: a new card at its first rung comes back several times in a week; forecast saw it once.
+  const first = it("g-ko");
+  const fresh = { [first.id]: { stage: 1, next: now + 4 * 3600e3, ladder: 0, fsrs: {} } };
+  const load = T.projectLoad({ srs: fresh, mode: "th", days: 7, now });
+  check(load.main.reduce((a, b) => a + b, 0) >= 3, `G3: the ladder brings a new card back ${load.main.reduce((a, b) => a + b, 0)} times in 7 days`);
+  check(load.main.reduce((a, b) => a + b, 0) > T.forecast(fresh, now).reduce((a, b) => a + b, 0), "G3: the projection counts more than the next-due forecast");
+  const thOnly = T.courseItems("th").find((x) => !T.courseItems("lo").some((o) => o.id === x.id));
+  eq(T.projectLoad({ srs: { [thOnly.id]: { stage: 2, next: now + 3600e3, fsrs: {} } }, mode: "lo", days: 7, now }).total.reduce((a, b) => a + b, 0), 0, "G3: a Thai-only card doesn't come due in the Lao course");
+  const withLines = T.projectLoad({ srs: {}, sentSrs: { "s-x": { stage: 2, next: now + 3600e3, fsrs: {} }, __pnew: { x: 1 } }, prodSrs: { "v-x:th": { stage: 2, next: now + 3600e3, fsrs: { type: { S: 2, D: 5, last: now - 86400000, lapses: 0 } } }, "v-x:lo": { stage: 2, next: now + 3600e3, fsrs: {} } }, mode: "th", days: 7, now });
+  check(withLines.lines[0] === 1 && withLines.prod[0] === 1 && withLines.total[0] === 2, "G3: sentences and production join the load, in the course's script");
+
+  // G2/G6: the Ledger's rows.
+  const log = [
+    { t: now, id: "a", track: "read", g: 3, rd: 1, mn: 0, st: 3 }, { t: now, id: "a", track: "read", g: 1, rd: 0, mn: 0, st: 3 },
+    { t: now, id: "b", track: "read", g: 3, st: 1, lad: 1 }, { t: now, id: "a", track: "second", g: 1, k: "class", why: "class", st: 3 },
+    { t: now, id: "a", track: "second", g: 1, k: "tone", why: "mark", st: 3 }, { t: now, id: "a", track: "second", g: 1, k: "tone", why: "mark", st: 3 },
+    { t: now, id: "c", track: "spell", g: 3, dir: "hear-spell", st: 3 }, { t: now, id: "mid>low", track: "ear", g: 1 }, { t: now, id: "mid>mid", track: "ear", g: 3 },
+  ];
+  const rows = Object.fromEntries(T.recallRows(log).map((r) => [r.key, r]));
+  check(rows.read.n === 2 && rows.read.r === 1 && rows.read.an === 1, "G2: reading counts settled answers apart from the early steps");
+  check(rows.meaning.n === 2 && rows.meaning.r === 0, "G2: meaning has its own row");
+  check(rows.class.n === 1 && rows.tone.n === 2 && rows.listen.n === 1 && !rows.spell, "G2: tone, class and listening split out");
+  check(T.settledAnswer({ st: 3 }) && !T.settledAnswer({ st: 1 }) && !T.settledAnswer({ st: 3, rl: 1 }) && T.settledAnswer({}), "G2: settled means past the ladder and not a relearn (old entries count)");
+  const shares = T.toneRuleShares(log);
+  check(shares[0].code === "mark" && shares[0].n === 2 && Math.abs(shares[0].share - 2 / 3) < 1e-9, "G2: tone rules missed, most first, as shares");
+  const grid = T.earGrid(log);
+  check(grid.mid.low === 1 && grid.mid.mid === 1 && grid.low.mid === 0, "G2: the ear grid counts what each tone was heard as");
+  check(T.ruleMatch("lowShift", { cls: "low", mark: "ek" }) && !T.ruleMatch("lowShift", { cls: "mid", mark: "ek" }) && T.ruleMatch("mark", { cls: "mid", mark: "tho" }) && !T.ruleMatch("mark", { cls: "mid", mark: "none" }) && T.ruleMatch("class", { cls: "high", mark: "none" }), "G2: practise-a-rule picks syllables that use the rule");
+  const weak = T.weakSpots(log);
+  check(weak.length === 1 && weak[0].id === "a" && weak[0].part === "tone", "G6: the weak spot is the card, and the part that fails most");
+  const ms = T.weeklyAnswerMs([{ t: now, track: "read", ms: 3000, st: 3 }, { t: now, track: "read", ms: 1000, st: 3 }, { t: now, track: "read", ms: 2000, st: 3 }, { t: now, track: "read", ms: 9000, st: 1, lad: 1 }, { t: now - 8 * 86400000, track: "read", ms: 5000, st: 3 }], now, 4);
+  eq(JSON.stringify(ms), JSON.stringify([null, null, 5000, 2000]), "G6: weekly median answer time, settled cards only");
+  check(Array.isArray(T.slowLetters({})), "G6: no sprints, no slow letters");
+
+  // G7: the album.
+  const cards = T.albumCards("th", {}, false, {});
+  check(cards.some((c) => c.kind === "sign") && cards.some((c) => c.kind === "story") && !cards.some((c) => c.id === "sign:menu-today"), "G7: the album holds signs and stories, not the daily menu");
+  check(cards.every((c) => T.albumState(c) === "locked"), "G7: a new learner's album is all locked");
+  const deepSrs = Object.fromEntries(T.courseItems("th").map((i) => [i.id, { stage: 3, next: now + 86400000 }]));
+  const open = T.albumCards("th", deepSrs, false, {});
+  check(open.filter((c) => c.kind === "sign").every((c) => c.readable), "G7: with every letter met, every Thai sign opens");
+  check(!T.albumCards("th", deepSrs, false, {}, false).some((c) => c.kind === "sign" && c.readable), "G7: signs wait for Street Reader's level");
+  check(open.filter((c) => c.kind === "story").some((c) => c.readable), "G7: a deep learner can read a story");
+  const st = T.albumStamp({}, "sign:cafe", 12.34, "2026-11-29");
+  eq(JSON.stringify(st), JSON.stringify({ "sign:cafe": { day: "2026-11-29", secs: 12.3 } }), "G7: a stamp keeps the day and the time");
+  eq(T.albumStamp(st, "sign:cafe", 20, "2026-12-01"), st, "G7: a slower read leaves the stamp alone");
+  eq(JSON.stringify(T.albumStamp(st, "sign:cafe", 9, "2026-12-01")), JSON.stringify({ "sign:cafe": { day: "2026-11-29", secs: 9 } }), "G7: a faster read keeps the first day and the best time");
+  eq(T.albumState({ ...open[0], stamp: st["sign:cafe"] }), "read", "G7: a stamped card shows as read");
+  const reach = T.readReach("th", deepSrs, {});
+  check(reach.signs.open === reach.signs.all && reach.lines > 0.3 && reach.lines <= 1, `G7: what you can read now adds up signs, stories and ${Math.round(reach.lines * 100)}% of example lines`);
+  const some = Object.fromEntries(T.courseItems("th").slice(0, 120).map((i) => [i.id, { stage: 2, next: now + 86400000 }]));
+  const near = T.readReach("th", some, {}).near;
+  check(!near || (near.title && near.words.length > 0 && near.words.every((w) => w.text && w.meaning)), "G7: the closest story names its missing words");
+
+  // K4: saves wait for another window.
+  eq(T.backupReminder({ log: { "2026-11-27": { reviews: 5 }, "2026-11-28": { reviews: 5 } }, now }), null, "K4: no reminder in the first days");
+  check(T.backupReminder({ log: { "2026-11-26": { reviews: 5 }, "2026-11-27": { reviews: 5 }, "2026-11-28": { reviews: 5 } }, now })?.days === null, "K4: after 3 study days with no backup, a reminder");
+  const at = now - 20 * 86400000;
+  const busy = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [T.todayKey(now - i * 86400000), { reviews: 12 }]));
+  check(T.backupReminder({ at, log: busy, now })?.reviews === 180, "K4: 14 days and 150 reviews since the last backup asks");
+  eq(T.backupReminder({ at, log: { [T.todayKey(now)]: { reviews: 20 } }, now }), null, "K4: 20 days and few reviews waits");
+  check(T.backupReminder({ at: now - 31 * 86400000, log: {}, now })?.days === 31, "K4: a month after the last backup asks");
+  eq(T.backupReminder({ at: now - 31 * 86400000, snooze: now + 86400000, log: {}, now }), null, "K4: Later waits a week");
+  const store = {};
+  const prevWindow = globalThis.window;
+  globalThis.window = { localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } } };
+  T.noteLoadedRev();
+  eq(T.saveState({ a: 1 }), true, "K4: a save goes through");
+  eq(store["suvarnakani.v1.rev"]?.split(":")[0], "1", "K4: each save bumps the revision");
+  T.saveState({ a: 1 });
+  eq(store["suvarnakani.v1.rev"].split(":")[0], "1", "K4: an unchanged state isn't written again");
+  T.saveState({ a: 2 });
+  store["suvarnakani.v1.rev"] = "7:otherwin";
+  eq(T.saveState({ a: 3 }), "stale", "K4: another window's newer save stops this one");
+  eq(JSON.parse(store["suvarnakani.v1"]).a, 2, "K4: and this window's older copy isn't written over it");
+  check(T.checkStale(), "K4: the window stays stopped until it reloads");
+  globalThis.window = prevWindow;
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
@@ -2265,7 +2382,7 @@ export const render = () => renderToString(React.createElement(App));`);
   const version = /const APP_VERSION = "([^"]+)"/.exec(readFileSync(join(root, "SuvarnaKani.jsx"), "utf8"))[1];
   const screens = [["today"], ["learn"], ["me"], ["practice"], ...["dojo", "shadow", "talk", "bank"].map((s) => ["ear", s]), ["tracer"],
     ...["reactor", "orbit", "bridge", "decode", "loans", "tonetaps", "sprint", "passport", "clock", "corral"].map((s) => ["lab", s]),
-    ...["library", "decoder", "slicer", "street", "fonts", "ride"].map((s) => ["read", s])];
+    ...["album", "library", "decoder", "slicer", "street", "fonts", "ride"].map((s) => ["read", s])];
   // A learner well into the course: every item at Naga Adept, so sentences, patterns, production and trials all show.
   const deep = Object.fromEntries(T.courseItems("dual").map((i) => [i.id, { stage: 3, next: Date.now() + 86400000, ladder: null, grad: true, fsrs: { read: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 }, second: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 } } }]));
   const profiles = [["new", {}], ["deep", { srs: deep, garden: T.GARDEN_BEDS.map((b) => b.id), prefs: { production: true } }]];
