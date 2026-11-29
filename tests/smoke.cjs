@@ -91,7 +91,9 @@ async function session(browser, url, label, state, steps) {
     });
     const prefs = { toolsSeen: Object.fromEntries(TOOLS.map((t) => [t, true])) };
     for (const mode of ["th", "lo", "dual"]) {
-      const state = { onboarded: true, sandbox: true, mode, seenVersion: VERSION, prefs, srs: {} };
+      // Thai mode carries a few falling/high mix-ups, so Ear Dojo offers the focus drill (H4).
+      const ear = mode === "th" ? { confusions: { "falling>high": 5, "high>falling": 2 } } : undefined;
+      const state = { onboarded: true, sandbox: true, mode, seenVersion: VERSION, prefs, srs: {}, ...(ear ? { ear } : {}) };
       await session(browser, url, mode, state, async (page, step, label) => {
         for (const t of ["today", "learn", "practice", "read", "me"]) await step(`tab ${t}`, () => page.click(`[data-nav=${t}]`));
         await step("settings", async () => { await page.click('[aria-label="Settings"]'); await page.waitForTimeout(300); await page.keyboard.press("Escape"); });
@@ -119,6 +121,16 @@ async function session(browser, url, label, state, steps) {
         for (const r of READ) await step(`read ${r}`, () => page.getByRole("button", { name: r, exact: true }).first().click());
         // Real sign text (L1, L2, L5): abbreviations and times in the Decoder, written prices and dates, real spacing.
         if (mode === "th") {
+          await step("ear focus drill", async () => {
+            await page.click("[data-nav=practice]");
+            await page.click("[data-tool=dojo]");
+            const b = page.locator("[data-focus-start]");
+            if (!(await b.count())) { problems.push(`${label}: Ear Dojo offers no focus drill for a falling/high mix-up`); return; }
+            await b.click();
+            await page.waitForSelector("[data-focus]", { timeout: 3000 });
+            await page.locator("[data-focus] .grid button").first().click();
+            await page.waitForSelector("[data-focus-next]", { timeout: 2000 });
+          });
           await step("decoder signs", async () => {
             await page.click("[data-nav=read]");
             await page.getByRole("button", { name: "Decoder", exact: true }).first().click();
