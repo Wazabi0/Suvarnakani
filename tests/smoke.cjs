@@ -158,7 +158,7 @@ async function session(browser, url, label, state, steps) {
         }
         await step("daily session", async () => {
           await page.click("[data-nav=today]");
-          const b = page.locator("[data-start-session]").first();
+          const b = page.locator("[data-start-session]:visible").first();
           if (await b.count()) await b.click();
         });
       });

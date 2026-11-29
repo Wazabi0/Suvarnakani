@@ -1055,6 +1055,58 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq(T.practiceDirection({ stage: 1 }), "read", "new items practise reading");
 }
 
+// T3: the quick counts the Learn and Practice screens use agree with the full builders.
+{
+  const now = Date.now();
+  const course = T.courseItems("th");
+  for (const [label, srs] of [["fresh", {}], ["some started", Object.fromEntries(course.slice(0, 60).map((it, k) => [it.id, { stage: 1 + (k % 5), next: k % 3 ? now + 86400e3 : now - 1000 }]))]]) {
+    eq(T.practiceCount(course, srs, now), T.practicePool(course, srs, now, { size: Infinity }).length, `${label}: practiceCount matches the practice pool`);
+    eq(T.practiceCount(course, srs, now, 1), T.practicePool(course, srs, now, { level: 1, size: Infinity }).length, `${label}: practiceCount with a level filter matches`);
+    for (const sandbox of [false, true]) {
+      eq(T.decodeReady(srs, sandbox), T.decodeKit(srs, sandbox).ready, `${label}${sandbox ? " (test mode)" : ""}: decodeReady matches decodeKit`);
+      eq(T.sprintReady(srs, sandbox), T.sprintDecks(srs, sandbox, () => 0.5)[0].ready, `${label}${sandbox ? " (test mode)" : ""}: sprintReady matches the first sprint deck`);
+    }
+    check(T.knownLetters(srs, "th") === T.knownLetters(srs, "th"), `${label}: known letters are worked out once per save`);
+  }
+}
+
+// M3 and M1: inline accent colours and tier cards read in both themes.
+{
+  const lum = (h) => { const n = parseInt(h.slice(1, 7), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].reduce((a, c, i) => { const v = c / 255; return a + (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i]; }, 0); };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const accents = [...Object.values(T.COLORS), ...T.LEVELS.map((l) => l.accent), ...Object.values(T.TIER).map((t) => t.color), ...Object.values(T.CLASSES).map((c) => c.color), ...T.GARDEN_BEDS.map((b) => b.color).filter(Boolean), "#34D399", "#F43F5E"];
+  check(accents.length > 20, `accent list covers the app (${accents.length})`);
+  T.applyTonePalette("dark");
+  check(accents.every((c) => T.ink(c) === c), "at night ink() keeps every accent as it is");
+  T.applyTonePalette("light");
+  for (const c of new Set(accents)) {
+    const d = T.ink(c);
+    check(/^#[0-9A-F]{6}$/i.test(d) && ratio(d, T.PAPER) >= 4.5, `daylight ink for ${c} is ${d} at ${ratio(d, T.PAPER).toFixed(2)}:1 on paper (needs 4.5)`);
+  }
+  eq(T.ink(`${T.COLORS.gold}aa`), T.ink(T.COLORS.gold), "an accent with alpha gets the same daylight ink");
+  eq(T.ink("rgb(1 2 3)"), "rgb(1 2 3)", "non-hex colours pass through");
+  const goldHue = T.ink(T.COLORS.gold);
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(goldHue.slice(i, i + 2), 16));
+  check(r > g && g > b, `daylight gold stays amber (${goldHue})`);
+  for (const theme of ["dark", "light"]) {
+    T.applyTonePalette(theme);
+    for (const tier of ["glyph", "syllable", "vocab"]) {
+      const { background, color } = T.tierSurface(tier);
+      const stops = background.match(/#[0-9A-F]{6}/gi);
+      const worst = Math.min(...stops.map((s) => ratio(color, s)));
+      check(stops.length === 2 && worst >= 3.9, `${theme} ${tier} card: ink ${color} is at least ${worst.toFixed(2)}:1 on both stops`);
+    }
+  }
+  T.applyTonePalette("dark");
+  // Single letters show bigger than words, and stacked marks get room.
+  const course = T.courseItems("th");
+  const ko = course.find((i) => i.th === "ก");
+  eq(T.heroFit(ko, "th").size, "text-9xl", "a lone letter is a 9xl hero");
+  eq(T.heroFit(ko, "dual").size, "text-8xl", "a lone letter pair is an 8xl hero in Thai + Lao");
+  check(T.heroFit(course.find((i) => i.tier === "vocab" && [...i.th].length > 4), "th").size !== "text-9xl", "a word is not a 9xl hero");
+  eq(T.TIER.glyph.label, "Letters & signs", "plain tier names");
+}
+
 // 0.33: two-part reviews. English alone must not pass the reading; the meaning box takes English.
 {
   const all = [...T.courseItems("th"), ...T.courseItems("lo")];
@@ -1787,7 +1839,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq(T.etaText(now + 20 * H, now), "tomorrow ~14:00", "tomorrow");
   eq(T.etaText(new Date(2026, 11, 2, 21, 10).getTime(), now), "Wed ~21:00", "this week by weekday");
   eq(T.etaText(new Date(2026, 11, 9, 9, 0).getTime(), now), "Wed 9 Dec", "next week by date");
-  check(/^The guardian could be ready .+ if you do each review on time and take 3 more lessons\.$/.test(T.etaLine(eta, now)), `the gate line (${T.etaLine(eta, now)})`);
+  check(/^Your level test could be ready .+ if you do each review on time and take 3 more lessons\.$/.test(T.etaLine(eta, now)), `the gate line (${T.etaLine(eta, now)})`);
   const ready = {}; lvl1.forEach((i) => { ready[i.id] = { stage: 2 }; });
   eq(T.guardianEta(1, course, ready, T.unlockChain(course, ready), { now }), null, "no date once the guardian is ready");
   // Pace: days per level from the first lesson and each real pass; river and old-save passes time nothing.
