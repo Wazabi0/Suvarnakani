@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.66.0";
+const APP_VERSION = "0.67.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -4118,6 +4118,13 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.67.0", title: "Keep what you read", points: [
+    "Decoder: Keep this line. Give a line up to 80 characters a meaning, and a note on where you saw it if you like, and it becomes a card in your Sentence deck. The gap goes on the newest word you saved from it.",
+    "A word you save in the Decoder keeps the line you found it in, so its card asks for it in that line.",
+    "Street Reader has My signs: the lines you kept, with tap-for-meaning and the timer.",
+    "Stories list the words you looked up, with + Add to lessons for course words and Save word for the rest. A word you look up in three reads shows in your Ledger.",
+    "Settings › My words: paste a list from a tutor or a menu (word=meaning, one a line, with an example after ||), or copy yours out.",
+  ] },
   { v: "0.66.0", title: "Something to read from Level 1", points: [
     "Nine level stories, one for each script level, written only from the words of that level and the ones before it. After Level 1 you can already read Grandpa's fish.",
     "Today's story: once you know a few everyday words, the Library makes a new short story every day from words you know, with Mum, Uncle, the market, food and animals.",
@@ -6658,7 +6665,7 @@ function lessonOrder({ course, srs = {}, mode = "th", unlockedLevels, chain, box
   return queue;
 }
 
-function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, renderTool, onGoLearn, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null, setDrills }) {
+function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], lookups = {}, trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, renderTool, onGoLearn, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null, setDrills }) {
   const prefs = usePrefs();
   const course = useMemo(() => courseItems(mode), [mode]);
   const [trialRun, setTrialRun] = useState(null);
@@ -6825,7 +6832,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     setPracticeRun({ queue, directions: Object.fromEntries(queue.map((i) => [i.id, practiceDirection(srs[i.id], i, prefs.hearIt !== false)])) });
   };
   const ledgerProps = {
-    open: ledgerOpen, onClose: () => setLedgerOpen(false), log, srs, ear, mode, trials, sentSrs, prodSrs, drills,
+    open: ledgerOpen, onClose: () => setLedgerOpen(false), log, srs, ear, mode, trials, sentSrs, prodSrs, drills, lookups,
     onDrillPair: (pair) => { setLedgerOpen(false); setPairDrill(pair); },
     onPractiseIds: practiseIds,
     onPractiseRule: (code) => { setLedgerOpen(false); onPractice?.(`tonetaps:${code}`); },
@@ -7822,7 +7829,19 @@ function sentenceCards({ mode, saved = [], course = [], stageOf = () => 0, mined
     const s = storyText(story, script)[Number(i)];
     if (s) cards.push({ id: `lib-${m}`, script, words: s.tokens.map((tk) => tk.t), text: s.tokens.map((tk) => tk.t).join(""), tts: s.tokens.map((tk) => tk.tts || tk.t).join(" "), en: s.en });
   });
-  saved.filter((x) => x.meaning && (x.script || "th") === script).forEach((x) => cards.push({ id: `dw-${x.th}`, script, text: x.th, tts: script === "lo" ? laoToThai(x.th) : x.th, en: x.meaning, single: true }));
+  saved.filter((x) => x.meaning && (x.script || "th") === script).forEach((x) => {
+    const tts = script === "lo" ? laoToThai(x.th) : x.th;
+    // A kept line (L9, RWB-4): the gap goes on the newest saved word in it.
+    if (x.kind === "line") {
+      const words = x.words?.length ? x.words : [x.th];
+      const gap = saved.filter((y) => y.kind !== "line" && words.includes(y.th)).sort((a, b) => (b.at || 0) - (a.at || 0))[0]?.th;
+      cards.push({ id: `dl-${textKey(x.th)}`, script, words, ...(gap ? { gap } : {}), text: x.th, tts, en: x.meaning, single: words.length < 2, kept: true });
+      return;
+    }
+    // A saved word keeps the line it was found in, and its gap card uses that line.
+    const words = x.srcWords?.includes(x.th) && x.srcWords.length > 1 ? x.srcWords : null;
+    cards.push({ id: `dw-${x.th}`, script, text: x.th, tts, en: x.meaning, ...(words ? { words, gap: x.th, line: x.src } : { single: true }) });
+  });
   return cards;
 }
 function sentenceDirection(card, st) {
@@ -8706,7 +8725,7 @@ function LoadBars({ load, max, now }) {
   );
 }
 
-function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sentSrs = {}, prodSrs = {}, drills = {}, onDrillPair, onPractiseIds, onPractiseRule, onSprint }) {
+function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sentSrs = {}, prodSrs = {}, drills = {}, lookups = {}, onDrillPair, onPractiseIds, onPractiseRule, onSprint }) {
   const [reviews, setReviews] = useState([]);
   const [dayPick, setDayPick] = useState(null);
   useEffect(() => { if (open) readReviews(Date.now() - 90 * DAY).then(setReviews); }, [open]);
@@ -8880,6 +8899,25 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sen
           ) : <p className="mt-1 text-sm text-slate-400">None yet. A wrong spelling pick, a reading typed as another card, or a wrong sprint tap lands here.</p>}
           {pairs.length > 0 && <p className="mt-1 text-[11px] text-slate-500">A pair you mix up twice or more also comes up side by side in reviews and sprints.</p>}
         </section>
+        {(() => {
+          // Words you keep looking up in stories (RDG-9): three reads or more.
+          const again = lookupRepeats(lookups, mode === "dual" ? null : mode === "lo" ? "lo" : "th").slice(0, 12);
+          return again.length > 0 && (
+            <section data-ledger-lookups>
+              <div className={label}>Looked up again and again</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {again.map((x) => (
+                  <span key={`${x.script}:${x.t}`} data-lookup={x.t} className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-1">
+                    <span className="text-lg text-white" lang={x.script} style={{ fontFamily: FONT_STACKS.loop[x.script] }}>{x.t}</span>
+                    <span className="text-[11px] text-slate-400">{x.m}</span>
+                    <span className="text-[11px] tabular-nums text-amber-200">{x.n}×</span>
+                  </span>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-slate-500">Words you tapped in three or more story reads. Add them to your lessons, or save them, from the story.</p>
+            </section>
+          );
+        })()}
         <section data-ledger-weak>
           <div className={label}>Weak spots · 30 days</div>
           {weak.length || oldHard.length ? (
@@ -13638,13 +13676,15 @@ const STREET_MIN_SECS = 1.5;
 const REAL_SPACING_AT = 70;
 const streetBestOf = (b) => (Number.isFinite(b) && b >= STREET_MIN_SECS ? b : null);
 
-function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, lessonGate = null, pinned = [], onPin, startId = null, album = {}, onStamp }) {
+function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, lessonGate = null, pinned = [], onPin, startId = null, album = {}, onStamp, kept = [] }) {
   const [menuSeed, setMenuSeed] = useState(() => Math.floor(Date.now() / DAY));
   const gate = useMemo(() => letterGate(srs, mode, sandbox), [srs, mode, sandbox]);
-  const packs = useMemo(() => streetPacks(mode, menuSeed), [mode, menuSeed]);
-  const readyIds = useMemo(() => new Set(packs.filter((p) => packReady(p, gate)).map((p) => p.id)), [packs, gate]);
+  // My signs (RWB-4): lines kept in the Decoder come first, and are always open: you met them.
+  const mine = useMemo(() => keptPacks(kept, mode), [kept, mode]);
+  const packs = useMemo(() => [...mine, ...streetPacks(mode, menuSeed)], [mine, mode, menuSeed]);
+  const readyIds = useMemo(() => new Set(packs.filter((p) => p.mine || packReady(p, gate)).map((p) => p.id)), [packs, gate]);
   // Opens on the sign picked in the album, else the first open sign not yet stamped (G7).
-  const [pid, setPid] = useState(() => (startId && readyIds.has(startId) ? startId : (packs.find((p) => readyIds.has(p.id) && p.id !== "menu-today" && !album[`sign:${p.id}`]) || packs.find((p) => readyIds.has(p.id)))?.id));
+  const [pid, setPid] = useState(() => (startId && readyIds.has(startId) ? startId : (packs.find((p) => readyIds.has(p.id) && !p.mine && p.id !== "menu-today" && !album[`sign:${p.id}`]) || packs.find((p) => readyIds.has(p.id)))?.id));
   const prefs = usePrefs();
   const { particle } = prefs;
   const pack = politePack(packs.find((p) => p.id === pid && readyIds.has(p.id)) || packs.find((p) => readyIds.has(p.id)) || packs[0], particle);
@@ -13667,7 +13707,7 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
   const tokens = pack.lines.flat().map((t) => resolveToken(t, pack.script));
   const words = tokens.filter((t) => !t.price);
   const known = (t) => t.item && (srs[t.item.id]?.stage || 0) >= 1;
-  const knownPct = Math.round((words.filter(known).length / words.length) * 100);
+  const knownPct = words.length ? Math.round((words.filter(known).length / words.length) * 100) : 100;
   const realSpacing = pack.script === "th" && (spacingPick ?? knownPct >= REAL_SPACING_AT);
   const font = pack.script === "lo" ? '"Noto Sans Lao", "Phetsarath OT", sans-serif' : style.font || '"Kanit", "Noto Sans Thai", sans-serif';
   const selTok = sel != null ? tokens[sel] : null;
@@ -13680,7 +13720,7 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
     if (secs < STREET_MIN_SECS) return setTimer({ ...timer, quick: true });
     setTimer({ start: null, last: secs });
     logActivity?.({ signs: 1 });
-    if (pack.id !== "menu-today" && knownPct >= ALBUM_STAMP_AT * 100) onStamp?.(`sign:${pack.id}`, secs, { title: pack.title, glyph: tokensText(pack.lines[0], pack.script), script: pack.script, card: style.card, ink: style.ink, accent: style.accent, font });
+    if (pack.id !== "menu-today" && !pack.mine && knownPct >= ALBUM_STAMP_AT * 100) onStamp?.(`sign:${pack.id}`, secs, { title: pack.title, glyph: tokensText(pack.lines[0], pack.script), script: pack.script, card: style.card, ink: style.ink, accent: style.accent, font });
     const cur = streetBestOf(best[pack.id]);
     if (!cur || secs < cur) {
       setBest({ ...best, [pack.id]: secs });
@@ -13697,7 +13737,7 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 [&>*]:shrink-0">
         {[...packs.filter((p) => readyIds.has(p.id)), ...packs.filter((p) => !readyIds.has(p.id))].map((p) => readyIds.has(p.id) ? (
           <Chip key={p.id} active={p.id === pack.id} color="#FFB86B" onClick={() => setPid(p.id)}>
-            {p.title} <span className="text-xs opacity-70">{p.place}</span>
+            {p.mine && <span data-my-sign className="mr-1 rounded bg-amber-400/20 px-1 text-[10px] font-black uppercase text-amber-200">Mine</span>}{p.title} <span className="text-xs opacity-70">{p.place}</span>
           </Chip>
         ) : (
           <span key={p.id} data-pack-locked title="Has letters you haven't studied yet" className="whitespace-nowrap rounded-full border border-white/10 px-3 py-1.5 text-sm text-slate-500"><Lock size={11} className="mr-1 inline" />{p.title}</span>
@@ -17094,7 +17134,7 @@ function StoryCard({ story, label, script, srs, sandbox, library, near, fontFam,
   );
 }
 
-function LanternLibrary({ mode, font = "loop", srs, sandbox, library = {}, setLibrary, logActivity, startId = null, onStamp }) {
+function LanternLibrary({ mode, font = "loop", srs, sandbox, library = {}, setLibrary, logActivity, startId = null, onStamp, lessonGate = null, pinned = [], onPin, saved = [], setSaved }) {
   const script = mode === "lo" ? "lo" : "th";
   const prefs = usePrefs();
   const [openId, setOpenId] = useState(startId);
@@ -17104,7 +17144,7 @@ function LanternLibrary({ mode, font = "loop", srs, sandbox, library = {}, setLi
   const face = font === "street" ? "street" : "loop";
   const fontFam = storyFont(face, script);
   const story = openId === "today" ? today : LIBRARY.find((s) => s.id === openId);
-  if (story) return <StoryReader story={story} script={script} srs={srs} prefs={prefs} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={onStamp} startFace={face} sandbox={sandbox} onBack={() => setOpenId(null)} />;
+  if (story) return <StoryReader story={story} script={script} srs={srs} prefs={prefs} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={onStamp} startFace={face} sandbox={sandbox} lessonGate={lessonGate} pinned={pinned} onPin={onPin} saved={saved} setSaved={setSaved} onBack={() => setOpenId(null)} />;
   const cardProps = { script, srs, sandbox, library, near, fontFam };
   const levels = LIBRARY.filter((s) => s.level);
   const stories = LIBRARY.filter((s) => !s.level);
@@ -17181,7 +17221,24 @@ function StoryCheck({ questions, script, fontFam, onDone, onClose }) {
   );
 }
 
-function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivity, onBack, onStamp, startFace = "loop", sandbox = false }) {
+/** Keep a word met in a story (RDG-9): a course word joins your lessons, any other is saved with its line. */
+function KeepWord({ tk, script, srs, lessonGate, pinned = [], onPin, saved = [], setSaved, line = null }) {
+  const pill = "rounded-xl px-2.5 py-1 text-[11px]";
+  if (tk.item) {
+    if ((srs[tk.item.id]?.stage || 0) > 0) return <span className={`${pill} bg-emerald-500/15 text-emerald-300`}><Check size={12} className="mr-1 inline" />In your reviews</span>;
+    if (pinned.includes(tk.item.id)) return <span data-story-pinned className={`${pill} bg-amber-500/15 text-amber-200`}>Next in your lessons</span>;
+    const g = lessonGate ? lessonGate(tk.item) : { ok: false };
+    return g.ok
+      ? <button type="button" data-story-add onClick={() => onPin?.(tk.item.id)} className={`${pill} bg-amber-500 font-bold text-black`}>+ Add to lessons</button>
+      : <span data-story-locked className={`${pill} border border-white/10 text-slate-400`}><Lock size={11} className="mr-1 inline" />{g.why || "Not open yet"}</span>;
+  }
+  if (!setSaved || tk.num || tk.price) return null;
+  if (saved.some((x) => x.kind !== "line" && x.th === tk.t)) return <span className={`${pill} bg-emerald-500/15 text-emerald-300`}><Check size={12} className="mr-1 inline" />Saved</span>;
+  const save = () => setSaved((list) => (list.some((x) => x.kind !== "line" && x.th === tk.t) ? list : [...list, { th: tk.t, roman: tk.r || "", tone: tk.tone || [], script, meaning: tk.m || "", at: Date.now(), ...(line && line.words.includes(tk.t) && line.words.length > 1 ? { src: line.text, srcWords: line.words } : {}) }]));
+  return <button type="button" data-story-save onClick={save} className={`${pill} border border-amber-400/50 font-semibold text-amber-200`}>Save word</button>;
+}
+
+function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivity, onBack, onStamp, startFace = "loop", sandbox = false, lessonGate = null, pinned = [], onPin, saved = [], setSaved }) {
   const sentences = storyText(story, script);
   const faces = STORY_FACES[script];
   const [face, setFace] = useState(faces.includes(startFace) ? startFace : "loop");
@@ -17194,6 +17251,8 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
   const [, tick] = useState(0);
   const [toast, setToast] = useState("");
   const [checking, setChecking] = useState(null); // null, or { fromRead }
+  // Words tapped since the story opened (RDG-9), shown under the story with a way to keep each.
+  const [looked, setLooked] = useState([]);
   const playRef = useRef({ on: false });
   const key = `${story.readKey || story.id}:${script}`;
   const reads = realReads(library.reads?.[key]);
@@ -17234,7 +17293,7 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
     }
     setTimer(null);
     const cpm = Math.round(letters / (secs / 60));
-    setLibrary?.((l) => ({ ...l, reads: { ...(l.reads || {}), [key]: [...(l.reads?.[key] || []), { at: Date.now(), secs: Math.round(secs * 10) / 10, cpm, face }].slice(-20) } }));
+    setLibrary?.((l) => ({ ...l, reads: { ...(l.reads || {}), [key]: [...(l.reads?.[key] || []), { at: Date.now(), secs: Math.round(secs * 10) / 10, cpm, face }].slice(-20) }, ...(looked.length ? { lookups: noteLookups(l.lookups, looked, script) } : {}) }));
     logActivity?.({ reads: 1 });
     // The album stamps a read once 90% of the words are known (G7). Today's story isn't in the album.
     if (!story.frame && storyKnown(story, script, srs) >= ALBUM_STAMP_AT) onStamp?.(`story:${key}`, secs, { title: story.title, glyph: script === "lo" ? story.lo : story.th, script });
@@ -17261,6 +17320,12 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
   };
   const press = useRef(null);
   const selTok = sel ? sentences[sel[0]].tokens[sel[1]] : null;
+  // The line a word sits in, for a saved word's gap card. Draft Lao and today's story lend none.
+  const lineOf = (tk) => {
+    const s = canMine && sentences.find((x) => x.tokens.some((t) => t.t === tk.t));
+    return s ? { text: s.tokens.map((t) => t.t).join(script === "lo" ? " " : ""), words: s.tokens.map((t) => t.t) } : null;
+  };
+  const keepProps = { script, srs, lessonGate, pinned, onPin, saved, setSaved };
   return (
     <div className="space-y-4 pb-40" data-story-reader={story.readKey || story.id}>
       <button onClick={onBack} className="inline-flex items-center gap-1 text-sm text-slate-300"><ChevronLeft size={16} /> Library</button>
@@ -17292,7 +17357,7 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
               onPointerUp={() => clearTimeout(press.current)} onPointerLeave={() => clearTimeout(press.current)} onPointerMove={() => clearTimeout(press.current)}>
               <span className="select-none">
                 {s.tokens.map((tk, ti) => (
-                  <button key={ti} onClick={() => { setSel([si, ti]); getAudio().speakHumanVoice(tk.tts || tk.t, script === "lo" ? tk.t : undefined); }} className={`rounded ${sel && sel[0] === si && sel[1] === ti ? "bg-amber-400/30" : ""}`} style={{ color: "rgb(var(--sk-ink))" }}>
+                  <button key={ti} onClick={() => { setSel([si, ti]); if (!tk.num && !tk.price) setLooked((l) => (l.some((x) => x.t === tk.t) ? l : [...l, tk])); getAudio().speakHumanVoice(tk.tts || tk.t, script === "lo" ? tk.t : undefined); }} className={`rounded ${sel && sel[0] === si && sel[1] === ti ? "bg-amber-400/30" : ""}`} style={{ color: "rgb(var(--sk-ink))" }}>
                     <TintedWord text={tk.t} tones={script === "th" ? tk.tone : null} level={tk.item ? tintLevel(srs[tk.item.id]) : 0} enabled={prefs.tint && !tk.num} />
                   </button>
                 ))}
@@ -17303,6 +17368,21 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
           ))}
         </div>
       </Card>
+      {looked.length > 0 && (
+        <Card className="p-4" data-story-looked>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">You looked up</div>
+          <div className="mt-2 space-y-1.5">
+            {looked.map((tk) => (
+              <div key={tk.t} className="flex items-center gap-2">
+                <span className="text-xl text-white" lang={script} style={{ fontFamily: fontFam }}>{tk.t}</span>
+                <span className="min-w-0 flex-1 truncate text-xs text-slate-400">{tk.m}</span>
+                <KeepWord tk={tk} line={lineOf(tk)} {...keepProps} />
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-400">A word you look up in three reads shows in your Ledger.</p>
+        </Card>
+      )}
       {checking && <StoryCheck questions={questions} script={script} fontFam={fontFam} onDone={finishCheck} onClose={() => setChecking(null)} />}
       <p className="text-xs text-slate-400">
         Tap a word for its meaning.{canMine ? " Press and hold a sentence, or tap EN then + card, to add it to the Sentence deck." : story.frame ? " Today's story changes every day, so its lines don't join the Sentence deck." : " This Lao is a word-for-word draft, so its lines don't join the Sentence deck."}
@@ -17327,8 +17407,13 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
               <div className="truncate text-xs text-slate-300">{selTok.m}</div>
               {selTok.tone && <div className="mt-1 flex flex-wrap gap-1">{selTok.tone.map((tn, i) => <ToneBadge key={i} tone={tn} small />)}</div>}
             </div>
-            <button onClick={() => getAudio().speakHumanVoice(selTok.tts || selTok.t, script === "lo" ? selTok.t : undefined)} className="rounded-xl border border-white/10 p-2 text-slate-200" aria-label="Speak"><Volume2 size={16} /></button>
-            <button onClick={() => setSel(null)} className="-m-2 flex h-11 w-11 items-center justify-center text-slate-400" aria-label="Close"><X size={16} /></button>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <div className="flex items-center">
+                <button onClick={() => getAudio().speakHumanVoice(selTok.tts || selTok.t, script === "lo" ? selTok.t : undefined)} className="rounded-xl border border-white/10 p-2 text-slate-200" aria-label="Speak"><Volume2 size={16} /></button>
+                <button onClick={() => setSel(null)} className="-mr-2 flex h-11 w-11 items-center justify-center text-slate-400" aria-label="Close"><X size={16} /></button>
+              </div>
+              <KeepWord tk={selTok} line={lineOf(selTok)} {...keepProps} />
+            </div>
           </div>
         </div>
       )}
@@ -18023,6 +18108,109 @@ function ttsClean(s, script = "th") {
 /* ============================================================================
  * Decoder: paste any Thai or Lao and see how every syllable is read.
  * ========================================================================== */
+/* ---------------------------------------------------------------------------
+ * Keep what you read (L9: RWB-4, RDG-9, RWB-11). Saved words and kept lines share one list
+ * (decoderSaved): a word is { th, roman, tone, script, meaning, at, src?, srcWords? }, a kept line
+ * is { kind: "line", th, words, script, meaning, seen, at }. Both become Sentence-deck cards once
+ * they have a meaning.
+ * ------------------------------------------------------------------------- */
+const KEEP_MAX = 80;
+const scriptOfText = (t) => (/[຀-໿]/.test(t) && !/[ก-๛]/.test(t) ? "lo" : "th");
+/** The words of a line as the Decoder splits it, without the spaces. */
+function lineWords(text, script = scriptOfText(text)) {
+  const clean = (text || "").trim().slice(0, KEEP_MAX);
+  const toks = script === "lo" ? decodeLao(clean) : readSignText(clean).tokens;
+  return toks.map((t) => t.text).filter((t) => t && /\S/.test(t));
+}
+/** A source line's words with the saved word as one of them (split around it when the reader joins it to a neighbour). */
+function srcWordsFor(word, line, script = scriptOfText(line)) {
+  const src = (line || "").trim();
+  if (!src || src === word || [...src].length > KEEP_MAX || !src.includes(word)) return null;
+  const words = lineWords(src, script);
+  if (words.includes(word)) return words;
+  const k = src.indexOf(word);
+  return [src.slice(0, k).trim(), word, src.slice(k + word.length).trim()].filter(Boolean);
+}
+const readingOf = (word, script) => (script === "lo" ? laoReading(word) : readThai(word).filter((x) => !x.raw).map((x) => x.roman).join("-"));
+/**
+ * A pasted word list (RWB-11): one word a line, as word=reading=meaning, word=meaning,
+ * word<Tab>meaning or "word - meaning", with an example line after "||". A missing reading is
+ * read from the spelling. Lines that aren't a Thai or Lao word and a meaning are returned in bad;
+ * words the course already teaches are returned in course, as they come through lessons.
+ */
+function parseWordList(text, now = Date.now()) {
+  const words = [];
+  const bad = [];
+  const course = [];
+  (text || "").split(/\r?\n/).forEach((raw, n) => {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) return;
+    const [head, example = ""] = line.split("||").map((x) => x.trim());
+    const parts = (head.includes("\t") ? head.split("\t") : head.includes("=") ? head.split("=") : head.split(/\s+[-–—:]\s+/)).map((x) => x.trim()).filter(Boolean);
+    const word = parts[0] || "";
+    const script = /[຀-໿]/.test(word) ? "lo" : /[ก-๛]/.test(word) ? "th" : null;
+    if (!script || parts.length < 2 || /\s/.test(word) || /[A-Za-z]/.test(word)) { bad.push(n + 1); return; }
+    if (courseIdOf(word, script)) { course.push(word); return; }
+    const meaning = parts[parts.length - 1];
+    const roman = parts.length >= 3 ? parts[1] : readingOf(word, script);
+    const tone = script === "th" ? readThai(word).filter((x) => !x.raw).map((x) => x.tone) : [];
+    const srcWords = srcWordsFor(word, example, script);
+    words.push({ th: word, roman, tone, script, meaning, at: now + words.length, ...(srcWords ? { src: example, srcWords } : {}) });
+  });
+  return { words, bad, course };
+}
+/** The same text format back, for a tutor or another app. */
+function exportWordList(saved = []) {
+  return saved.filter((x) => x.kind !== "line").map((x) => `${x.th}=${x.roman || ""}=${x.meaning || ""}${x.src ? ` || ${x.src}` : ""}`).join("\n");
+}
+/** Imported words join the list; a word already there only fills in what it was missing. */
+function mergeSaved(list = [], words = []) {
+  let added = 0;
+  let updated = 0;
+  const out = [...list];
+  words.forEach((w) => {
+    const k = out.findIndex((x) => x.kind !== "line" && x.th === w.th);
+    if (k < 0) { out.push(w); added += 1; return; }
+    const was = out[k];
+    const next = { ...was, meaning: was.meaning || w.meaning, roman: was.roman || w.roman, ...(was.src || !w.src ? {} : { src: w.src, srcWords: w.srcWords }) };
+    if (next.meaning !== was.meaning || next.src !== was.src || next.roman !== was.roman) { out[k] = next; updated += 1; }
+  });
+  return { list: out, added, updated };
+}
+/** A kept line, ready to save: up to 80 characters with a meaning. */
+function keptLine(text, meaning, seen = "", now = Date.now()) {
+  const th = (text || "").trim().replace(/\s+/g, " ");
+  if (!th || [...th].length > KEEP_MAX || !meaning?.trim()) return null;
+  const script = scriptOfText(th);
+  return { kind: "line", th, words: lineWords(th, script), script, meaning: meaning.trim(), seen: seen.trim(), at: now };
+}
+/** "My signs" in Street Reader: kept lines as sign packs, with tap-gloss and the timer. */
+function keptPacks(saved = [], mode = "th") {
+  return saved.filter((x) => x.kind === "line" && (mode === "dual" || (x.script || "th") === mode)).map((x) => {
+    const words = (x.words?.length ? x.words : [x.th]).map((w) => w.replace(/=/g, "").replace(/^[#$]+/, "")).filter(Boolean);
+    return { ...parseSign({ id: `mine-${textKey(x.th)}`, script: x.script || "th", title: x.seen || "My sign", place: `Kept ${albumDay(todayKey(x.at))}`, style: "cafe", src: `${words.join(" ")} :: ${(x.meaning || "").replace(/::/g, ":")}` }), mine: true };
+  });
+}
+/** Words looked up in a story read (RDG-9): each counts once a read. */
+function noteLookups(lookups = {}, toks = [], script = "th", now = Date.now()) {
+  const next = { ...lookups };
+  const seen = new Set();
+  toks.forEach((tk) => {
+    if (!tk || tk.num || tk.price) return;
+    const key = tk.item ? tk.item.id : `${script}:${tk.t}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const was = next[key];
+    next[key] = { t: tk.t, m: tk.m || was?.m || "", script, ...(tk.item ? { id: tk.item.id } : {}), n: (was?.n || 0) + 1, at: now };
+  });
+  const keys = Object.keys(next);
+  if (keys.length > 300) keys.sort((a, b) => next[a].at - next[b].at).slice(0, keys.length - 300).forEach((k) => delete next[k]);
+  return next;
+}
+/** Words looked up in three or more reads, most first. */
+const LOOKUP_AGAIN = 3;
+const lookupRepeats = (lookups = {}, script = null) => Object.values(lookups).filter((x) => x.n >= LOOKUP_AGAIN && (!script || x.script === script)).sort((a, b) => b.n - a.n);
+
 const DECODER_EXAMPLES = ["ข้าวผัดกุ้ง", "ห้องน้ำอยู่ที่ไหน", "ร้านกาแฟเปิดกี่โมง", "ถ.สุขุมวิท ซ.11", "เปิด จ.-ศ. 08.30-16.30 น.", "29 พ.ย. 69", "ສະບາຍດີ", "ຕະຫຼາດເຊົ້າ"];
 const NUM_KIND_LABEL = { time: "Time", price: "Price", percent: "Per cent", year: "Year", date: "Date", phone: "Phone number", decimal: "Number", day: "Day of the month", number: "Number" };
 const isSignSpecial = (w) => w.kind === "abbr" || w.kind === "num";
@@ -18131,8 +18319,26 @@ function Decoder({ srs, initialText, onInspect, saved = [], setSaved }) {
   const romanOf = (w, sy) => romanize(sy.roman || "", prefs.roman);
   const course = courseItems(isLao ? "lo" : "th");
   const levelOf = (w) => (w.id ? tintLevel(srs[w.id]) : 0);
-  const isSaved = (w) => saved.some((x) => x.th === w.text);
-  const save = (w) => setSaved?.((list) => (list.some((x) => x.th === w.text) ? list : [...list, { th: w.text, roman: w.syllables.map((x) => x.roman).filter(Boolean).join("-"), tone: w.syllables.map((x) => x.tone).filter(Boolean), script: isLao ? "lo" : "th", at: Date.now() }]));
+  const isSaved = (w) => saved.some((x) => x.kind !== "line" && x.th === w.text);
+  // A saved word keeps the line it came from, so its card can ask for it in that line (RWB-4).
+  const save = (w) => setSaved?.((list) => {
+    if (list.some((x) => x.kind !== "line" && x.th === w.text)) return list;
+    const srcWords = srcWordsFor(w.text, text, isLao ? "lo" : "th");
+    return [...list, { th: w.text, roman: w.syllables.map((x) => x.roman).filter(Boolean).join("-"), tone: w.syllables.map((x) => x.tone).filter(Boolean), script: isLao ? "lo" : "th", at: Date.now(), ...(srcWords ? { src: text.trim(), srcWords } : {}) }];
+  });
+  const [keepMeaning, setKeepMeaning] = useState("");
+  const [keepSeen, setKeepSeen] = useState("");
+  useEffect(() => { setKeepMeaning(""); setKeepSeen(""); }, [text]);
+  const lineText = text.trim().replace(/\s+/g, " ");
+  const isKept = saved.some((x) => x.kind === "line" && x.th === lineText);
+  const keep = () => {
+    const line = keptLine(text, keepMeaning, keepSeen);
+    if (!line) return;
+    setSaved?.((list) => [...list.filter((x) => !(x.kind === "line" && x.th === line.th)), line]);
+    haptic("ok");
+  };
+  const savedWords = saved.filter((x) => x.kind !== "line");
+  const keptLines = saved.filter((x) => x.kind === "line");
   const readable = words.filter((w) => !w.other && w.kind !== "dash");
   const plainWords = readable.filter((w) => !isSignSpecial(w));
   const specials = readable.length - plainWords.length;
@@ -18196,11 +18402,50 @@ function Decoder({ srs, initialText, onInspect, saved = [], setSaved }) {
         </Card>
       )))}
 
-      {saved.length > 0 && (
+      {setSaved && readable.length > 0 && (
+        <Card className="space-y-2 p-4" data-keep-line>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Keep this line</div>
+          {[...lineText].length > KEEP_MAX ? (
+            <p className="text-sm text-slate-400">Lines up to {KEEP_MAX} characters can be kept. Shorten it to the part you want to learn.</p>
+          ) : isKept ? (
+            <p className="text-sm text-emerald-300" data-kept><Check size={14} className="mr-1 inline" />Kept. It's in your Sentence deck and under My signs in Street Reader.</p>
+          ) : (
+            <>
+              <input value={keepMeaning} onChange={(e) => setKeepMeaning(e.target.value)} placeholder="What it means (needed)" aria-label="What the line means" data-keep-meaning
+                className="w-full rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white outline-none focus:border-amber-400" />
+              <div className="flex gap-2">
+                <input value={keepSeen} onChange={(e) => setKeepSeen(e.target.value)} placeholder="Seen at (optional): the condo lift" aria-label="Where you saw it"
+                  className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-sm text-white outline-none focus:border-amber-400" />
+                <button type="button" onClick={keep} disabled={!keepMeaning.trim()} data-keep-save className="shrink-0 rounded-xl bg-amber-500 px-3 py-2 text-sm font-bold text-black disabled:opacity-40">Keep this</button>
+              </div>
+              <p className="text-[11px] text-slate-400">The whole line becomes a card in your Sentence deck, and shows under My signs in Street Reader.</p>
+            </>
+          )}
+        </Card>
+      )}
+
+      {keptLines.length > 0 && (
+        <Card className="p-4" data-kept-lines>
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Kept lines</div>
+          <div className="space-y-2">
+            {keptLines.map((x) => (
+              <div key={x.th} className="flex items-start gap-2 rounded-xl bg-white/[0.04] px-3 py-2">
+                <button type="button" onClick={() => setText(x.th)} className="min-w-0 flex-1 text-left">
+                  <span className="block text-xl text-white" lang={x.script} style={{ fontFamily: x.script === "lo" ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th }}>{x.th}</span>
+                  <span className="block text-xs text-slate-400">{x.meaning}{x.seen ? ` · ${x.seen}` : ""} · {albumDay(todayKey(x.at))}</span>
+                </button>
+                <button aria-label={`Remove ${x.th}`} onClick={() => setSaved((l) => l.filter((y) => !(y.kind === "line" && y.th === x.th)))} className="shrink-0 p-1 text-slate-400 hover:text-white"><X size={12} /></button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {savedWords.length > 0 && (
         <Card className="p-4">
           <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Saved words</div>
           <div className="flex flex-wrap gap-2">
-            {saved.map((x) => (
+            {savedWords.map((x) => (
               <span key={x.th} className="inline-flex w-full items-center gap-2 rounded-xl bg-white/[0.04] px-3 py-1.5">
                 <button onClick={() => setText(x.th)} className="shrink-0 text-xl text-white" style={{ fontFamily: x.script === "lo" ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th }}>{x.th}</button>
                 <span className="shrink-0 text-xs text-slate-400">{romanize(x.roman, prefs.roman)}</span>
@@ -18208,14 +18453,14 @@ function Decoder({ srs, initialText, onInspect, saved = [], setSaved }) {
                   defaultValue={x.meaning || ""}
                   placeholder="add a meaning"
                   aria-label={`Meaning of ${x.th}`}
-                  onBlur={(e) => { const m = e.target.value.trim(); setSaved((l) => l.map((y) => (y.th === x.th ? { ...y, meaning: m } : y))); }}
+                  onBlur={(e) => { const m = e.target.value.trim(); setSaved((l) => l.map((y) => (y.kind !== "line" && y.th === x.th ? { ...y, meaning: m } : y))); }}
                   className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-xs text-white outline-none focus:border-amber-400"
                 />
-                <button aria-label={`Remove ${x.th}`} onClick={() => setSaved((l) => l.filter((y) => y.th !== x.th))} className="shrink-0 text-slate-400 hover:text-white"><X size={12} /></button>
+                <button aria-label={`Remove ${x.th}`} onClick={() => setSaved((l) => l.filter((y) => y.kind === "line" || y.th !== x.th))} className="shrink-0 text-slate-400 hover:text-white"><X size={12} /></button>
               </span>
             ))}
           </div>
-          <p className="mt-2 text-xs text-slate-400">A saved word with a meaning becomes a card in your Sentence deck.</p>
+          <p className="mt-2 text-xs text-slate-400">A saved word with a meaning becomes a card in your Sentence deck, asked in the line you found it in. Settings › My words takes a whole list.</p>
         </Card>
       )}
       <p className="text-xs text-slate-400">Tip: point Google Lens at a sign, select the text, tap Share and choose SuvarṇaKani. It opens here.</p>
@@ -18597,6 +18842,41 @@ function BackupSettings({ getState, onBackedUp }) {
   );
 }
 
+/** Settings › My words (RWB-11): paste a list from a tutor or a menu, or copy yours out. */
+function MyWordsSetting({ saved = [], setSaved }) {
+  const [text, setText] = useState("");
+  const [note, setNote] = useState("");
+  const words = saved.filter((x) => x.kind !== "line").length;
+  const lines = saved.length - words;
+  const doImport = () => {
+    const { words: got, bad, course } = parseWordList(text);
+    const inCourse = course.length ? ` ${course.slice(0, 4).join(", ")}${course.length > 4 ? " and more" : ""} ${course.length === 1 ? "is" : "are"} already in the course, so ${course.length === 1 ? "it comes" : "they come"} through your lessons.` : "";
+    if (!got.length) { setNote(course.length ? inCourse.trim() : bad.length ? "No words read. Use one word a line: word=meaning, or word, a tab, then the meaning." : "Paste a list first."); return; }
+    const res = mergeSaved(saved, got);
+    setSaved(res.list);
+    setText("");
+    setNote(`Added ${res.added} word${res.added === 1 ? "" : "s"}${res.updated ? `, filled in ${res.updated}` : ""}.${bad.length ? ` Line${bad.length === 1 ? "" : "s"} ${bad.slice(0, 6).join(", ")} couldn't be read.` : ""} They're in your Sentence deck.${inCourse}`);
+  };
+  const doExport = () => {
+    const out = exportWordList(saved);
+    setText(out);
+    navigator.clipboard?.writeText?.(out).then(() => setNote("Copied, and shown above.")).catch(() => setNote("Shown above: select it and copy."));
+  };
+  return (
+    <SettingRow label="My words" hint="Words from a tutor, a phrasebook or a menu: one a line as word=meaning or word=reading=meaning (a tab works too). Add an example after ||. A missing reading is read from the spelling.">
+      <p className="mb-2 text-xs text-slate-300" data-my-words-count>{words} saved word{words === 1 ? "" : "s"}{lines ? ` and ${lines} kept line${lines === 1 ? "" : "s"}` : ""}.</p>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} spellCheck={false} aria-label="Word list" data-my-words-input
+        placeholder={"ลิฟต์=lift\nผ้าห่ม=phâa-hòm=blanket || ผ้าห่ม หนา\nขี้เกียจ\tlazy"}
+        className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-base text-white outline-none focus:border-amber-400" style={{ fontFamily: UI_FONT }} />
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="button" onClick={doImport} data-my-words-import className="rounded-xl bg-amber-500 px-3 py-2 text-sm font-bold text-black">Add these words</button>
+        <button type="button" onClick={doExport} disabled={!words} data-my-words-export className="rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200 disabled:opacity-40">Copy my words</button>
+      </div>
+      {note && <p className="mt-2 text-xs text-slate-300" data-my-words-note>{note}</p>}
+    </SettingRow>
+  );
+}
+
 function SettingsSheet({ open, onClose, s, getState, onReset, confirmReset }) {
   return (
     <Modal open={open} onClose={onClose} title="Settings">
@@ -18643,6 +18923,7 @@ function SettingsSheet({ open, onClose, s, getState, onReset, confirmReset }) {
           <OffOn label="Pitch numbers (33, 214)" on={!!s.prefs.pitchNumbers} onChange={(v) => s.setPref("pitchNumbers", v)} />
         </div>
       </SettingRow>
+      {s.setDecoderSaved && <MyWordsSetting saved={s.decoderSaved} setSaved={s.setDecoderSaved} />}
       <SettingRow label="Script first" hint="Learn the whole alphabet first, most-used letters first. A new letter card joins whenever fewer than 8 are still new. Words still wait for their letters.">
         <OffOn on={!!s.prefs.scriptFirst} onChange={(v) => s.setPref("scriptFirst", v)} data-script-first />
       </SettingRow>
@@ -19126,8 +19407,8 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "mekong") return <MekongPredictor mode={mode} font={font} bridge={bridge} setBridge={setBridge} sched={bridgeSched} setSched={setBridgeSched} logActivity={logActivity} srs={srs} sandbox={sandbox} introSeen={prefs.mekongIntro} onIntroSeen={() => setPrefs((p) => ({ ...p, mekongIntro: true }))} />;
     if (kind === "sprint") return <OneMinuteSprint mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} session={session} />;
     if (kind === "decode") return <SoundItOut mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} session={session} />;
-    if (kind === "sign") return <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} />;
-    if (kind === "story") return <LanternLibrary mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={stampAlbum} />;
+    if (kind === "sign") return <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} kept={decoderSaved} />;
+    if (kind === "story") return <LanternLibrary mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={stampAlbum} lessonGate={lessonGate} pinned={prefs.pinnedLessons || EMPTY_LIST} onPin={pinLesson} saved={decoderSaved} setSaved={setDecoderSaved} />;
     return null;
   };
 
@@ -19337,7 +19618,7 @@ function SuvarnaKaniApp({ boot }) {
 
       <main className="mx-auto max-w-6xl px-4 py-5">
         {["today", "learn", "me"].includes(tab) && (
-          <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
+          <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} lookups={library.lookups || EMPTY_MAP} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
             comeback={marks.comeback || null} setComeback={(c) => setMarks((m) => ({ ...m, comeback: c }))} welcomeBack={marks.welcomeBack || null}
             onWelcomeBack={(choice, since) => { if (choice === "spread") { shiftAway(since, Date.now()); setMarks((m) => ({ ...m, comeback: null, welcomeBack: todayKey() })); } else setMarks((m) => ({ ...m, welcomeBack: todayKey() })); }}
             renderTool={renderTool} backup={backupNote} setDrills={setDrills} onGoLearn={() => { setTab("learn"); window.scrollTo?.(0, 0); }} />
@@ -19408,10 +19689,10 @@ function SuvarnaKaniApp({ boot }) {
             {readTab === "decoder" && <Decoder srs={srs} initialText={sharedText} onInspect={setInspect} saved={decoderSaved} setSaved={setDecoderSaved} />}
             {readTab === "ride" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Ride the line" level={STREET_LEVEL} />}
             {readTab === "ride" && levelsOpen.has(STREET_LEVEL) && <RideTheLine mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} srs={srs} sandbox={sandbox} />}
-            {readTab === "library" && <LanternLibrary key={readStart || "list"} mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} startId={readStart} onStamp={stampAlbum} />}
+            {readTab === "library" && <LanternLibrary key={readStart || "list"} mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} startId={readStart} onStamp={stampAlbum} lessonGate={lessonGate} pinned={prefs.pinnedLessons || EMPTY_LIST} onPin={pinLesson} saved={decoderSaved} setSaved={setDecoderSaved} />}
             {readTab === "fonts" && <FontGauntlet mode={mode} srs={srs} stats={gauntlet} setStats={setGauntlet} />}
             {readTab === "street" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Street Reader" level={STREET_LEVEL} />}
-            {readTab === "street" && levelsOpen.has(STREET_LEVEL) && <StreetReader key={readStart || "first"} mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} startId={readStart} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} />}
+            {readTab === "street" && levelsOpen.has(STREET_LEVEL) && <StreetReader key={readStart || "first"} mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} startId={readStart} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} kept={decoderSaved} />}
           </>
         )}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-4 text-xs text-slate-400">
@@ -19434,7 +19715,7 @@ function SuvarnaKaniApp({ boot }) {
       <SettingsSheet
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        s={{ mode, setMode, font, setFont, sandbox, setSandbox, rate, setRate, muted, setMuted, dailyMinutes, setDailyMinutes, prefs, setPref, toggleVacation }}
+        s={{ mode, setMode, font, setFont, sandbox, setSandbox, rate, setRate, muted, setMuted, dailyMinutes, setDailyMinutes, prefs, setPref, toggleVacation, decoderSaved, setDecoderSaved }}
         getState={() => stateRef.current}
         onReset={resetProgress}
         confirmReset={confirmReset}
@@ -19473,4 +19754,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
