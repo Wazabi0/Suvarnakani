@@ -33,6 +33,28 @@ Progress is stored on the phone, per browser and per web address. Install from o
 For audio, set Settings → General management → Text-to-speech → Preferred engine to Speech Services by Google, then download Thai in that engine's settings.
 
 ## Changelog
+- **0.46.0**: Reviews and practice respect the schedule ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X1, X3, S10).
+  - `reviewDirection` treats reading and tone as one direction (the earlier of `read`/`second` counts). After a right review off the ladder, `scheduleItem` keeps the item away for at least `REVIEW_GAP_MS` (20 h), so a spelling turn no longer leaves the reading due.
+  - A track added to a known item starts from the reading's `S`/`D` as of now with no lapses (half `S` for a guess). Its first miss is not an item lapse: stage, rung, `lastMiss` and lapses stay, and the new track returns in about half a day.
+  - Off the ladder's real reviews, an item on the ladder keeps its due time even on a miss. A passport miss sets `relearn` on ladder items, so the next right review repeats the rung.
+  - `KeyboardDojo` writes only `kb.items` (its own FSRS memory, picked by `keyboardPick`), never `srs`. Gold replays of a passed trial (`run.replay`) change nothing.
+  - "I mistyped" (`typoMatch`, `data-review-typo`): once per card, for a typed reading or meaning within one or two edits of the item's own answer and not another item's answer. It grades the reading track Hard and logs `typo: 1`.
+  - Test mode (was "Unlock all levels", own Settings row) opens levels but no longer makes cards due early in reviews, sentences, patterns or production.
+- **0.45.0**: Never lose progress (Roadmap V K1, K2, K3, X5).
+  - `sanitizeState` repairs damaged saves.
+  - An unreadable save opens `RecoveryScreen` and blocks saving.
+  - `AppErrorBoundary` replaces a crashed screen with a recovery screen.
+  - `idbRequest` always settles.
+  - Backups carry `schema` and the review log. `readBackup` validates them and recomputes the summary. Restores keep an "undo" snapshot first.
+  - Snapshots are kept before updates, resets and restores, and when the day changes while the app is open.
+  - The service worker installs only a page whose `sk-build` meta matches. It deletes only its own caches and repairs a missing shell.
+  - Trial and passport fixes, and Start over now also clears trials, saved words and the review log.
+- **0.44.5**: CI safety net (Roadmap V T1, T2).
+  - Every screen is rendered in `npm test`, and `tests/smoke.cjs` runs a browser smoke test.
+  - Word Garden ids are pinned in `tests/garden-ids.json`.
+  - `package-lock.json` is committed, and `scripts/check-build.mjs` checks the committed build.
+  - Read-only build job and pinned actions.
+  - Content-Security-Policy in `dist/index.html`.
 - **0.44.4**: Native recordings off app-wide (Josh's call): `prefs.nativeVoices` defaults to false and `loadPrefs` turns it off once for existing saves (`nativeOff`). The pack and the Settings → Native speakers switch stay, so it can be turned back on. Voice Bank recordings still play.
 - **0.44.3**: `OneMinuteSprint` plays every card with the device voice (`synth: true` on the speakSequence entry skips Voice Bank and native clips). Before, 3 of 42 letters, 10 of 135 tone-mark syllables and nearly all words had native clips from rotating speakers.
 - **0.44.2**: Speech reliability. `speakSequence` is one async runner for clips and speech and returns a Promise (true when heard, false when cut off); `utter` keeps each utterance referenced (Chrome loses events of collected utterances), resumes a paused engine, retries once when nothing starts within 1.8 s, and caps the wait when `onend` never fires. `playUrl` gives up on a clip that hasn't started in 4 s (falls back to speech) and can be cancelled; `playOwn` plays your recordings after stopping other sound. Read aloud awaits each sentence; TakeAB and "Model then you" wait for the model. Daily plan: `PLAN_PRIORITY` fills the budget (reviews, trial, lessons, leech, ear, sprint, decode, prod), paused lessons cost 0, reviews counted at 12 s.

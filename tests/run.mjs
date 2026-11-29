@@ -383,6 +383,50 @@ for (const mode of ["th", "lo", "dual"]) {
   check(legacy.ladder === null, "items from before the ladder stay on FSRS until a miss");
   const sentence = T.scheduleItem({ stage: 1, next: 0 }, { read: 3 }, t0);
   check(sentence.ladder === null, "the sentence deck doesn't use the ladder");
+  // X1: a review finishes the item for the day, and the two directions take turns.
+  const D = 24 * H;
+  const known = { stage: 3, ladder: null, grad: true, next: t0 - H, fsrs: { read: { S: 12, D: 5, last: t0 - 14 * D, lapses: 2 }, second: { S: 12, D: 5, last: t0 - 14 * D, lapses: 0 } } };
+  eq(T.reviewDirection(known, null, false), "spell", "a known item with no spelling track gets a spelling turn");
+  const spelled = T.scheduleItem(known, { spell: 3 }, t0, { ladder: true });
+  check(spelled.next >= t0 + T.REVIEW_GAP_MS, `a right spelling turn doesn't leave the item due the same day (due in ${((spelled.next - t0) / H).toFixed(1)} h)`);
+  check(spelled.fsrs.spell.lapses === 0 && spelled.fsrs.spell.last === t0 && spelled.fsrs.spell.S === 12, "a new track starts from the reading's memory as of now, without its misses");
+  eq(T.reviewDirection(spelled, null, false), "read", "the next turn is the reading");
+  const toneOnlyDue = { ...known, fsrs: { ...known.fsrs, read: { S: 200, D: 5, last: t0, lapses: 0 }, spell: { S: 30, D: 5, last: t0 - 5 * D, lapses: 0 } } };
+  eq(T.reviewDirection(toneOnlyDue, null, false), "read", "a due tone track counts for the reading direction");
+  {
+    let it = known, t = t0, sameDay = 0, turns = 0;
+    const dirs = [];
+    while (t < t0 + 180 * D && turns < 60) {
+      const dir = T.reviewDirection(it, null, false);
+      dirs.push(dir);
+      it = T.scheduleItem(it, dir === "read" ? { read: 3, second: 3 } : { spell: 3 }, t, { ladder: true });
+      if (it.next - t < 20 * H) sameDay += 1;
+      turns += 1;
+      t = it.next;
+    }
+    eq(sameDay, 0, "a perfect learner never sees an item twice in a day");
+    check(dirs.length >= 4 && dirs.every((d, k) => d === (k % 2 ? "read" : "spell")), `directions alternate (got ${dirs})`);
+  }
+  // SRS-2: a first miss on a new skill keeps the word where it was.
+  const firstMiss = T.scheduleItem(known, { spell: 1 }, t0, { ladder: true });
+  check(firstMiss.stage === 3 && firstMiss.ladder === null && !firstMiss.lastMiss && firstMiss.fsrs.read.lapses === 2 && firstMiss.fsrs.spell.lapses === 0, "a first miss on a new skill keeps the stage, rung and miss count");
+  check(firstMiss.next > t0 + H && firstMiss.next < t0 + D, "...and brings the new skill back within a day");
+  const secondMiss = T.scheduleItem(firstMiss, { spell: 1 }, firstMiss.next, { ladder: true });
+  check(secondMiss.ladder === 1 && secondMiss.lastMiss, "a later miss on that skill is a real miss");
+  const guessed = T.scheduleItem(known, { spell: 2 }, t0, { ladder: true });
+  check(guessed.fsrs.spell.S === 6 && guessed.stage >= 2, "a guessed first answer starts the new skill at half the reading's memory");
+  // BUGR-4: outside reviews, a miss never moves an item on the ladder.
+  const rung = T.scheduleItem({ stage: 1, next: t0 + 30 * H, ladder: 3, fsrs: { read: { S: 2, D: 5, last: t0 - H, lapses: 0 } } }, { read: 1 }, t0);
+  check(rung.next === t0 + 30 * H && rung.ladder === 3, "a miss outside reviews leaves a ladder item's rung and due time alone");
+  const passportMiss = { stage: 1, ladder: 3, next: t0, relearn: true, fsrs: { read: { S: 2, D: 5, last: t0 - D, lapses: 0 } } };
+  const afterPassport = T.scheduleItem(passportMiss, { read: 3, second: 3 }, t0 + 2 * 60e3, { ladder: true });
+  check(afterPassport.ladder === 3 && !afterPassport.grad, "after a passport miss the next right review re-runs the rung instead of climbing");
+  // X3: Keyboard Dojo keeps its own memory and never serves the word just typed.
+  const words = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  for (let k = 0; k < 20; k += 1) check(T.keyboardPick(words, {}, "a").id !== "a", "the word just typed doesn't come straight back");
+  const kbItems = { a: { S: 10, D: 5, last: t0 }, b: { S: 10, D: 5, last: t0 } };
+  for (let k = 0; k < 10; k += 1) eq(T.keyboardPick(words, kbItems, null, t0 + H).id, "c", "an untyped word comes before ones typed today");
+  eq(T.keyboardPick([{ id: "a" }], {}, "a").id, "a", "with one word, it repeats");
   // Review order: recent misses and leeches first.
   const q = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
   for (let k = 0; k < 10; k += 1) {
@@ -512,7 +556,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq(T.prodDirection(deck["v-kin:th"]), "say", "after building comes saying");
   eq(deck.__day.n, 1, "today's production count goes up");
   eq(T.prodSession(cards, deck, now).queue.length, 0, "a card isn't due again straight away");
-  check(T.prodSession(cards, deck, now, true).due.length === 1, "sandbox makes started cards due");
+  eq(T.prodSession(cards, deck, now, true).due.length, 0, "test mode doesn't make started cards due early");
   const missed = T.prodAnswer(deck, cards[0], "say", 1, now + 1000);
   check(missed["v-kin:th"].stage === 1 && missed["v-kin:th"].next - (now + 1000) <= 10 * 60e3, "a miss comes back in ten minutes");
   check(missed.__new.n === 1, "a second answer on the same card isn't counted as new");

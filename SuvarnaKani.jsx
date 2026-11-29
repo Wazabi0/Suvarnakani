@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.45.0";
+const APP_VERSION = "0.46.0";
 
 const COLORS = {
   obsidian: "#0B0F19",
@@ -2187,6 +2187,9 @@ function stageFromStability(S) {
  * from before the ladder (no `ladder` field) stay on FSRS until their next miss. */
 const LADDER_HOURS = [4, 8, 24, 48];
 const RELEARN_MS = 10 * 60 * 1000;
+// A right answer off the ladder never brings the item back the same day, even when another of
+// its tracks (say the reading, after a spelling turn) is already overdue (X1).
+const REVIEW_GAP_MS = 20 * HOUR;
 
 /**
  * Schedule an item after an answer. `ratings` maps memory track to grade
@@ -2195,15 +2198,20 @@ const RELEARN_MS = 10 * 60 * 1000;
  */
 function scheduleItem(cur, ratings, now = Date.now(), { ladder: useLadder = false } = {}) {
   const fsrs = { ...(cur.fsrs || {}) };
-  // A track added to an item you already know (e.g. tone questions on words) starts
-  // from the read track's memory when answered right, instead of dragging the item back to stage 1.
+  // A track added to an item you already know (spelling, hear-it, tone questions on words) is a
+  // new skill, not a forgotten one. Answered right, it starts from the reading's memory as of now
+  // (never its misses), so the two directions alternate. Missed on its first try, it starts weak
+  // and comes back soon, but the item keeps its stage, rung and miss count (SRS-2).
+  const firstMiss = [];
   Object.entries(ratings).forEach(([track, g]) => {
-    if (g >= 3 && !fsrs[track] && fsrs.read) fsrs[track] = { ...fsrs.read };
+    if (!g || fsrs[track] || !fsrs.read) return;
+    if (g >= 2) fsrs[track] = { S: g >= 3 ? fsrs.read.S : fsrs.read.S / 2, D: fsrs.read.D, last: now, lapses: 0 }; // a guess starts at half
+    else if (g === 1) { fsrs[track] = { S: FSRS_W[0], D: fsrsInitD(1), last: now, lapses: 0 }; firstMiss.push(track); }
   });
-  Object.entries(ratings).forEach(([track, g]) => { if (g) fsrs[track] = fsrsUpdate(fsrs[track], g, now); });
+  Object.entries(ratings).forEach(([track, g]) => { if (g && !firstMiss.includes(track)) fsrs[track] = fsrsUpdate(fsrs[track], g, now); });
   const tracks = Object.values(fsrs);
   const weakest = Math.min(...tracks.map((t) => t.S));
-  const lapse = Object.values(ratings).includes(1);
+  const lapse = Object.entries(ratings).some(([track, g]) => g === 1 && !firstMiss.includes(track));
   let ladder = cur.ladder ?? null;
   let grad = !!cur.grad;
   if (useLadder) {
@@ -2216,13 +2224,16 @@ function scheduleItem(cur, ratings, now = Date.now(), { ladder: useLadder = fals
   if (useLadder) out.relearn = lapse;
   if (ladder != null) {
     // On the ladder: Lotus Seed until the top rung. A miss comes back for a same-session relearn after 10 minutes.
-    const next = lapse ? now + RELEARN_MS : useLadder ? now + LADDER_HOURS[ladder] * HOUR : cur.next;
+    // Anything but a real review leaves the rung's due time alone, misses included (BUGR-4).
+    const next = !useLadder ? cur.next : lapse ? now + RELEARN_MS : now + LADDER_HOURS[ladder] * HOUR;
     return { ...out, stage: 1, next };
   }
   const fromS = stageFromStability(weakest);
-  const stage = grad ? Math.max(2, fromS) : fromS;
+  const stage = firstMiss.length && !lapse && cur.stage ? cur.stage : grad ? Math.max(2, fromS) : fromS;
   // A lapse sends the item back for a same-session relearn after 10 minutes.
-  const next = stage >= 5 ? Infinity : lapse ? now + RELEARN_MS : Math.min(...tracks.map((t) => t.last + fsrsInterval(t.S) * DAY));
+  let next = stage >= 5 ? Infinity : lapse ? now + RELEARN_MS : Math.min(...tracks.map((t) => t.last + fsrsInterval(t.S) * DAY));
+  // After a first miss on a new skill, that skill comes back in about half a day, not the reading straight away.
+  if (useLadder && !lapse) next = Math.max(next, now + (firstMiss.length ? fsrsInterval(FSRS_W[0]) * DAY : REVIEW_GAP_MS));
   return { ...out, stage, next };
 }
 
@@ -2373,6 +2384,24 @@ function meaningMatch(item, input) {
     if (t.length === 4 && n.length === 4 && [...t].sort().join("") === [...n].sort().join("") && editDistance(t, n) === 1) return true;
     return slack > 0 && Math.abs(t.length - n.length) <= slack && editDistance(t, n) <= slack;
   });
+}
+/**
+ * "I mistyped" (S10): a missed answer that is a slip or two away from one of this item's own
+ * answers, and isn't another item's answer. `part` is "reading", "meaning" or "any" (one-box cards).
+ */
+function typoMatch(item, part, input, others = []) {
+  const norm = part === "meaning" ? stripArticle : normalizeAnswer;
+  const n = norm(input);
+  if (n.length < 2) return false;
+  const { readings, meanings } = answerSplit(item);
+  const targets = (part === "reading" ? readings : part === "meaning" ? meanings : [...readings, ...meanings]).map(norm).filter(Boolean);
+  const near = targets.some((t) => {
+    const slack = t.length >= 5 ? 2 : t.length >= 3 ? 1 : 0;
+    return slack > 0 && t !== n && Math.abs(t.length - n.length) <= slack && editDistance(t, n) <= slack;
+  });
+  if (!near) return false;
+  const taken = part === "reading" ? readingMatch : part === "meaning" ? meaningMatch : isCorrect;
+  return !others.some((o) => o.id !== item.id && taken(o, input));
 }
 /* ---------------------------------------------------------------------------
  * 0.34 (B2): aspiration and vowel length. Typing stays forgiving, but when a
@@ -2997,6 +3026,15 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.46.0", title: "Reviews that finish, practice that can't hurt", points: [
+    "A review now finishes the item for the day. A spelling or hear-it turn no longer leaves the reading due, so a word doesn't come straight back, and the reading and spelling directions take turns on later days.",
+    "The first time a word you know asks for its spelling or its sound, a miss no longer sends it back to Lotus Seed or counts toward making it a leech. That new skill just starts small and comes back in about half a day.",
+    "\"I mistyped\": when a typed reading or meaning is a slip or two from the right answer, and isn't another word's answer, one tap counts it as right (it comes back a little sooner). Once per card.",
+    "Keyboard Dojo keeps its own memory now. A wrong key never changes your reviews, and it no longer serves the same word over and over.",
+    "Going back for a gold stamp on a level you already passed can't cost you anything: misses there change nothing.",
+    "A miss in the Script passport makes the card due now, and the next right answer repeats its step on the ladder instead of climbing.",
+    "\"Unlock all levels\" is now Test mode, in its own row at the bottom of Settings. It opens every level but no longer makes every card due at once.",
+  ] },
   { v: "0.45.0", title: "Your progress is safer", points: [
     "If the app ever fails to open, it now shows a rescue screen instead of a blank page. From there you can restore an earlier copy, save your data as a file, or reload.",
     "A save with one damaged part no longer stops the app. The damaged part is repaired or left out, and the untouched original is kept under Settings → Backup.",
@@ -3799,8 +3837,8 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
         ) : (
           <div className="grid gap-3" data-trial-result="fail">
             <div className="flex gap-1.5">{Array.from({ length: run.lanterns }, (_, i) => <Lantern key={i} lit={false} />)}</div>
-            <div className="text-lg font-black text-white">{run.kind === "river" ? "The river turns you back" : "The guardian holds the gate"}</div>
-            <p className="text-sm text-slate-400">{run.kind === "river" ? "Nothing is lost. You can run the river again tomorrow." : `${missed.length === 1 ? "This one needs" : "These need"} more work. ${missed.length === 1 ? "It's" : "They're"} back on the 8-hour rung in your reviews, and the guardian returns once ${missed.length === 1 ? "it is" : "they are"} right there again.`}</p>
+            <div className="text-lg font-black text-white">{run.kind === "river" ? "The river turns you back" : run.replay ? "No gold this time" : "The guardian holds the gate"}</div>
+            <p className="text-sm text-slate-400">{run.kind === "river" ? "Nothing is lost. You can run the river again tomorrow." : run.replay ? "Nothing changed: your stamp and your reviews stay as they were. Try for gold again whenever you like." : `${missed.length === 1 ? "This one needs" : "These need"} more work. ${missed.length === 1 ? "It's" : "They're"} back on the 8-hour rung in your reviews, and the guardian returns once ${missed.length === 1 ? "it is" : "they are"} right there again.`}</p>
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-3">
               {missed.filter(Boolean).map((q, k) => (
                 <div key={k} className="grid grid-cols-[56px_1fr] items-center gap-3 border-t border-white/5 py-2 first:border-t-0">
@@ -4123,7 +4161,7 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
   const lessonBatch = Math.min(lessonQueue.length, dailyMinutes <= 5 ? 3 : 5);
   const lessonsPaused = (acc != null && acc < 0.8) || reviewCount >= 30;
   const steps = [
-    { id: "reviews", label: reviewCount ? `${reviewCount} review${reviewCount > 1 ? "s" : ""}` : "Reviews", short: reviewCount ? `${reviewCount} reviews` : "Reviews", min: Math.max(1, Math.ceil((reviewCount * 12) / 60)), done: reviewCount === 0, note: reviewCount === 0 ? (today.reviews ? `${today.reviews} done today` : "Nothing due") : null, onClick: onReviews, disabled: !reviewCount },
+    { id: "reviews", label: reviewCount ? `${reviewCount} review${reviewCount > 1 ? "s" : ""}` : "Reviews", short: reviewCount ? `${reviewCount} review${reviewCount > 1 ? "s" : ""}` : "Reviews", min: Math.max(1, Math.ceil((reviewCount * 12) / 60)), done: reviewCount === 0, note: reviewCount === 0 ? (today.reviews ? `${today.reviews} done today` : "Nothing due") : null, onClick: onReviews, disabled: !reviewCount },
   ];
   const earStep = { id: "ear", label: "Ear set", short: "Ear", min: 3, done: (today.ear || 0) >= EAR_DAILY_TRIALS, note: `${Math.min(today.ear || 0, EAR_DAILY_TRIALS)} / ${EAR_DAILY_TRIALS} trials`, tool: "ear" };
   // A ready Guardian Trial comes straight after reviews.
@@ -4385,11 +4423,15 @@ function leechOptions(item) {
   return shuffle([item, ...confusables(item)]);
 }
 
-/** Which direction to review: "spell" (sound → Thai) once an item is known, alternating by due date. */
+/**
+ * Which direction to review: "spell" (sound → Thai) once an item is known, alternating by due date.
+ * Reading and tone are answered together, so they are one direction and the earlier of the two counts (X1).
+ */
 function reviewDirection(st, item = null, hearIt = true) {
   if (!st || st.stage < 2 || !st.fsrs?.read) return "read";
   const due = (t) => t.last + fsrsInterval(t.S) * DAY;
-  const spell = !st.fsrs.spell || due(st.fsrs.spell) <= due(st.fsrs.read);
+  const readDue = Math.min(due(st.fsrs.read), st.fsrs.second?.S ? due(st.fsrs.second) : Infinity);
+  const spell = !st.fsrs.spell || due(st.fsrs.spell) <= readDue;
   return spell ? hearOrSpell(st, item, hearIt) : "read";
 }
 /**
@@ -4654,8 +4696,9 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   // Unstarted items in open levels still waiting on letters (shown under Lessons).
   const waitingCount = useMemo(() => course.filter((i) => unlockedLevels.has(i.level) && stageOf(i.id) === 0 && !chain.ready(i) && boxOpen(i) && (!i.garden || garden.includes(i.garden))).length, [course, unlockedLevels, chain, garden, boxes]); // eslint-disable-line react-hooks/exhaustive-deps
   const reviewQueue = useMemo(
-    () => course.filter((i) => { const s = srs[i.id]; return s && s.stage >= 1 && s.stage < 5 && (sandbox || s.next <= (prefs.vacation?.since ?? now)); }),
-    [srs, now, sandbox, course, prefs.vacation]
+    // Test mode opens levels but never brings a card due early, so the schedule stays real (IA-7).
+    () => course.filter((i) => { const s = srs[i.id]; return s && s.stage >= 1 && s.stage < 5 && s.next <= (prefs.vacation?.since ?? now); }),
+    [srs, now, course, prefs.vacation]
   );
   const reviewDirections = useMemo(() => Object.fromEntries(reviewQueue.map((i) => [i.id, reviewDirection(srs[i.id], i, prefs.hearIt !== false)])), [reviewQueue]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opened from the home-screen "Reviews" shortcut.
@@ -4678,7 +4721,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   // Production track (opt-in): words whose reading is at Naga Adept.
   const prodOn = !!prefs.production;
   const prodList = useMemo(() => (prodOn ? prodCards(course, srs, mode) : []), [prodOn, course, srs, mode]);
-  const prodToday = prodOn ? prodSession(prodList, prodSrs, now, sandbox) : null;
+  const prodToday = prodOn ? prodSession(prodList, prodSrs, now) : null;
   const prodClose = prodOn && !prodList.length ? course.filter((i) => i.tier !== "glyph" && stageOf(i.id) === 2).length : 0;
   const prodStep = prodToday && (prodToday.queue.length || prodToday.doneToday) ? (() => {
     const goal = Math.min(PROD_DAILY, prodToday.doneToday + prodToday.due.length + prodToday.fresh.length);
@@ -4707,7 +4750,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   };
 
   const answer = (id, correct, parts = {}) => {
-    const grade = (ok) => (ok == null ? null : ok ? (parts.guessed ? 2 : 3) : 1);
+    // "I guessed" and "I mistyped" count as Hard: right, but back a little sooner.
+    const grade = (ok, track) => (ok == null ? null : ok ? (parts.guessed || (parts.typo && track === "read") ? 2 : 3) : 1);
     setSrs((prev) => {
       const cur = prev[id] || { stage: 1, next: 0 };
       const stats = { read: [0, 0], second: [0, 0], ...(cur.stats || {}) };
@@ -4716,9 +4760,9 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       if (parts.second != null) stats.second = bump(stats.second, parts.second);
       if (parts.spell != null) stats.spell = bump(stats.spell || [0, 0], parts.spell);
       if (parts.meaning != null) stats.meaning = bump(stats.meaning || [0, 0], parts.meaning);
-      return { ...prev, [id]: { ...scheduleItem(cur, { read: grade(parts.read), second: grade(parts.second), spell: grade(parts.spell) }, Date.now(), { ladder: true }), stats } };
+      return { ...prev, [id]: { ...scheduleItem(cur, { read: grade(parts.read, "read"), second: grade(parts.second, "second"), spell: grade(parts.spell, "spell") }, Date.now(), { ladder: true }), stats } };
     });
-    ["read", "second", "spell"].forEach((k) => logReview(id, k, grade(parts[k])));
+    ["read", "second", "spell"].forEach((k) => logReview(id, k, grade(parts[k], k), k === "read" && parts.typo ? { typo: 1 } : undefined));
     logActivity({ reviews: 1, reviewsRight: correct ? 1 : 0 });
   };
 
@@ -4752,7 +4796,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     const prompts = buildTrial([n], mode, srs);
     if (!prompts.length) return;
     const replay = trialPassed(trials, mode, n);
-    setTrialRun({ kind: "trial", level: n, prompts, lanterns: TRIAL_LANTERNS, accent: lvl.accent, title: `Guardian Trial · Level ${n} · ${lvl.title}`, stampLevel: n, stampName: lvl.title,
+    setTrialRun({ kind: "trial", level: n, replay, prompts, lanterns: TRIAL_LANTERNS, accent: lvl.accent, title: `Guardian Trial · Level ${n} · ${lvl.title}`, stampLevel: n, stampName: lvl.title,
       passNote: replay ? "Stamp updated in your river passport." : nextLvl ? `Level ${nextLvl.n} is open: ${nextLvl.title}. ${nextLvl.sub}.` : "The last gate on the river is stamped." });
   };
   const startRiver = (target) => {
@@ -4770,7 +4814,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     logActivity({ drills: 1 });
     if (run.kind === "trial") {
       // A miss in a trial counts like a miss in reviews; right answers don't move the ladder.
-      if (missIds.length) setSrs((prev) => { const next = { ...prev }; missIds.forEach((id) => { if (next[id]?.stage > 0) next[id] = scheduleItem(next[id], { read: 1 }, now, { ladder: true }); }); return next; });
+      // Going back for gold on a level you already passed is optional, so its misses change nothing (GAM-2).
+      if (missIds.length && !run.replay) setSrs((prev) => { const next = { ...prev }; missIds.forEach((id) => { if (next[id]?.stage > 0) next[id] = scheduleItem(next[id], { read: 1 }, now, { ladder: true }); }); return next; });
       setTrials((prev) => {
         const key = trialKey(mode, run.level);
         const cur = prev[key] || {};
@@ -4906,7 +4951,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
         {prefs.placementAsk && !sandbox && <PlacementCard locked={COURSE_LEVELS.filter((l) => !unlockedLevels.has(l.n))} triedToday={riverTriedToday} onRun={(n) => { setPref?.("placementAsk", false); startRiver(n); }} onDismiss={() => setPref?.("placementAsk", false)} />}
         {prefs.vacation && <p className="rounded-2xl border border-cyan-400/30 bg-cyan-500/10 px-4 py-3 text-sm text-cyan-100" data-vacation-note>On vacation since {new Date(prefs.vacation.since).toLocaleDateString()}. Reviews are paused and your streak holds. Come back in Settings.</p>}
         {nextTool && <p className="px-1 text-sm text-slate-400" data-next-tool><Lock size={13} className="mr-1 inline text-slate-500" />Next to open: {nextTool.text}.</p>}
-        {sandbox && <p className="px-1 text-xs text-emerald-300">Sandbox is on: every level is open and all learned items are reviewable now.</p>}
+        {sandbox && <p className="px-1 text-xs text-emerald-300">Test mode is on: every level is open. Reviews still come due on their real schedule; Extra practice drills anything you've started.</p>}
         {modals}
       </div>
     );
@@ -5000,7 +5045,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
           <p className="mt-1 text-[11px] text-slate-500">Extra practice drills things you already know, weakest first. It never changes stages, due dates or levels.</p>
           <p className="mt-3 text-xs text-slate-400">
             {reviewQueue.length ? "Reviews are waiting." : nextReview ? `Next review in ${fmtWait(nextReview)}.` : "Finish a lesson to start reviews."}
-            {sandbox && " Sandbox is on: every level is open and all learned items are reviewable now."}
+            {sandbox && " Test mode is on: every level is open."}
           </p>
         </div>
         <div className="flex h-2 w-full">
@@ -5511,7 +5556,7 @@ function sentenceDirection(card, st) {
 function sentenceSession(cards, deck, now, sandbox) {
   const day = todayKey(now);
   const newToday = deck.__new?.day === day ? deck.__new.n : 0;
-  const due = cards.filter((c) => deck[c.id] && deck[c.id].stage < 5 && (sandbox || deck[c.id].next <= now));
+  const due = cards.filter((c) => deck[c.id] && deck[c.id].stage < 5 && deck[c.id].next <= now);
   const fresh = cards.filter((c) => !deck[c.id] && (sandbox || c.ready !== false)).slice(0, Math.max(0, SENTENCE_NEW_PER_DAY - newToday));
   return { due, fresh };
 }
@@ -5841,7 +5886,7 @@ function patternQuestion(card, reps = 0, rnd = Math.random) {
 function patternSession(cards, deck, now, sandbox) {
   const day = todayKey(now);
   const newToday = deck.__pnew?.day === day ? deck.__pnew.n : 0;
-  const due = cards.filter((c) => deck[c.id] && deck[c.id].stage < 5 && (sandbox || deck[c.id].next <= now));
+  const due = cards.filter((c) => deck[c.id] && deck[c.id].stage < 5 && deck[c.id].next <= now);
   const fresh = cards.filter((c) => !deck[c.id] && (sandbox || c.ready)).slice(0, Math.max(0, PATTERN_NEW_PER_DAY - newToday));
   return { due, fresh };
 }
@@ -5993,11 +6038,11 @@ function prodCards(course = [], srs = {}, mode = "th") {
 }
 
 /** Today's production queue: due cards first, then a few new ones, ten in all. */
-function prodSession(cards, deck = {}, now = Date.now(), sandbox = false) {
+function prodSession(cards, deck = {}, now = Date.now()) {
   const day = todayKey(now);
   const doneToday = deck.__day?.day === day ? deck.__day.n : 0;
   const newToday = deck.__new?.day === day ? deck.__new.n : 0;
-  const due = cards.filter((c) => deck[c.id] && deck[c.id].stage < 5 && (sandbox || deck[c.id].next <= now)).sort((a, b) => deck[a.id].next - deck[b.id].next);
+  const due = cards.filter((c) => deck[c.id] && deck[c.id].stage < 5 && deck[c.id].next <= now).sort((a, b) => deck[a.id].next - deck[b.id].next);
   const fresh = cards.filter((c) => !deck[c.id]).slice(0, Math.max(0, PROD_NEW_PER_DAY - newToday));
   const left = Math.max(0, PROD_DAILY - doneToday);
   return { due, fresh, doneToday, queue: [...due, ...fresh].slice(0, left || PROD_DAILY) };
@@ -6040,7 +6085,7 @@ function prodTiles(word, script, rng = Math.random) {
 const tileFace = (ch) => (COMBINING.test(ch) ? `◌${ch}` : ch);
 
 function ProductionCard({ on, onTurnOn, cards, deck, sandbox, script, closeCount = 0, onOpen }) {
-  const { due, fresh, doneToday } = prodSession(cards, deck, Date.now(), sandbox);
+  const { due, fresh, doneToday } = prodSession(cards, deck, Date.now());
   const started = cards.filter((c) => deck[c.id]).length;
   const counts = SRS_STAGES.map((_, k) => cards.filter((c) => (deck[c.id]?.stage || 0) === k && (k > 0 || !deck[c.id])).length);
   return (
@@ -6777,6 +6822,8 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const inputRef = useRef(null);
   const pending = useRef(null);
   const requeued = useRef(new Set());
+  const [typoUsed, setTypoUsed] = useState(false);
+  const others = useMemo(() => courseItems(mode), [mode]);
 
   // An answer is saved when the learner moves on, so "I guessed" can still
   // lower its rating. Closing mid-result saves it too.
@@ -6812,6 +6859,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
       setSlip(null);
       setPick(null);
       setTonePicks([]);
+      setTypoUsed(false);
       setScore({ right: 0, wrong: 0 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -6898,6 +6946,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     setSlip(null);
     setPick(null);
     setTonePicks([]);
+    setTypoUsed(false);
     setIdx(idx + 1);
   };
 
@@ -6969,6 +7018,27 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
       : kind === "tone" ? diagnoseTone(item, pick) : kind === "length" ? diagnoseLength(item, pick) : diagnoseClass(item, pick)
     : null;
   const allOk = phase === "result" && readOk && (!two || meaningOk) && secondOk !== false;
+  // "I mistyped" (S10): once per card, for a typed reading or meaning one slip from right. A wrong
+  // pick between puffed/plain or long/short is a choice, not a typo.
+  const slipWrong = !!slip?.pick && !!slip.options.find((o) => o.label === slip.pick && !o.right);
+  const typoParts = phase === "result" && !practice && !typoUsed && pending.current?.id === item?.id
+    ? (two
+      ? [readOk === false && !slipWrong && typoMatch(item, "reading", input, others) && "reading", meaningOk === false && typoMatch(item, "meaning", meaningInput, others) && "meaning"].filter(Boolean)
+      : readOk === false && typoMatch(item, "any", input, others) ? ["reading"] : [])
+    : [];
+  const fixTypo = () => {
+    const rOk = readOk || typoParts.includes("reading") || (!two && typoParts.length > 0);
+    const mOk = two ? meaningOk || typoParts.includes("meaning") : meaningOk;
+    const recall = rOk && (!two || !!mOk);
+    const sOk = pending.current.parts.second;
+    const ok = recall && (sOk == null || sOk);
+    if (ok) setScore((sc) => ({ right: sc.right + 1, wrong: Math.max(0, sc.wrong - 1) }));
+    pending.current = { ...pending.current, ok, parts: { ...pending.current.parts, read: recall, typo: true, ...(two ? { reading: rOk, meaning: !!mOk } : {}) } };
+    setReadOk(rOk);
+    if (two) setMeaningOk(mOk);
+    setTypoUsed(true);
+    haptic("ok");
+  };
   const missLabel = (() => {
     const parts = [!readOk && "reading", meaningMissed && "meaning", secondOk === false && (kind === "tone" ? "tone" : kind === "length" ? "length" : "class")].filter(Boolean);
     if (!parts.length) return "Correct";
@@ -7158,7 +7228,12 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
           )}
           {phase !== "second" && phase !== "slip" && (
             <div className="mt-4 flex gap-2" data-review-actions>
-              {allOk && !practice && (
+              {typoParts.length > 0 && (
+                <button type="button" onClick={fixTypo} data-review-typo className="rounded-2xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/5" title="Count it as right (it comes back a little sooner)">
+                  I mistyped
+                </button>
+              )}
+              {allOk && !practice && !typoUsed && (
                 <button type="button" onClick={() => next(true)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/5" title="Right, but you weren't sure: it will come back sooner">
                   I guessed
                 </button>
@@ -8456,7 +8531,7 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb }) {
     return (
       <div className="space-y-4">
         {modeBar}
-        <KeyboardDojo mode={mode} srs={srs} setSrs={setSrs} kb={kb} setKb={setKb} logActivity={logActivity} />
+        <KeyboardDojo mode={mode} srs={srs} kb={kb} setKb={setKb} logActivity={logActivity} />
       </div>
     );
   }
@@ -9712,7 +9787,7 @@ function LetterLock({ icon: Icon = Lock, title, sub, color, why, progress }) {
         <Lock size={22} className="mx-auto text-slate-400" />
         <p className="mt-2 text-sm text-slate-200">{why}</p>
         {progress && <p className="mt-1 text-xs text-slate-400">{progress}</p>}
-        <p className="mt-3 text-xs text-slate-500">Keep going with your lessons in the Shrine. Turning on "Unlock all levels" in Settings opens everything.</p>
+        <p className="mt-3 text-xs text-slate-500">Keep going with your lessons in the Shrine. Turning on Test mode in Settings opens everything.</p>
       </Card>
     </div>
   );
@@ -12027,7 +12102,8 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
     setDrills?.((d) => ({ ...d, passport: passportRecord(d.passport || {}, test, res) }));
     // Missed letter and vowel cards come due now; nothing else about their schedule changes.
     const ids = missed.map((a) => a.id).filter((id) => id && (srs[id]?.stage || 0) >= 1 && srs[id].stage < 5);
-    if (ids.length && setSrs && !sandbox) setSrs((prev) => { const next = { ...prev }; ids.forEach((id) => { next[id] = { ...next[id], next: Math.min(next[id].next || Infinity, Date.now()) }; }); return next; });
+    // An item on the ladder re-runs its rung instead of climbing on the next right answer (BUGR-4).
+    if (ids.length && setSrs && !sandbox) setSrs((prev) => { const next = { ...prev }; ids.forEach((id) => { next[id] = { ...next[id], next: Math.min(next[id].next || Infinity, Date.now()), ...(next[id].ladder != null ? { relearn: true } : {}) }; }); return next; });
     logActivity?.({ drills: 1 });
   };
   const testInfo = (id) => PASSPORT_TESTS.find((t) => t.id === id);
@@ -12771,15 +12847,21 @@ function dictationPool(mode, srs = {}) {
   return { script, words: started.length >= 4 ? started : all.filter((it) => it.level <= 3) };
 }
 
-function KeyboardDojo({ mode, srs = {}, setSrs, kb = {}, setKb, logActivity }) {
+/** The next word to type: one you haven't typed yet or whose typing is due, never the word just typed. */
+function keyboardPick(words = [], items = {}, exclude = null, now = Date.now()) {
+  const pool = words.length > 1 ? words.filter((it) => it.id !== exclude) : words;
+  const due = pool.filter((it) => { const t = items?.[it.id]; return !t?.S || t.last + fsrsInterval(t.S) * DAY <= now; });
+  const from = due.length ? due : pool;
+  return from[Math.floor(Math.random() * from.length)];
+}
+function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
   const pool = useMemo(() => dictationPool(mode, srs), [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const { script } = pool;
   const map = KEYMAPS[script];
-  const pick = useCallback(() => {
-    const due = pool.words.filter((it) => srs[it.id]?.fsrs?.spell && srs[it.id].next <= Date.now());
-    const from = due.length ? due : pool.words;
-    return from[Math.floor(Math.random() * from.length)];
-  }, [pool]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Typing keeps its own memory (kb.items), so a slip on the keyboard never moves a review (X3).
+  const kbRef = useRef(kb);
+  kbRef.current = kb;
+  const pick = useCallback((exclude = null) => keyboardPick(pool.words, kbRef.current.items, exclude), [pool]);
   const [item, setItem] = useState(() => pick());
   const [typed, setTyped] = useState("");
   const [shift, setShift] = useState(false);
@@ -12805,14 +12887,9 @@ function KeyboardDojo({ mode, srs = {}, setSrs, kb = {}, setKb, logActivity }) {
 
   const finish = (miss) => {
     const g = miss === 0 ? 3 : miss <= 2 ? 2 : 1;
-    const cur = srs[item.id];
-    if (cur && setSrs) {
-      setSrs((prev) => ({ ...prev, [item.id]: scheduleItem(prev[item.id], { spell: g }) }));
-      logReview(item.id, "spell", g, { from: "keys" });
-    }
     logActivity?.({ drills: 1 });
-    setKb?.((k) => ({ ...k, words: (k.words || 0) + 1, clean: (k.clean || 0) + (miss === 0 ? 1 : 0) }));
-    setDone({ g, scheduled: !!cur });
+    setKb?.((k) => ({ ...k, words: (k.words || 0) + 1, clean: (k.clean || 0) + (miss === 0 ? 1 : 0), items: { ...(k.items || {}), [item.id]: fsrsUpdate(k.items?.[item.id], g) } }));
+    setDone({ g });
     haptic(g >= 2 ? "ok" : "bad");
   };
   const press = (ch) => {
@@ -12830,7 +12907,7 @@ function KeyboardDojo({ mode, srs = {}, setSrs, kb = {}, setKb, logActivity }) {
       haptic("bad");
     }
   };
-  const next = () => { setItem(pick()); setTyped(""); setMisses(0); setBad(null); setDone(null); setShift(false); };
+  const next = () => { setItem(pick(item?.id)); setTyped(""); setMisses(0); setBad(null); setDone(null); setShift(false); };
   // A hardware keyboard set to Thai or Lao works too.
   useEffect(() => {
     const on = (e) => { if (e.key && [...e.key].length === 1 && keyFor(e.key, script)) { e.preventDefault(); press(e.key); } };
@@ -12860,7 +12937,7 @@ function KeyboardDojo({ mode, srs = {}, setSrs, kb = {}, setKb, logActivity }) {
         {done && (
           <div className="mt-3 flex items-center gap-3">
             <div className={`text-sm font-semibold ${done.g === 3 ? "text-emerald-300" : done.g === 2 ? "text-amber-300" : "text-rose-300"}`} data-kb-result>
-              {done.g === 3 ? "Spelled clean." : `${misses} wrong key${misses === 1 ? "" : "s"}.`} {done.scheduled ? "Saved to the spelling track." : "Practice only: start this word in the Shrine to schedule it."}
+              {done.g === 3 ? "Spelled clean." : `${misses} wrong key${misses === 1 ? "" : "s"}.`} Keyboard practice never changes your reviews.
             </div>
             <button data-kb-next onClick={next} className="ml-auto shrink-0 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-bold text-black">Next</button>
           </div>
@@ -13488,10 +13565,9 @@ function SettingsSheet({ open, onClose, s, getState, onReset, confirmReset }) {
           {[[100, "Normal"], [112, "Large"], [125, "Larger"]].map(([v, l]) => <Chip key={v} active={s.prefs.textSize === v} onClick={() => s.setPref("textSize", v)}>{l}</Chip>)}
         </div>
       </SettingRow>
-      <SettingRow label="Touch">
+      <SettingRow label="Haptics">
         <div className="flex flex-wrap gap-2">
           <Chip active={s.prefs.haptics} onClick={() => s.setPref("haptics", !s.prefs.haptics)}>{s.prefs.haptics ? "Haptics on" : "Haptics off"}</Chip>
-          <Chip active={s.sandbox} color="#34D399" onClick={() => s.setSandbox(!s.sandbox)}>{s.sandbox ? <><Unlock size={13} className="mr-1 inline" />All levels unlocked</> : <><Lock size={13} className="mr-1 inline" />Unlock all levels</>}</Chip>
         </div>
       </SettingRow>
       <SettingRow label="Audio">
@@ -13502,6 +13578,11 @@ function SettingsSheet({ open, onClose, s, getState, onReset, confirmReset }) {
       </SettingRow>
       <SettingRow label="Backup" hint="Progress lives in this browser at this web address. Back up before changing phones, browsers or the app's address.">
         <BackupSettings getState={getState} />
+      </SettingRow>
+      <SettingRow label="Test mode" hint="Opens every level, garden box and tool, for trying things out. Reviews still come due on their real schedule, and what you study here counts.">
+        <div className="flex flex-wrap gap-2" data-test-mode>
+          <Chip active={s.sandbox} color="#34D399" onClick={() => s.setSandbox(!s.sandbox)}>{s.sandbox ? <><Unlock size={13} className="mr-1 inline" />Test mode on</> : <><Lock size={13} className="mr-1 inline" />Test mode off</>}</Chip>
+        </div>
       </SettingRow>
       <SettingRow label="Start over" hint="Erases your progress, trials, saved words and review history. Settings and Voice Bank recordings stay, and a copy is kept under Backup, so a reset can be undone.">
         <button onClick={onReset} className={`rounded-xl border px-3 py-2 text-sm font-semibold ${confirmReset ? "border-rose-400/60 bg-rose-500/15 text-rose-200" : "border-white/10 text-slate-300"}`}>{confirmReset ? "Tap again to erase all progress" : "Reset progress"}</button>
@@ -14025,7 +14106,7 @@ function SuvarnaKaniApp({ boot }) {
             <Flame size={14} className={computeStreak(log) ? "text-amber-400" : "text-slate-500"} />{computeStreak(log)}
             <span className="ml-1 border-l border-white/10 pl-1.5 text-slate-400">{mode === "dual" ? "ไทย·ລາວ" : mode === "lo" ? "ລາວ" : "ไทย"}</span>
           </button>
-          {sandbox && <span title="All levels unlocked" className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-2 text-emerald-200"><Unlock size={14} /></span>}
+          {sandbox && <span title="Test mode: all levels open" className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-2 text-emerald-200"><Unlock size={14} /></span>}
           <button onClick={() => setSettingsOpen(true)} aria-label="Settings" className="relative rounded-xl border border-white/10 bg-white/5 p-2 text-slate-200 hover:bg-white/10">
             <Settings size={16} />
             {muted && <VolumeX size={10} className="absolute -right-1 -top-1 rounded-full bg-rose-500 p-0.5 text-white" />}
@@ -14152,4 +14233,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA };
+export const __test = { passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval };
