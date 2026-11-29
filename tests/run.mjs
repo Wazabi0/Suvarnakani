@@ -1320,7 +1320,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(T.PATTERNS.length >= 40, `about forty patterns (${T.PATTERNS.length})`);
   check(new Set(T.PATTERNS.map((p) => p.id)).size === T.PATTERNS.length, "pattern ids are unique");
   T.PATTERNS.forEach((p) => {
-    check(p.ex.length === 3 && p.name && p.note, `pattern ${p.id} has a name, a note and three examples`);
+    check(p.ex.length >= 3 && p.ex.length <= 4 && p.name && p.note, `pattern ${p.id} has a name, a note and three or four examples`);
     p.ex.forEach((e) => check(e.gap && e.words.includes(e.gap) && e.en && !/[\[\]]/.test(e.text), `pattern ${p.id}: "${e.text}" has its gap`));
   });
   const q = T.patternQuestion(T.patternCards()[0], 1, () => 0.3);
@@ -1335,8 +1335,12 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(all2.every((c) => c.ready), "every pattern opens once its words are learned");
   const s = T.patternSession(all2, {}, Date.now(), false);
   check(s.fresh.length === T.PATTERN_NEW_PER_DAY && s.due.length === 0, "three new patterns a day");
+  // GRM-3: the Little words bed alone opens nothing; with the first ten levels' words too, some patterns open.
   const onlyGrammar = T.patternCards((id) => (grammar.has(id) ? 2 : 0));
-  check(onlyGrammar.some((c) => c.ready), "learning the Little words bed opens some patterns");
+  check(onlyGrammar.every((c) => !c.ready), "the Little words bed alone doesn't open a pattern whose lines use words you haven't met");
+  const early = new Set(T.courseItems("th").filter((i) => i.level <= 10).map((i) => i.id));
+  const withEarly = T.patternCards((id) => (grammar.has(id) || early.has(id) ? 2 : 0));
+  check(withEarly.some((c) => c.ready) && withEarly.some((c) => !c.ready), `the Little words bed and Levels 1–10 open some patterns (${withEarly.filter((c) => c.ready).length}), not all`);
   // 0.52 (GRM-1, GRM-2, THC-8): the header doesn't give the answer, choices come from the same family,
   // and a word that is also right (ไหม for หรือเปล่า, เป็น for คือ) is never offered as wrong.
   T.PATTERNS.forEach((p) => check(p.label && !/[ก-๛]/.test(p.label) && p.family, `pattern ${p.id} has a Thai-free label and a family`));
@@ -2684,6 +2688,96 @@ for (const mode of ["th", "lo"]) {
     check(r.stops.every((s) => s.opts.every((o) => l2.ready(o.th))), `BTS at Level 2, ride ${n}: every sign uses met letters`);
   }
   eq([T.rideBestKey("th", "foot"), T.rideBestKey("lo", "foot"), T.rideBestKey("th", "th-mrt")], ["th", "lo", "th-mrt"], "bests keep their old keys on foot, one per train line");
+}
+
+// Wave 4, PR 6 (0.69): grammar that sticks (L11: GRM-3, GRM-5, GRM-6, GRM-8, GRM-9, GRM-10, GRM-11).
+{
+  let a6 = 5;
+  const rnd = () => (a6 = (a6 * 16807) % 2147483647) / 2147483647;
+  const byId = (id) => T.PATTERNS.find((p) => p.id === id);
+  const card = (id, stageOf) => T.patternCards(stageOf).find((c) => c.id === `pt-${id}`);
+  // GRM-6: the little words at the end are garden words with Lao, in the Little words bed's last box.
+  const ends = ["สิ", "ล่ะ", "เถอะ", "หรอก", "เหรอ", "เพิ่ง"].map((th) => T.GARDEN_ITEMS.find((i) => i.th === th));
+  check(ends.every((i) => i && i.garden === "grammar" && i.lo && i.thRoman && i.id.startsWith("w-particles-")), "สิ ล่ะ เถอะ หรอก เหรอ เพิ่ง are Little words cards with Lao");
+  const box = Math.max(...T.GARDEN_ITEMS.filter((i) => i.garden === "grammar").map((i) => i.box));
+  check(ends.every((i) => i.box === box), "in their own box at the end of the bed");
+  for (const id of ["na", "si", "la", "thoe", "rok", "roe"]) check(byId(id)?.family === "end", `pattern ${id} is in the end-of-line family`);
+  // GRM-8: the missing A1–A2 patterns, and a teaching order.
+  for (const id of ["mai-khoi", "phoeng", "mai-tong", "waa", "serial", "iik", "thuk", "kii", "khrai", "muean-kan", "nan"]) check(!!byId(id), `pattern ${id} exists`);
+  const staged = Object.values(T.PATTERN_STAGE).flat();
+  eq(staged.length, new Set(staged).size, "each pattern has one stage");
+  eq([...staged].sort(), T.PATTERNS.map((p) => p.id).sort(), "every pattern has a stage");
+  const allOpen = T.patternCards(() => 2);
+  const first = T.patternSession(allOpen, {}, Date.now(), false).fresh;
+  check(first.length === 3 && first.every((c) => c.stage === "A"), `new patterns start with stage A (${first.map((c) => c.id).join(" ")})`);
+  check(/หรือเปล่า|ใช่ไหม/.test(byId("rue-plao").note) && /บ้าน ฉัน/.test(byId("khong").note) && /please/.test(byId("duay").note), "the ไหม, ของ and ด้วย notes say the rest");
+  // GRM-3: gap words resolve through their parts, and a pattern opens on readable lines.
+  for (const p of T.PATTERNS) for (const e of p.ex) check(T.patternWordIds(e.gap).length > 0, `${p.id}: ${e.gap} is tied to course words`);
+  eq(T.patternWordIds("ไม่ได้").length, 2, "ไม่ได้ is ไม่ + ได้");
+  const grammar = new Set(T.GARDEN_ITEMS.filter((i) => i.garden === "grammar").map((i) => i.id));
+  const maiOnly = (id) => (grammar.has(id) ? 2 : 0);
+  check(!card("mai", maiOnly).ready, "ไม่ alone doesn't open its pattern while the lines' other words are new");
+  const words = (e) => T.patternWordIds(e.gap).concat(e.words.flatMap((w) => T.patternWordIds(w)));
+  const two = new Set([...T.PATTERNS.find((p) => p.id === "mai").ex.slice(0, 2).flatMap(words)]);
+  const s2 = (id) => (grammar.has(id) || two.has(id) ? 2 : 0);
+  const c2 = card("mai", s2);
+  check(c2.ready && c2.readable >= 2, "two readable lines open it");
+  const readableTexts = new Set(byId("mai").ex.filter((e) => T.exampleReadable(e, s2)).map((e) => e.text));
+  for (let r = 0; r < 12; r += 1) { const q = T.patternQuestion(c2, r, rnd, s2); check(readableTexts.has(q.text) || T.exampleReadable(q, s2), `review ${r} uses a readable line (${q.text})`); }
+  for (const p of T.PATTERNS) for (const e of T.patternExtras(p)) {
+    check(e.words.filter((w) => w === e.gap).length === 1 && e.words.length <= 5 && e.en, `${p.id}: extra line ${e.text} has its word once`);
+  }
+  check(T.patternExtras(byId("serial")).length === 0, "chained ไป / มA get no extra lines");
+  check(T.patternLines(card("mai"), () => 2).length > byId("mai").ex.length, "reviews top up with lines from elsewhere");
+  // GRM-5: same words, different meaning.
+  const khaoMaa = byId("mai").ex.find((e) => e.text === "เขาไม่มา");
+  const sib = T.patternSiblings(khaoMaa);
+  check(sib.length >= 5 && new Set(sib.map((x) => x.en)).size === sib.length && sib.every((x) => x.text !== khaoMaa.text), `เขา ไม่ มา has ${sib.length} lines with the same words`);
+  for (const p of T.PATTERNS) {
+    const kinds = T.patternKinds(p);
+    eq(kinds[0], "fill", `${p.id}: fill the gap comes first`);
+    const c = card(p.id);
+    for (let r = 0; r < kinds.length * 4; r += 1) {
+      const q = T.patternReview(c, r, rnd);
+      eq(q.kind, kinds[r % kinds.length], `${p.id} review ${r}: kinds rotate`);
+      if (q.kind === "which") check(q.opts.length >= 3 && new Set(q.opts).size === q.opts.length && q.opts.includes(q.answer) && (q.flip ? q.answer === q.text : q.answer === q.en), `${p.id} review ${r}: which one has ${q.opts.length} choices`);
+      if (q.kind === "reply") check(q.opts.length === 4 && new Set(q.opts).size === 4 && q.answer === T.PATTERN_REPLIES[q.text][0], `${p.id} review ${r}: pick the reply`);
+      if (q.kind === "build") {
+        check(q.tiles.length <= q.answer.length + 1 && q.answer.every((w) => q.tiles.some((t) => t.w === w)), `${p.id} review ${r}: every word is a tile`);
+        check(q.tiles.slice(0, q.answer.length).map((t) => t.w).join(" ") !== q.answer.join(" "), `${p.id} review ${r}: tiles aren't dealt in order`);
+        check(T.buildMatches(q.answer, q) && !T.buildMatches([...q.answer].reverse(), q), `${p.id} review ${r}: the line is right, reversed is wrong`);
+      }
+    }
+  }
+  const texts = new Set(T.PATTERNS.flatMap((p) => p.ex.map((e) => e.text)));
+  for (const [k, v] of Object.entries(T.PATTERN_REPLIES)) check(texts.has(k) && v.length === 4 && new Set(v).size === 4 && (v[0] !== "ใช่" || k.includes("ใช่ไหม")), `reply set ${k}: a pattern line, one right echo`);
+  const cards = [{ en: "I eat rice.", words: ["ฉัน", "กิน", "ข้าว"] }, { en: "I eat fish.", words: ["ฉัน", "กิน", "ปลา"] }, { en: "He eats rice.", words: ["เขา", "กิน", "ข้าว"] }, { en: "Cats are cute.", words: ["แมว", "น่ารัก"] }, { en: "Dogs run.", words: ["หมา", "วิ่ง"] }, { en: "It rains.", words: ["ฝนตก"] }];
+  const close = T.closeGlosses({ en: "I eat rice.", words: ["ฉัน", "กิน", "ข้าว"], text: "ฉันกินข้าว" }, cards, 2, rnd);
+  check(close.length === 2 && close.every((e) => ["I eat fish.", "He eats rice."].includes(e)), `sentence meanings offer the lines sharing most words (${close.join(" / ")})`);
+  // GRM-9: every pattern word turns up in at least three other lines.
+  const pool = T.examplePool("th");
+  const lex = T.thaiLexicon();
+  check(pool.some((x) => x.src === "pattern"), "pattern lines are in the example pool");
+  for (const g of new Set(T.PATTERNS.flatMap((p) => p.ex.map((e) => e.gap)))) {
+    const n = pool.filter((x) => x.src !== "pattern" && (lex.get(g)?.id ? x.words.some((w) => w.w === g) : x.words.map((w) => w.w).join("").includes(g))).length;
+    check(n >= 3, `${g} is in ${n} lines outside the pattern deck`);
+  }
+  const kwaa = T.itemIndex().byId.get(T.thaiLexicon().get("กว่า").id);
+  const ex = T.examplesFor(kwaa, "th", () => 2, 6);
+  check(ex.length && ex.findIndex((x) => x.src === "pattern") !== 0, "a word page shows its other lines before pattern lines");
+  // GRM-11: food counters and "this one / how many".
+  const corral = T.corralFor("th");
+  for (const c of ["แก้ว", "ขวด", "จาน", "ชิ้น", "คู่"]) check(corral.pens.some((p) => p[0] === c) && corral.items.filter((it) => it[3] === c).length >= 2, `the corral has a ${c} pen with two things in it`);
+  eq(T.corralGroup(corral.pens, "แก้ว"), ["แก้ว", "ขวด", "จาน", "ชิ้น", "คู่"], "food counters sort among themselves");
+  eq(T.corralGroup(corral.pens, "ตัว").length, 8, "the first eight pens stay together");
+  for (let n = 0; n < 20; n += 1) {
+    const it = corral.items[n % corral.items.length];
+    const r = T.corralThisRound(it, corral.pens, rnd);
+    check(r.opts.length === 4 && new Set(r.opts).size === 4 && r.opts.includes(r.answer) && r.answer === (r.how ? `${it[1]}กี่${it[3]}` : `${it[1]}${it[3]}นี้`), `this one / how many: ${r.answer}`);
+  }
+  const g4 = T.letterGate((() => { const s = {}; T.courseItems("th").filter((i) => i.level <= 4).forEach((i) => { s[i.id] = { stage: 1, next: 0 }; }); return s; })(), "th");
+  const early = T.corralFor("th", g4);
+  check(early.items.every((it) => early.pens.some((p) => p[0] === it[3])), "a thing waits for its pen's letters");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
