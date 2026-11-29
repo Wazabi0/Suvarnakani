@@ -2542,6 +2542,47 @@ for (const mode of ["th", "lo"]) {
   eq(T.sentenceCards({ mode: "th", mined: [`${T.frameStory(allTh, 20000).id}:0:th`] }).filter((c) => c.id.startsWith("lib-today")).length, 0, "today's story never joins the Sentence deck");
 }
 
+// Wave 4, PR 4 (0.67): keep what you read (L9: RWB-4, RDG-9, RWB-11).
+{
+  // RWB-4: a kept line becomes a sentence card, its gap on the newest saved word in it.
+  check(T.keptLine("x".repeat(81), "too long") === null && T.keptLine("ห้ามจอด", "") === null, "RWB-4: a kept line needs a meaning and 80 characters at most");
+  const kept = T.keptLine("  ห้ามจอด  หน้าประตู ", "No parking in front of the gate", "my condo", 5);
+  eq([kept.th, kept.words, kept.script, kept.seen], ["ห้ามจอด หน้าประตู", ["ห้าม", "จอด", "หน้า", "ประตู"], "th", "my condo"], "RWB-4: a kept line is tidied and split into words");
+  const saved = [kept, { th: "จอด", script: "th", meaning: "park", at: 9 }, { th: "ประตู", script: "th", meaning: "gate", at: 7 }, { th: "ซอย", script: "th", meaning: "lane", at: 3, src: "ซอย 11", srcWords: ["ซอย", "11"] }, { th: "ทอน", script: "th", at: 4 }];
+  const cards = T.sentenceCards({ mode: "th", saved });
+  const line = cards.find((c) => c.id.startsWith("dl-"));
+  check(line && line.gap === "จอด" && !line.single && line.en === "No parking in front of the gate", "RWB-4: the kept line's gap is the newest saved word in it");
+  const soi = cards.find((c) => c.id === "dw-ซอย");
+  check(soi && !soi.single && soi.gap === "ซอย" && soi.words.join(" ") === "ซอย 11", "RWB-4: a saved word is asked in the line it came from");
+  check(cards.find((c) => c.id === "dw-จอด")?.single && !cards.some((c) => c.id === "dw-ทอน"), "RWB-4: a word with no line stays a word card; no meaning, no card");
+  eq(T.srcWordsFor("ทอน", "ไม่ต้องทอน"), ["ไม่", "ต้อง", "ทอน"], "RWB-4: the source line is split as the Decoder reads it");
+  eq(T.srcWordsFor("ซอย", "ซอย"), null, "RWB-4: a word alone has no line");
+  const mine = T.keptPacks(saved, "th");
+  check(mine.length === 1 && mine[0].mine && mine[0].title === "my condo" && mine[0].glosses[0] === kept.meaning && mine[0].lines[0].length === 4, "RWB-4: a kept line shows under My signs");
+  eq(T.keptPacks(saved, "lo"), [], "RWB-4: Thai lines stay out of the Lao course's signs");
+  // RWB-11: a pasted word list.
+  const list = T.parseWordList("ลิฟต์=líf=lift || ลิฟต์ เสีย วันนี้\nผ้าห่ม\tblanket\nhello=bad\nຂີ້ຕົມ - mud\n# a note\nไปรษณีย์=post office\nขี้เกียจ — lazy", 1000);
+  eq(list.words.map((w) => [w.th, w.meaning, w.script]), [["ลิฟต์", "lift", "th"], ["ผ้าห่ม", "blanket", "th"], ["ຂີ້ຕົມ", "mud", "lo"], ["ขี้เกียจ", "lazy", "th"]], "RWB-11: word=reading=meaning, tabs and dashes all read");
+  eq(list.bad, [3], "RWB-11: a line with no Thai or Lao word is reported");
+  eq(list.course, ["ไปรษณีย์"], "RWB-11: a course word is left to the lessons");
+  check(list.words[0].roman === "líf" && list.words[1].roman === "phâa-hòm" && list.words[1].tone.join() === "falling,low", `RWB-11: a given reading is kept, a missing one read from the spelling (${list.words[1].roman} ${list.words[1].tone})`);
+  eq(list.words[0].srcWords, ["ลิฟต์", "เสีย", "วันนี้"], "RWB-11: an example after || becomes the word's line");
+  eq(T.parseWordList(T.exportWordList(list.words)).words.map((w) => [w.th, w.roman, w.meaning, w.src || ""]), list.words.map((w) => [w.th, w.roman, w.meaning, w.src || ""]), "RWB-11: export reads back as the same list");
+  const merged = T.mergeSaved([{ th: "ผ้าห่ม", script: "th", at: 1 }, kept], list.words);
+  check(merged.added === 3 && merged.updated === 1 && merged.list.find((x) => x.th === "ผ้าห่ม").meaning === "blanket" && merged.list.includes(kept), "RWB-11: importing fills in a word you had and keeps kept lines");
+  // RDG-9: a word looked up counts once a read; three reads put it in the Ledger.
+  const story = T.storyText(T.LIBRARY.find((x) => x.id === "market"), "th").flatMap((l) => l.tokens);
+  const tap = [story.find((t) => t.t === "แทน"), story.find((t) => t.t === "แทน"), story.find((t) => t.t === "ตลาด")];
+  let look = {};
+  for (let i = 0; i < 3; i += 1) look = T.noteLookups(look, tap, "th", 100 + i);
+  const again = T.lookupRepeats(look, "th");
+  check(again.length === 2 && again.every((x) => x.n === 3) && again.some((x) => x.t === "แทน" && x.m === "instead"), "RDG-9: each word counts once a read, and three reads list it");
+  check(look[story.find((t) => t.t === "ตลาด").item.id]?.id && T.lookupRepeats(look, "lo").length === 0, "RDG-9: course words are keyed by card, and by script");
+  let many = {};
+  for (let i = 0; i < 320; i += 1) many = T.noteLookups(many, [{ t: `w${i}`, m: "x" }], "th", i);
+  check(Object.keys(many).length === 300 && !many["th:w0"], "RDG-9: the look-up list keeps the newest 300 words");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
