@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.51.0";
+const APP_VERSION = "0.52.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -764,12 +764,12 @@ const CURRICULUM = withScriptSigns([
   // ---------------- Level 1: The Golden Monks ----------------
   { id: "g-ko", level: 1, tier: "glyph", th: "ก", lo: "ກ", thRoman: "k / g · kɔɔ kài", loRoman: "k · ko kai", meaning: "k sound · chicken (ไก่)", accept: ["k", "g", "ko", "gor", "gaw", "kokai", "gorgai", "chicken"], ttsTh: "กอ ไก่", ttsLo: "กอ ไก่", cls: "mid", tone: ["mid"],
     loop: "A loopless letter. Start at the little beak on the upper left, arch over the top, then drop the right leg.", mnemonic: "A Golden Monk bows to feed his chicken (ไก่). Calm and centred: the Mid tone.", street: "Street fonts keep the same silhouette, so ก is one of the easiest letters to read on signs.", trap: "ก vs ถ: ถ has a loop at its bottom-left foot. ก never does." },
-  { id: "g-cho", level: 1, tier: "glyph", th: "จ", lo: "ຈ", thRoman: "j (unaspirated ch) · jɔɔ jaan", loRoman: "ch/j · cho chok", meaning: "j sound · plate (จาน)", accept: ["j", "ch", "jo", "jor", "jaw", "jaan", "plate", "cup"], ttsTh: "จอ จาน", ttsLo: "จอ จอก", cls: "mid", tone: ["mid"],
+  { id: "g-cho", level: 1, tier: "glyph", th: "จ", lo: "ຈ", thRoman: "j (unaspirated ch) · jɔɔ jaan", loRoman: "ch/j · cho chok", meaning: "j sound · plate (จาน)", accept: ["j", "ch", "jo", "jor", "jaw", "jaan", "plate"], ttsTh: "จอ จาน", ttsLo: "จอ จอก", cls: "mid", tone: ["mid"],
     loop: "Head loop sits low on the right inside the curl. Start there, sweep up and round to the left, and finish the tail.", mnemonic: "The monk carries his alms plate (จาน) in a curling arm.", street: "In loopless fonts the inner loop becomes a short hook.", trap: "จ is easy to confuse with ร or ว in fast handwriting; จ curls back on itself.",
     bridge: "Lao name word differs: ຈອກ (cup) instead of จาน (plate)." },
   { id: "g-do", level: 1, tier: "glyph", th: "ด", lo: "ດ", thRoman: "d · dɔɔ dèk", loRoman: "d · do dek", meaning: "d sound · child (เด็ก)", accept: ["d", "do", "dor", "daw", "child", "kid"], ttsTh: "ดอ เด็ก", ttsLo: "ดอ เด็ก", cls: "mid", tone: ["mid"],
     loop: "The loop sits inside the bowl. Start at the loop, run down to the left foot, climb the left wall, arch over and come down on the right.", mnemonic: "A child (เด็ก) curled up asleep inside the temple bell.", street: "Loopless fonts turn it into an upside-down U with a slash; look for the smooth, un-notched roof.", trap: "ด vs ต: ต has a notch dipping into its roof. ด vs ค: ค's loop hangs off the straight left wall instead of a diagonal tail." },
-  { id: "g-to", level: 1, tier: "glyph", th: "ต", lo: "ຕ", thRoman: "t (unaspirated) · tɔɔ tào", loRoman: "t · to ta", meaning: "t sound · turtle (เต่า)", accept: ["t", "to", "tor", "taw", "turtle", "eye"], ttsTh: "ตอ เต่า", ttsLo: "ตอ ตา", cls: "mid", tone: ["mid"],
+  { id: "g-to", level: 1, tier: "glyph", th: "ต", lo: "ຕ", thRoman: "t (unaspirated) · tɔɔ tào", loRoman: "t · to ta", meaning: "t sound · turtle (เต่า)", accept: ["t", "to", "tor", "taw", "turtle"], ttsTh: "ตอ เต่า", ttsLo: "ตอ ตา", cls: "mid", tone: ["mid"],
     loop: "Same path as ด, plus a notch in the roof. Start at the inner loop.", mnemonic: "The turtle (เต่า) has a dent in its shell: that notch is ต.", street: "The roof notch survives in street fonts, so read the top edge.", trap: "ต = ด + notched roof.", bridge: "Lao name word: ຕາ (eye)." },
   { id: "g-bo", level: 1, tier: "glyph", th: "บ", lo: "ບ", thRoman: "b · bɔɔ bai-mái", loRoman: "b · bo bae", meaning: "b sound · leaf (ใบไม้)", accept: ["b", "bo", "bor", "baw", "leaf", "goat"], ttsTh: "บอ ใบไม้", ttsLo: "บอ แบ้", cls: "mid", tone: ["mid"],
     loop: "Head loop at top-left. Drop the left wall, run along the flat floor, rise up the right wall.", mnemonic: "A leaf-shaped alms bowl (ใบไม้) with a flat bottom.", street: "Loopless: a plain U with a flat floor.", trap: "บ vs ป: ป's right wall shoots above the line. บ vs น: น ends in a curled tail.", bridge: "Lao name word: ແບ້ (goat)." },
@@ -829,8 +829,8 @@ const CURRICULUM = withScriptSigns([
     loop: "Head loop top-left. Down the left wall, up to a LOW inner peak, down, then up the right wall.", mnemonic: "A bee (ผึ้ง) buzzing low over the flowers: the inner peak stays low.", street: "Loopless ผ looks like a W whose middle stops halfway.", trap: "ผ vs พ: พ's inner peak climbs all the way to the top. Add a tall tail and you get ฝ / ฟ." },
   { id: "g-pho2", level: 3, tier: "glyph", th: "พ", lo: "ພ", thRoman: "ph · phɔɔ phaan", loRoman: "ph · pho phu", meaning: "ph sound · offering tray (พาน)", accept: ["ph", "p", "pho", "phor", "phaw", "tray", "mountain"], ttsTh: "พอ พาน", ttsLo: "พอ พู", cls: "low", tone: ["mid"],
     loop: "Head loop top-left. Same path as ผ, but the inner peak reaches the full height, like a W.", mnemonic: "The offering tray (พาน) is stacked tall to the top.", street: "Loopless พ is a clean W.", trap: "ผ (high, low peak) vs พ (low class, tall peak).", bridge: "Lao name word: ພູ (mountain)." },
-  { id: "g-ro", level: 3, tier: "glyph", th: "ร", lo: "ຮ", thRoman: "r · rɔɔ rʉa", loRoman: "h · ho heuan", meaning: "Thai r ↔ Lao h", accept: ["r", "h", "ro", "ror", "raw", "boat", "house"], ttsTh: "รอ เรือ", ttsLo: "ฮอ เฮือน", cls: "low", tone: ["mid"],
-    loop: "Thai ร: loop top-right, then down the hook. Lao ຮ: loop and an open belly.", mnemonic: "The boat (เรือ) crosses the Mekong and becomes a house (ເຮືອນ): r turns into h.", street: "Loopless ร looks like a 5 without its top bar.", trap: "Thai ร vs ธ vs ว.", bridge: "Native Thai ร usually becomes Lao ຮ (รัก ↔ ຮັກ), but often ລ in other words (รถ ↔ ລົດ). Lao has ຣ too, used mostly for names and loans." },
+  { id: "g-ro", level: 3, tier: "glyph", th: "ร", lo: "ຮ", thRoman: "r · rɔɔ rʉa", loRoman: "h · ho heuan", meaning: "r sound · boat (เรือ)", accept: ["r", "h", "ro", "ror", "raw", "boat"], ttsTh: "รอ เรือ", ttsLo: "ฮอ เฮือน", cls: "low", tone: ["mid"],
+    loop: "Thai ร: loop top-right, then down the hook. Lao ຮ: loop and an open belly.", mnemonic: "The boat เรือ crosses the Mekong and comes out as ເຮືອ: r turns into h.", street: "Loopless ร looks like a 5 without its top bar.", trap: "Thai ร vs ธ vs ว.", bridge: "Native Thai ร usually becomes Lao ຮ (รัก ↔ ຮັກ), but often ລ in other words (รถ ↔ ລົດ). Lao has ຣ too, used mostly for names and loans." },
   { id: "g-lo", level: 3, tier: "glyph", th: "ล", lo: "ລ", thRoman: "l · lɔɔ ling", loRoman: "l · lo ling", meaning: "l sound · monkey (ลิง)", accept: ["l", "lo", "lor", "law", "monkey"], ttsTh: "ลอ ลิง", ttsLo: "ลอ ลีง", cls: "low", tone: ["mid"],
     loop: "Loop low on the left, round over the top, and a short drop on the right.", mnemonic: "The monkey (ลิง) swings round the branch.", street: "Loopless ล and ส can blur; ส keeps a top-right flick.", trap: "ล vs ส vs ศ.", bridge: "Lao name word: ລີງ (monkey), same word." },
   { id: "s-maa-r", level: 3, tier: "syllable", th: "หมา", lo: "ໝາ", thRoman: "mǎa", loRoman: "maa", meaning: "dog", accept: ["maa", "ma", "dog"], ttsTh: "หมา", ttsLo: "หมา", tone: ["rising"], parts: { cls: "low", live: true, long: true, mark: "none", hn: true },
@@ -885,7 +885,7 @@ const CURRICULUM = withScriptSigns([
   { id: "s-kae", level: 5, tier: "syllable", th: "แกะ", lo: "ແກະ", thRoman: "kɛ̀", loRoman: "kae", meaning: "sheep", accept: ["kae", "gae", "ke", "sheep"], ttsTh: "แกะ", ttsLo: "แกะ", tone: ["low"], parts: { cls: "mid", live: false, long: false, mark: "none" },
     mnemonic: "แ◌ะ: open-mouth short ɛ, chopped short.", trap: "แ (ɛ, as in 'bad') vs เ (e, as in 'bed')." },
   { id: "s-to", level: 5, tier: "syllable", th: "โต๊ะ", lo: "ໂຕະ", thRoman: "tó", loRoman: "to", meaning: "table", accept: ["to", "toh", "table"], ttsTh: "โต๊ะ", ttsLo: "โตะ", tone: ["high"], parts: { cls: "mid", live: false, long: false, mark: "tri" },
-    mnemonic: "Mai tri on a monk: High. One of the few native words that needs it.", trap: "Mai tri only works on Middle-class consonants.", bridge: "Lao writes ໂຕະ with no mark; its tone rules differ." },
+    mnemonic: "Mai tri on a monk: High. Mai tri mostly appears in Chinese and English loans and sound words; โต๊ะ comes from Chinese.", trap: "Mai tri only works on Middle-class consonants.", bridge: "Lao writes ໂຕະ with no mark; its tone rules differ." },
   { id: "s-ngoen", level: 5, tier: "syllable", th: "เงิน", lo: "ເງິນ", thRoman: "ngən", loRoman: "ngoen", meaning: "money / silver", accept: ["ngoen", "ngern", "ngen", "money", "silver"], ttsTh: "เงิน", ttsLo: "เงิน", tone: ["mid"], parts: { cls: "low", live: true, long: true, mark: "none" },
     mnemonic: "เ◌ิ◌ is the 'uh' vowel (ə) with a final. Money hums at Mid.", trap: "เ◌อ when open, เ◌ิ◌ when closed: same vowel, two spellings." },
   { id: "s-suea", level: 5, tier: "syllable", th: "เสือ", lo: "ເສືອ", thRoman: "sʉ̌a", loRoman: "suea", meaning: "tiger", accept: ["suea", "sua", "seua", "tiger"], ttsTh: "เสือ", ttsLo: "เสือ", tone: ["rising"], parts: { cls: "high", live: true, long: true, mark: "none" },
@@ -908,7 +908,7 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "True cluster kl-: both sounds spoken, the first sets the class.", trap: "Bangkok speech often drops the l: kàp.", bridge: "Lao drops the cluster in writing too: ກັບ." },
   { id: "v-khwaa", level: 6, tier: "vocab", th: "ขวา", lo: "ຂວາ", thRoman: "khwǎa", loRoman: "khwa", meaning: "right (side)", accept: ["khwaa", "khwa", "kwa", "right"], ttsTh: "ขวา", ttsLo: "ขวา", tone: ["rising"], parts: { cls: "high", live: true, long: true, mark: "none" },
     mnemonic: "kh + w cluster: ข leads, so High class rises.", trap: "ขวา (right) vs ซ้าย (left)." },
-  { id: "v-khwaam", level: 6, tier: "vocab", th: "ความ", lo: "ຄວາມ", thRoman: "khwaam", loRoman: "khwam", meaning: "-ness (makes nouns)", accept: ["khwaam", "khwam", "kwam", "ness", "meaning"], ttsTh: "ความ", ttsLo: "ความ", tone: ["mid"], parts: { cls: "low", live: true, long: true, mark: "none" },
+  { id: "v-khwaam", level: 6, tier: "vocab", th: "ความ", lo: "ຄວາມ", thRoman: "khwaam", loRoman: "khwam", meaning: "-ness (makes nouns)", accept: ["khwaam", "khwam", "kwam", "ness"], ttsTh: "ความ", ttsLo: "ความ", tone: ["mid"], parts: { cls: "low", live: true, long: true, mark: "none" },
     mnemonic: "ความ turns words into nouns: ความรัก = love (the noun).", trap: "Same kw- cluster as ขวา, but ค is Low class." },
   { id: "v-saai", level: 6, tier: "vocab", th: "ทราย", lo: "ຊາຍ", thRoman: "saai", loRoman: "xai", meaning: "sand", accept: ["saai", "sai", "xai", "sand"], ttsTh: "ทราย", ttsLo: "ซาย", tone: ["mid"], parts: { cls: "low", live: true, long: true, mark: "none" },
     mnemonic: "False cluster: ทร is read s, like ซ. Low class still.", trap: "ทร = s in native words; in loans it can be tr (ทรัมเป็ต).", bridge: "Lao spells it as it sounds: ຊາຍ." },
@@ -955,7 +955,7 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "High + Mai Tho falls like a barrier: ห้าม!", trap: "ห้าม + verb = no ...ing: ห้ามสูบบุหรี่, no smoking.", bridge: "Same in Lao: ຫ້າມ." },
   // Level 8: Particles and Politeness.
   { id: "p-khrap", level: 8, tier: "vocab", th: "ครับ", lo: "ເຈົ້າ", thRoman: "khráp", loRoman: "jao", meaning: "polite particle (male speaker)", accept: ["khrap", "krap", "khap", "kap", "polite", "politemale", "yes"], ttsTh: "ครับ", ttsLo: "เจ้า", tone: ["high"], parts: { cls: "low", live: false, long: false, mark: "none" },
-    mnemonic: "Low class + short dead syllable = High: the River Spirit bows with a bright, clipped khráp.", trap: "Said by men at the end of a sentence; in speech the r often drops: kháp.", bridge: "Lao uses ເຈົ້າ (jao) for both men and women, as a polite yes and at the end of sentences." },
+    mnemonic: "Low class + short dead syllable = High: the River Spirit bows with a bright, clipped khráp.", trap: "Said by men at the end of a sentence; in speech the r often drops: kháp. Men say ผม for I with ครับ; ฉัน or ดิฉัน goes with ค่ะ.", bridge: "Lao uses ເຈົ້າ (jao) for both men and women, as a polite yes and at the end of sentences." },
   { id: "p-kha", level: 8, tier: "vocab", th: "ค่ะ", lo: "ເຈົ້າ", thRoman: "khâ", loRoman: "jao", meaning: "polite particle (female speaker, statements)", accept: ["kha", "ka", "polite", "politefemale", "yes"], ttsTh: "ค่ะ", ttsLo: "เจ้า", tone: ["falling"], parts: { cls: "low", live: false, long: false, mark: "ek" },
     mnemonic: "Low class + Mai Ek = Falling: ค่ะ settles the sentence down.", trap: "ค่ะ (falling) closes statements; คะ (high) asks questions. One small mark changes the job.", bridge: "Lao: ເຈົ້າ for everyone." },
   { id: "p-kha-q", level: 8, tier: "vocab", th: "คะ", lo: "ເຈົ້າ", thRoman: "khá", loRoman: "jao", meaning: "polite particle (female speaker, questions)", accept: ["kha", "ka", "polite", "question", "politequestion"], ttsTh: "คะ", ttsLo: "เจ้า", tone: ["high"], parts: { cls: "low", live: false, long: false, mark: "none" },
@@ -969,11 +969,11 @@ const CURRICULUM = withScriptSigns([
   { id: "p-mai-chai", level: 8, tier: "vocab", th: "ไม่ใช่", lo: "ບໍ່ແມ່ນ", thRoman: "mâi-châi", loRoman: "bo maen", meaning: "no, that's not right", accept: ["maichai", "no", "notright", "incorrect", "not"], ttsTh: "ไม่ใช่", ttsLo: "บ่อแม่น", tone: ["falling", "falling"],
     mnemonic: "ไม่ (not) + ใช่ (right): two falls in a row.", trap: "Thai has no single word for 'no'; you negate the verb or ใช่.", bridge: "Lao negates with ບໍ່ (bo): ບໍ່ແມ່ນ." },
   { id: "p-sorry", level: 8, tier: "vocab", th: "ขอโทษ", lo: "ຂໍໂທດ", thRoman: "khɔ̌ɔ-thôot", loRoman: "kho thot", meaning: "sorry / excuse me", accept: ["khothot", "khawthot", "kothot", "sorry", "excuseme"], ttsTh: "ขอโทษ", ttsLo: "ขอโทด", tone: ["rising", "falling"],
-    mnemonic: "ขอ (ask for) + โทษ (fault): 'I ask about my fault'.", trap: "The final ษ is read as t: thôot.", bridge: "Lao ຂໍໂທດ spells the final with ດ, as it sounds." },
+    mnemonic: "ขอ (ask for) + โทษ (fault): 'I ask (pardon for my) fault'.", trap: "The final ษ is read as t: thôot.", bridge: "Lao ຂໍໂທດ spells the final with ດ, as it sounds." },
   { id: "p-mai-pen-rai", level: 8, tier: "vocab", th: "ไม่เป็นไร", lo: "ບໍ່ເປັນຫຍັງ", thRoman: "mâi-pen-rai", loRoman: "bo pen nyang", meaning: "never mind / you're welcome", accept: ["maipenrai", "nevermind", "noproblem", "yourewelcome", "welcome"], ttsTh: "ไม่เป็นไร", ttsLo: "บ่อเปนหยัง", tone: ["falling", "mid", "mid"],
     mnemonic: "'It isn't anything': the most Thai phrase there is.", trap: "Answers thanks, apologies and small disasters alike.", bridge: "Lao says ບໍ່ເປັນຫຍັງ ('it isn't what'), with ຫຍັງ for Thai ไร / อะไร." },
-  { id: "p-howmuch", level: 8, tier: "vocab", th: "เท่าไร", lo: "ເທົ່າໃດ", thRoman: "thâw-rai", loRoman: "thao dai", meaning: "how much?", accept: ["thaorai", "thaurai", "taorai", "howmuch", "howmany"], ttsTh: "เท่าไร", ttsLo: "เท่าได", tone: ["falling", "mid"],
-    mnemonic: "Point at anything in a market and add เท่าไร.", trap: "Often written เท่าไหร่ in chat, which matches how it is said: thâw-rài.", bridge: "Lao ເທົ່າໃດ (thao dai); ໃດ is 'which'." },
+  { id: "p-howmuch", level: 8, tier: "vocab", th: "เท่าไร", lo: "ເທົ່າໃດ", thRoman: "thâo-rai", loRoman: "thao dai", meaning: "how much?", accept: ["thaorai", "thaurai", "taorai", "howmuch", "howmany"], ttsTh: "เท่าไร", ttsLo: "เท่าได", tone: ["falling", "mid"],
+    mnemonic: "Point at anything in a market and add เท่าไร.", trap: "Often written เท่าไหร่ in chat, which matches how it is said: thâo-rài.", bridge: "Lao ເທົ່າໃດ (thao dai); ໃດ is 'which'." },
   { id: "p-dai", level: 8, tier: "vocab", th: "ได้", lo: "ໄດ້", thRoman: "dâi", loRoman: "dai", meaning: "can / OK / get", accept: ["dai", "can", "ok", "okay", "get"], ttsTh: "ได้", ttsLo: "ได้", tone: ["falling"], parts: { cls: "mid", live: true, long: false, mark: "tho" },
     mnemonic: "Middle + Mai Tho = Falling: ได้! Deal.", trap: "ได้ไหม? Can (you)? ได้ = yes; ไม่ได้ = no.", bridge: "Same word and spelling idea in Lao: ໄດ້." },
   { id: "p-you", level: 8, tier: "vocab", th: "คุณ", lo: "ທ່ານ", thRoman: "khun", loRoman: "than", meaning: "you (polite) / Mr, Ms", accept: ["khun", "kun", "you", "mr", "ms", "mrs"], ttsTh: "คุณ", ttsLo: "ท่าน", tone: ["mid"], parts: { cls: "low", live: true, long: false, mark: "none" },
@@ -1038,7 +1038,7 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "๑ with a tall stem: 7 stands up.", trap: "๗ (7) vs ๑ (1): only 7 has the tall stem." },
   { id: "n-8", level: 7, tier: "glyph", th: "๘", lo: "໘", thRoman: "pɛ̀ɛt · 8", loRoman: "paet · 8", meaning: "8 (eight)", accept: ["8", "eight", "paet", "pet"], ttsTh: "แปด", ttsLo: "แปด", tone: ["low"],
     mnemonic: "A loop with a raised flag, like a fancy 8.", trap: "๘ (8) vs ๙ (9): 9's tail swings over the top.", street: "On menus: ๘๐ บาท." },
-  { id: "n-9", level: 7, tier: "glyph", th: "๙", lo: "໙", thRoman: "kâo · 9", loRoman: "kao · 9", meaning: "9 (nine)", accept: ["9", "nine", "kao", "gao"], ttsTh: "เก้า", ttsLo: "เก้า", tone: ["falling"],
+  { id: "n-9", level: 7, tier: "glyph", th: "๙", lo: "໙", thRoman: "kâao · 9", loRoman: "kao · 9", meaning: "9 (nine)", accept: ["9", "nine", "kao", "gao"], ttsTh: "เก้า", ttsLo: "เก้า", tone: ["falling"],
     mnemonic: "Nine is the lucky number (เก้า sounds like ก้าว, step forward).", trap: "๙ (9) vs ๘ (8): watch the tail over the top." },
   // Level 9: Royal and Rare Letters.
   { id: "g-kho-rakhang", level: 9, tier: "glyph", th: "ฆ", lo: "ຄ", thRoman: "kh · khɔɔ rá-khang", loRoman: "kh · kho khuai", meaning: "kh sound · temple bell (ระฆัง)", accept: ["kh", "k", "kho", "khor", "khaw", "bell"], ttsTh: "ฆอ ระฆัง", ttsLo: "คอ ควาย", cls: "low", tone: ["mid"],
@@ -1091,7 +1091,7 @@ const GARDEN_SRC = `#food
 ไข่|ໄຂ່|khài|egg|ไข่ดาว|fried egg
 ผัก|ຜັກ|phàk|vegetables|ผัดผัก|stir-fried vegetables
 ผลไม้|ໝາກໄມ້|phǒn-lá-mái|fruit|ชอบกินผลไม้|I like eating fruit
-น้ำแข็ง|ນ້ຳກ້ອນ|nám-khɛ̌ng|ice|ไม่ใส่น้ำแข็ง|no ice, please
+น้ำแข็ง|ນ້ຳກ້ອນ|náam-khɛ̌ng|ice|ไม่ใส่น้ำแข็ง|no ice, please
 ชา|ຊາ|chaa|tea|ชาเย็น|iced tea
 นม|ນົມ|nom|milk|ชานม|milk tea
 เบียร์|ເບຍ|bia|beer|เบียร์เย็น|cold beer
@@ -1119,8 +1119,8 @@ const GARDEN_SRC = `#food
 เช็คบิล|ໄລ່ເງິນ|chék-bin|the bill, please|เช็คบิลครับ|check, please
 ร้านอาหาร|ຮ້ານອາຫານ|ráan-aa-hǎan|restaurant|ร้านอาหารไทย|Thai restaurant
 อาหารเช้า|ອາຫານເຊົ້າ|aa-hǎan-cháao|breakfast|กินอาหารเช้า|eat breakfast
-น้ำปลา|ນ້ຳປາ|nám-plaa|fish sauce|ใส่น้ำปลา|add fish sauce
-น้ำตาล|ນ້ຳຕານ|nám-taan|sugar|ไม่ใส่น้ำตาล|no sugar
+น้ำปลา|ນ້ຳປາ|náam-plaa|fish sauce|ใส่น้ำปลา|add fish sauce
+น้ำตาล|ນ້ຳຕານ|náam-taan|sugar|ไม่ใส่น้ำตาล|no sugar
 เกลือ|ເກືອ|klʉa|salt|ใส่เกลือ|add salt
 พริก|ໝາກເຜັດ|phrík|chili|ไม่ใส่พริก|no chili
 มะม่วง|ໝາກມ່ວງ|má-mûang|mango|มะม่วงสุก|ripe mango
@@ -1130,8 +1130,8 @@ const GARDEN_SRC = `#food
 ลาบ|ລາບ|lâap|minced meat salad|ลาบหมู|pork larb
 กาแฟ|ກາເຟ|kaa-fɛɛ|coffee|กาแฟร้อน|hot coffee
 ผัด|ຂົ້ວ|phàt|stir-fry|ผัดไทย|pad thai
-น้ำเปล่า|ນ້ຳເປົ່າ|nám-plàao|plain water|ขอน้ำเปล่า|water, please
-น้ำส้ม|ນ້ຳໝາກກ້ຽງ|nám-sôm|orange juice|น้ำส้มเย็น|cold orange juice
+น้ำเปล่า|ນ້ຳເປົ່າ|náam-plàao|plain water|ขอน้ำเปล่า|water, please
+น้ำส้ม|ນ້ຳໝາກກ້ຽງ|náam-sôm|orange juice|น้ำส้มเย็น|cold orange juice
 #travel
 ไป|ໄປ|pai|go|ไปไหน|where are you going?
 ซ้าย|ຊ້າຍ|sáai|left|เลี้ยวซ้าย|turn left
@@ -1150,7 +1150,7 @@ const GARDEN_SRC = `#food
 เครื่องบิน|ຍົນ|khrʉ̂ang-bin|airplane|ขึ้นเครื่องบิน|board the plane
 เรือ|ເຮືອ|rʉa|boat|นั่งเรือ|take a boat
 แท็กซี่|ແທັກຊີ|thɛ́k-sîi|taxi|เรียกแท็กซี่|call a taxi
-มอเตอร์ไซค์|ລົດຈັກ|mɔɔ-təə-sai|motorbike|ขี่มอเตอร์ไซค์|ride a motorbike
+มอเตอร์ไซค์|ລົດຈັກ|mɔɔ-təə-sai|motorbike|ขับมอเตอร์ไซค์|ride a motorbike
 ตั๋ว|ປີ້|tǔa|ticket|ซื้อตั๋ว|buy a ticket
 โรงแรม|ໂຮງແຮມ|roong-rɛɛm|hotel|โรงแรมนี้|this hotel
 ห้อง|ຫ້ອງ|hɔ̂ng|room|ห้องว่าง|a free room
@@ -1196,7 +1196,7 @@ const GARDEN_SRC = `#food
 วันนี้|ມື້ນີ້|wan-níi|today|วันนี้ร้อน|it's hot today
 พรุ่งนี้|ມື້ອື່ນ|phrûng-níi|tomorrow|พรุ่งนี้เจอกัน|see you tomorrow
 เมื่อวาน|ມື້ວານ|mʉ̂a-waan|yesterday|เมื่อวานฝนตก|it rained yesterday
-ตอนเช้า|ຕອນເຊົ້າ|tɔɔn-cháao|in the morning|ตอนเช้าเย็น|mornings are cool
+ตอนเช้า|ຕອນເຊົ້າ|tɔɔn-cháao|in the morning|ตื่นตอนเช้า|wake up in the morning
 ตอนเย็น|ຕອນແລງ|tɔɔn-yen|in the evening|เจอกันตอนเย็น|see you this evening
 กลางคืน|ກາງຄືນ|klaang-khʉʉn|night|ตอนกลางคืน|at night
 ชั่วโมง|ຊົ່ວໂມງ|chûa-moong|hour|สองชั่วโมง|two hours
@@ -1238,11 +1238,11 @@ const GARDEN_SRC = `#food
 ธันวาคม|ທັນວາ|than-waa-khom|December|ปลายธันวาคม|late December
 #people
 พ่อ|ພໍ່|phɔ̂ɔ|father|พ่อของฉัน|my father
-พี่|ອ້າຍ|phîi|older sibling (Lao ອ້າຍ = older brother)|พี่สาว|older sister
+พี่|ອ້າຍ|phîi|older sibling (Lao ອ້າຍ = older brother)|พี่ของฉัน|my older brother or sister
 น้อง|ນ້ອງ|nɔ́ɔng|younger sibling|น้องชาย|younger brother
 ผู้ชาย|ຜູ້ຊາຍ|phûu-chaai|man|ผู้ชายคนนั้น|that man
 ผู้หญิง|ຜູ້ຍິງ|phûu-yǐng|woman|ผู้หญิงคนนี้|this woman
-เพื่อน|ໝູ່|phʉ̂an|friend|เพื่อนสนิท|close friend
+เพื่อน|ໝູ່|phʉ̂an|friend|เพื่อนของฉัน|my friend
 แฟน|ແຟນ|fɛɛn|boyfriend / girlfriend|แฟนของฉัน|my partner
 สามี|ຜົວ|sǎa-mii|husband|สามีของเธอ|her husband
 ปู่|ປູ່|pùu|grandfather (father's side)|ปู่ย่า|grandparents
@@ -1258,9 +1258,9 @@ const GARDEN_SRC = `#food
 คนลาว|ຄົນລາວ|khon-laao|Lao person|เป็นคนลาว|is Lao
 ชื่อ|ຊື່|chʉ̂ʉ|name / be named|ชื่ออะไร|what's your name?
 อายุ|ອາຍຸ|aa-yú|age|อายุเท่าไร|how old are you?
-ฉัน|ຂ້ອຍ|chǎn|I|ฉันชื่อ|my name is
+ฉัน|ຂ້ອຍ|chǎn|I (women; neutral in writing)|ฉันชื่อ|my name is
 ผม|ຂ້ອຍ|phǒm|I (male) / hair|ผมชื่อ|my name is (male)
-เรา|ພວກເຮົາ|rao|we|เราไปกัน|let's go
+เรา|ພວກເຮົາ|rao|we|เราไปด้วยกัน|we'll go together
 พวกเขา|ພວກເຂົາ|phûak-khǎo|they|พวกเขามา|they're coming
 ใคร|ໃຜ|khrai|who|ใครมา|who's coming?
 ทุกคน|ທຸກຄົນ|thúk-khon|everyone|สวัสดีทุกคน|hello everyone
@@ -1279,7 +1279,7 @@ const GARDEN_SRC = `#food
 ครอบครัว|ຄອບຄົວ|khrɔ̂ɔp-khrua|family|ครอบครัวของฉัน|my family
 ฝรั่ง|ຝະລັ່ງ|fà-ràng|Westerner / guava|ฝรั่งพูดไทย|a Westerner speaking Thai
 เพื่อนบ้าน|ເພື່ອນບ້ານ|phʉ̂an-bâan|neighbour|เพื่อนบ้านใจดี|a kind neighbour
-อา|ອາ|aa|aunt or uncle (father's younger sibling)|อากับป้า|my aunts
+อา|ອາ|aa|aunt or uncle (father's younger sibling)|อากับป้า|aunts and uncles
 หลาน|ຫຼານ|lǎan|grandchild / niece / nephew|หลานสาว|granddaughter, niece
 ญาติ|ຍາດ|yâat|relative|ญาติเยอะ|lots of relatives
 #body
@@ -1293,7 +1293,7 @@ const GARDEN_SRC = `#food
 เท้า|ຕີນ|tháao|foot|เจ็บเท้า|my foot hurts
 ท้อง|ທ້ອງ|thɔ́ɔng|stomach|ปวดท้อง|stomachache
 เลือด|ເລືອດ|lʉ̂at|blood|เลือดออก|bleeding
-หัวใจ|ຫົວໃຈ|hǔa-jai|heart|หัวใจดี|a good heart
+หัวใจ|ຫົວໃຈ|hǔa-jai|heart|หัวใจเต้นเร็ว|heart beating fast
 ป่วย|ບໍ່ສະບາຍ|pùai|sick|ป่วยหนัก|very sick
 เจ็บ|ເຈັບ|jèp|hurt|เจ็บมาก|it hurts a lot
 ปวด|ປວດ|pùat|ache|ปวดหลัง|backache
@@ -1361,7 +1361,7 @@ const GARDEN_SRC = `#food
 หวัง|ຫວັງ|wǎng|hope|หวังว่า|I hope that
 เชื่อ|ເຊື່ອ|chʉ̂a|believe|ไม่เชื่อ|I don't believe it
 สงสัย|ສົງໄສ|sǒng-sǎi|wonder / doubt|สงสัยจัง|I really wonder
-ตกใจ|ຕົກໃຈ|tòk-jai|startled|ตกใจหมด|really startled
+ตกใจ|ຕົກໃຈ|tòk-jai|startled|ตกใจมาก|really startled
 เหงา|ເຫງົາ|ngǎo|lonely|เหงาจัง|so lonely
 ภูมิใจ|ພູມໃຈ|phuum-jai|proud|ภูมิใจมาก|very proud
 รู้จัก|ຮູ້ຈັກ|rúu-jàk|know (a person or place)|รู้จักไหม|do you know them?
@@ -1382,7 +1382,7 @@ const GARDEN_SRC = `#food
 ฟัง|ຟັງ|fang|listen|ฟังเพลง|listen to music
 พูด|ເວົ້າ|phûut|speak|พูดไทย|speak Thai
 บอก|ບອກ|bɔ̀ɔk|tell|บอกฉัน|tell me
-ถาม|ຖາມ|thǎam|ask|ถามหน่อย|may I ask
+ถาม|ຖາມ|thǎam|ask|ขอถามหน่อย|may I ask?
 ตอบ|ຕອບ|tɔ̀ɔp|answer|ตอบคำถาม|answer the question
 อ่าน|ອ່ານ|àan|read|อ่านหนังสือ|read a book
 เขียน|ຂຽນ|khǐan|write|เขียนชื่อ|write your name
@@ -1426,7 +1426,7 @@ const GARDEN_SRC = `#food
 ไม่|ບໍ່|mâi|not / no|ไม่เผ็ด|not spicy
 จะ|ຈະ|jà|will (future)|พรุ่งนี้จะไป|I'll go tomorrow
 แล้ว|ແລ້ວ|lɛ́ɛw|already / then|กินแล้ว|I've eaten already
-ยัง|ຍັງ|yang|still / not yet|ยังไม่กิน|I haven't eaten yet
+ยัง|ຍັງ|yang|still / not yet|ยังไม่ได้กิน|I haven't eaten yet
 กำลัง|ກຳລັງ|kam-lang|in the middle of (-ing)|กำลังกิน|eating right now
 เคย|ເຄີຍ|khəəi|have ever|เคยไปไหม|have you ever been?
 ต้อง|ຕ້ອງ|tɔ̂ng|must / have to|ต้องไปแล้ว|I have to go now
@@ -1467,7 +1467,7 @@ const GARDEN_SRC = `#food
 ขาว|ຂາວ|khǎaw|white|สีขาว|white
 ดำ|ດຳ|dam|black|กาแฟดำ|black coffee
 เขียว|ຂຽວ|khǐaw|green|ชาเขียว|green tea
-น้ำเงิน|ສີຟ້າເຂັ້ມ|nám-ngən|dark blue|กางเกงสีน้ำเงิน|blue trousers
+น้ำเงิน|ສີຟ້າເຂັ້ມ|náam-ngən|dark blue|กางเกงสีน้ำเงิน|navy trousers
 เหลือง|ເຫຼືອງ|lʉ̌ang|yellow|เสื้อสีเหลือง|a yellow shirt
 ชมพู|ສີບົວ|chom-phuu|pink|สีชมพู|pink
 ส้ม|ໝາກກ້ຽງ|sôm|orange (fruit and colour)|สีส้ม|orange (colour)
@@ -1481,7 +1481,7 @@ const GARDEN_SRC = `#food
 หมวก|ໝວກ|mùak|hat|ใส่หมวก|wear a hat
 กระเป๋า|ກະເປົາ|krà-pǎo|bag / wallet|กระเป๋าเงิน|wallet
 แว่นตา|ແວ່ນຕາ|wɛ̂n-taa|glasses|ใส่แว่นตา|wear glasses
-อัน|ອັນ|an|thing (counting word for objects)|อันนี้|this one
+อัน|ອັນ|an|thing (counting word for objects)|ขอสองอัน|two of them, please
 ใบ|ໃບ|bai|counting word: bags, tickets, plates|ตั๋วสองใบ|two tickets
 ชิ้น|ຕ່ອນ|chín|piece|ชิ้นนี้|this piece
 คู่|ຄູ່|khûu|pair / couple|รองเท้าคู่นี้|this pair of shoes
@@ -1517,7 +1517,7 @@ const GARDEN_SRC = `#food
 เบา|ເບົາ|bao|light (weight) / soft|เสียงเบา|a soft voice
 เยอะ|ຫຼາຍ|yə́|a lot (casual)|คนเยอะ|lots of people
 ผิด|ຜິດ|phìt|wrong|ผิดทาง|the wrong way
-ใจร้าย|ໃຈຮ້າຍ|jai-ráai|mean, unkind|เขาใจร้าย|he's mean
+ใจร้าย|ໃຈດຳ|jai-ráai|mean, unkind (Lao ໃຈຮ້າຍ means angry)|เขาใจร้าย|he's mean
 #nature
 อากาศ|ອາກາດ|aa-kàat|weather / air|อากาศดี|nice weather
 ฝน|ຝົນ|fǒn|rain|ฝนหนัก|heavy rain
@@ -1530,7 +1530,7 @@ const GARDEN_SRC = `#food
 ป่า|ປ່າ|pàa|forest / jungle|ในป่า|in the forest
 เกาะ|ເກາະ|kɔ̀|island|ไปเกาะ|go to an island
 หาด|ຫາດ|hàat|beach|หาดทราย|a sandy beach
-น้ำตก|ນ້ຳຕົກ|nám-tòk|waterfall|น้ำตกสวย|a beautiful waterfall
+น้ำตก|ນ້ຳຕົກ|náam-tòk|waterfall|น้ำตกสวย|a beautiful waterfall
 ดวงอาทิตย์|ຕາເວັນ|duang-aa-thít|the sun|ดวงอาทิตย์ขึ้น|the sun comes up
 ดวงจันทร์|ເດືອນ|duang-jan|the moon|ดวงจันทร์สวย|a lovely moon
 ดาว|ດາວ|daaw|star|ดาวเยอะ|lots of stars
@@ -1570,9 +1570,9 @@ const GARDEN_SRC = `#food
 ตาม|ຕາມ|taam|follow / according to|ตามฉันมา|follow me
 เมื่อ|ເມື່ອ|mʉ̂a|when (in the past)|เมื่อเช้านี้|this morning (earlier)
 เรื่อง|ເລື່ອງ|rʉ̂ang|story / matter|เรื่องนี้|this matter
-อีก|ອີກ|ìik|again / more|ขออีกหนึ่ง|one more, please
+อีก|ອີກ|ìik|again / more|ขออีกแก้ว|one more glass, please
 ไว้|ໄວ້|wái|put aside / keep|เก็บไว้|keep it
-เพื่อ|ເພື່ອ|phʉ̂a|in order to / for|เรียนเพื่องาน|study for work
+เพื่อ|ເພື່ອ|phʉ̂a|in order to / for|เรียนเพื่อทำงาน|study for work
 เลย|ເລີຍ|ləəi|at all / go ahead|ไม่ชอบเลย|I don't like it at all
 กว่า|ກວ່າ|kwàa|more than|ดีกว่า|better
 ทุก|ທຸກ|thúk|every|ทุกวัน|every day
@@ -1605,7 +1605,7 @@ const GARDEN_SRC = `#food
 ผ่าน|ຜ່ານ|phàan|pass / through|ผ่านไป|pass by
 สัก|ສັກ|sàk|about / just one|สักครู่|just a moment
 ทราบ|ຊາບ|sâap|know (polite)|ทราบแล้ว|noted, understood
-เก็บ|ເກັບ|kèp|collect / keep|เก็บเงิน|save money
+เก็บ|ເກັບ|kèp|collect / keep|เก็บเงินด้วย|the bill, please (also: save money)
 ติด|ຕິດ|tìt|stuck / attached|รถติด|traffic jam
 จับ|ຈັບ|jàp|catch / hold|จับมือ|hold hands
 ตัวอย่าง|ຕົວຢ່າງ|tua-yàang|example|ตัวอย่างประโยค|an example sentence
@@ -3327,7 +3327,21 @@ const usePrefs = () => React.useContext(PrefsContext);
 /** Thai romanisation in the system chosen in Settings. */
 const R = (learner) => romanize(learner, runtimePrefs.roman);
 
-const QUESTION_WORDS = ["ไหม", "อะไร", "เท่าไร", "เท่าไหร่", "ที่ไหน", "ไหน", "ใคร", "เมื่อไร", "เมื่อไหร่", "ยังไง", "อย่างไร", "หรือ", "กี่", "มั้ย"];
+const QUESTION_WORDS = ["ไหม", "อะไร", "เท่าไร", "เท่าไหร่", "ที่ไหน", "ไหน", "ใคร", "เมื่อไร", "เมื่อไหร่", "ยังไง", "อย่างไร", "หรือ", "กี่", "มั้ย", "ทำไม", "เหรอ"];
+/**
+ * The female particle for the words before one ครับ: คะ after นะ and in questions, ค่ะ otherwise (GRM-7).
+ * ไม่ … ไหน / อะไร / ใคร is "not … anywhere / anything / anyone", a statement; so is "A หรือ B ก็ได้".
+ */
+function femaleParticle(before) {
+  const s = (before || "").replace(/[\s,.!?…]+$/u, "");
+  if (/นะ$/.test(s) || /(ล่ะ|ไง)$/.test(s)) return "คะ";
+  if (/ก็ได้$/.test(s)) return "ค่ะ";
+  const hit = QUESTION_WORDS.filter((q) => s.includes(q));
+  if (!hit.length) return "ค่ะ";
+  // ไม่ทราบว่า … ที่ไหน is the polite way to ask, not a statement.
+  if (s.includes("ไม่") && !/ไม่(ทราบ|รู้)ว่า/.test(s) && hit.every((q) => ["ไหน", "ที่ไหน", "อะไร", "ใคร"].includes(q))) return "ค่ะ";
+  return "คะ";
+}
 /**
  * Your own lines in dialogues use your polite particle. Written lines carry ครับ;
  * "female" turns it into ค่ะ (statements) or คะ (questions); "unset" shows both.
@@ -3336,7 +3350,7 @@ function politeLine(line, particle) {
   if (!line || !line.th || !line.th.includes("ครับ") || particle === "male") return line;
   const chunks = line.th.split("ครับ");
   if (particle === "unset") return { ...line, th: line.th.replaceAll("ครับ", "ครับ/ค่ะ"), r: line.r?.replaceAll("khráp", "khráp/khâ") };
-  const forms = chunks.slice(0, -1).map((c) => (QUESTION_WORDS.some((q) => c.trim().endsWith(q) || c.includes(q)) ? "คะ" : "ค่ะ"));
+  const forms = chunks.slice(0, -1).map(femaleParticle);
   const th = chunks.reduce((acc, c, i) => acc + c + (i < forms.length ? forms[i] : ""), "");
   let k = 0;
   const r = line.r?.replace(/khráp/g, () => (forms[k++] === "คะ" ? "khá" : "khâ"));
@@ -3354,6 +3368,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.52.0", title: "Thai the way Thais say it", points: [
+    "Market Clock says times with minutes the natural way: เจ็ดโมงครึ่ง, not เจ็ดโมงเช้าครึ่ง. Years no longer show a thousands comma.",
+    "Garden lines give each word its meaning in that line: ใส่ is \"put in\" in ไม่ใส่น้ำแข็ง, ไหน is \"where\" in ไปไหน, ด้วย is \"please\" in ช่วยด้วย. Their Lao lines are written as Lao says it (ໄປໃສ, ມາແຕ່ໃສ, ຊ່ວຍແດ່).",
+    "Pattern reviews no longer show the answer in the header. The wrong choices come from the same family (ไม่ / ไม่ได้ / ไม่ใช่, ไหม / หรือยัง), and a word that is also right, like ไหม for หรือเปล่า, is never marked wrong.",
+    "ฉัน is marked as the women's (and written) I. The temple story uses ผม with ครับ, and the production track takes ผม for ฉัน.",
+    "With the female particle, lines with นะ, ทำไม or a question word end in คะ, and statements like ไม่ไปไหน end in ค่ะ.",
+    "Fixed examples and story lines that said something else (เล่นบอล, ดีขึ้น, ขออีกแก้ว, ตื่นตอนเช้า), a length pair that also changed the vowel, ผัว and เมีย now carry a politeness note, and Sound it out always offers at least three readings.",
+  ] },
   { v: "0.51.0", title: "The reader gets real words right", points: [
     "The Decoder reads months and long words correctly: มีนาคม is mii-naa-khom, ผลไม้ is phǒn-lá-mái with the linking ล shown, and สามารถ, ภรรยา, โทรศัพท์ and มหาวิทยาลัย match the course.",
     "Leading letters work outside the course too, so ฉลาด and ฉลอง take the low and rising tones they should.",
@@ -6300,7 +6322,7 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 @khue|คือ (is, means)|คือ says what something is exactly, like an equals sign.
 นี่ [คือ] บ้าน ฉัน|This is my house.
 ความหมาย [คือ] อะไร|What does it mean?
-เขา [คือ] พ่อ ฉัน|He is my father.
+ชื่อ ของ ฉัน [คือ] มาลี|My name is Malee.
 @mii|มี (have, there is)|มี means both "have" and "there is".
 ฉัน [มี] แมว|I have a cat.
 [มี] น้ำ ไหม|Is there any water?
@@ -6326,7 +6348,7 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 เขา มา [แล้ว]|He's here now.
 หิว [แล้ว]|I'm hungry now.
 @yang-mai|ยัง ไม่ (not yet)|ยัง ไม่ before a verb: it hasn't happened yet.
-ฉัน [ยัง] ไม่ กิน|I haven't eaten yet.
+ฉัน [ยัง] ไม่ ได้ กิน|I haven't eaten yet.
 เขา [ยัง] ไม่ มา|He hasn't come yet.
 [ยัง] ไม่ รู้|I don't know yet.
 @rue-yang|… หรือยัง (yet?)|หรือยัง at the end asks whether it has happened yet.
@@ -6457,10 +6479,28 @@ const PATTERNS_SRC = `@mai|ไม่ + word|Put ไม่ right before a verb or
 กิน [เลย]|Go ahead and eat.
 ไป [เลย]|Go ahead.
 นั่ง [เลย]|Have a seat.`;
+/* Patterns that compete for the same slot, so the quiz can offer the contrasts A1 learners mix up:
+ * ไม่ / ไม่ได้ / ไม่ใช่, ไหม / หรือยัง, จะ / แล้ว / กำลัง (GRM-2). */
+const PATTERN_FAMILY = {
+  neg: ["mai", "mai-loei", "mai-chai", "mai-dai", "yaa"], q: ["mai-q", "rue-plao", "chai-mai", "rue-yang", "q-end"],
+  aspect: ["ja", "laeo", "yang-mai", "kamlang", "yuu", "khoei"], modal: ["dai", "tong", "yaak", "khuan", "aat-ja"],
+  degree: ["kwaa", "thii-sut", "maak", "koen-pai"], request: ["hai", "chuay", "khor", "noi"],
+  link: ["duay", "ko", "thaa", "phro", "tae", "rue", "kan", "loei"], copula: ["pen", "khue", "mii"], noun: ["classifier", "nii", "thii", "khong"],
+};
+/* Gap words that are also right in each other's lines, so never offered as wrong (THC-8). */
+const PATTERN_ALSO_OK = { ไหม: ["หรือเปล่า"], หรือเปล่า: ["ไหม"], คือ: ["เป็น"], เป็น: ["คือ"], กัน: ["เลย"], เลย: ["กัน"] };
+/* A header label without the Thai, so it doesn't give the answer away (GRM-1). */
+const PATTERN_LABEL = { mai: "not", "mai-loei": "not at all", "mai-chai": "isn't (before a noun)", pen: "is (a noun)", classifier: "counting words", "q-end": "question words" };
 const PATTERNS = (() => {
   const out = [];
+  const famOf = Object.fromEntries(Object.entries(PATTERN_FAMILY).flatMap(([f, ids]) => ids.map((id) => [id, f])));
   PATTERNS_SRC.split("\n").forEach((line) => {
-    if (line.startsWith("@")) { const [id, name, note] = line.slice(1).split("|"); out.push({ id, name, note, ex: [] }); return; }
+    if (line.startsWith("@")) {
+      const [id, name, note] = line.slice(1).split("|");
+      const label = PATTERN_LABEL[id] || (name.match(/\(([^)]*)\)/) || [])[1] || name.replace(/[ก-๛…+]+/g, " ").replace(/\s+/g, " ").trim();
+      out.push({ id, name, note, label, family: famOf[id] || null, ex: [] });
+      return;
+    }
     const [body, en] = line.split("|");
     const toks = body.trim().split(/\s+/);
     const k = toks.findIndex((t) => /^\[.*\]$/.test(t));
@@ -6484,10 +6524,15 @@ function patternCards(stageOf = () => 0) {
 function patternQuestion(card, reps = 0, rnd = Math.random) {
   const p = card.pattern;
   const ex = p.ex[reps % p.ex.length];
-  const others = [...new Set(PATTERNS.flatMap((q) => q.ex.map((e) => e.gap)))].filter((g) => g !== ex.gap && !ex.words.includes(g));
-  const pick = [...others].sort(() => rnd() - 0.5).slice(0, 3);
+  const also = PATTERN_ALSO_OK[ex.gap] || [];
+  const usable = (g) => g !== ex.gap && !ex.words.includes(g) && !also.includes(g);
+  const gapsOf = (qs) => [...new Set(qs.flatMap((q) => q.ex.map((e) => e.gap)))].filter(usable);
+  const shuffled = (xs) => [...xs].sort(() => rnd() - 0.5);
+  // Two from the same family (the real contrast), the rest from anywhere.
+  const kin = shuffled(gapsOf(PATTERNS.filter((q) => q.id !== p.id && p.family && q.family === p.family))).slice(0, 2);
+  const rest = shuffled(gapsOf(PATTERNS).filter((g) => !kin.includes(g))).slice(0, 3 - kin.length);
   const k = ex.words.indexOf(ex.gap);
-  return { ...ex, prompt: ex.words.map((w, i) => (i === k ? "＿＿" : w)).join(""), answer: ex.gap, opts: [ex.gap, ...pick].sort(() => rnd() - 0.5) };
+  return { ...ex, label: p.label, prompt: ex.words.map((w, i) => (i === k ? "＿＿" : w)).join(""), answer: ex.gap, opts: shuffled([ex.gap, ...kin, ...rest]) };
 }
 function patternSession(cards, deck, now, sandbox) {
   const day = todayKey(now);
@@ -6580,7 +6625,7 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity }) {
   };
   return (
     <Modal open onClose={onClose} title={`Thai patterns · ${idx + 1} / ${line.length}`} dismissible={false}>
-      <div className="text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">Fill the gap · {p.name}</div>
+      <div className="text-center text-[11px] font-bold uppercase tracking-widest text-slate-400">Fill the gap · {q.label}</div>
       <div className="mt-3 rounded-3xl bg-white/[0.04] p-5 text-center">
         <div className="text-3xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{pick ? q.text : q.prompt}</div>
         <div className="mt-1 text-sm text-slate-300">{q.en}</div>
@@ -6596,7 +6641,7 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity }) {
       </div>
       {pick && (
         <>
-          {pick !== q.answer && <p className="mt-3 text-sm text-slate-300">{p.note}</p>}
+          <p className="mt-3 text-sm text-slate-300"><span className="text-white" lang="th" style={{ fontFamily: fam }}>{p.name}</span>{pick !== q.answer ? ` · ${p.note}` : ""}</p>
           <div className="mt-4 flex gap-2">
             <button onClick={() => say(q.tts)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-200"><Volume2 size={16} /></button>
             <button onClick={() => { setPick(null); setIdx(idx + 1); }} className="flex-1 rounded-2xl bg-sky-400 py-3 font-bold text-black">{idx === line.length - 1 ? "Finish" : "Next"}</button>
@@ -6628,10 +6673,13 @@ function prodNorm(s) {
 }
 
 /** Words you can produce: non-letter items whose reading is at Naga Adept or higher. */
+const PROD_SAME = [["ฉัน", "ผม", "ดิฉัน"]];
 function prodCards(course = [], srs = {}, mode = "th") {
   const script = prodScript(mode);
   const byMeaning = new Map();
   course.forEach((i) => { if (i.tier !== "glyph" && i[script]) { const k = i.meaning.toLowerCase(); byMeaning.set(k, [...(byMeaning.get(k) || []), i[script]]); } });
+  // Words for "I" stand in for each other: a man answering ผม for ฉัน is right (THC-6).
+  const same = (w) => PROD_SAME.find((g) => g.includes(w)) || [];
   return course
     .filter((i) => i.tier !== "glyph" && i[script] && i.meaning && (srs[i.id]?.stage || 0) >= PROD_UNLOCK_STAGE)
     .map((i) => ({
@@ -6639,7 +6687,7 @@ function prodCards(course = [], srs = {}, mode = "th") {
       reading: script === "lo" ? i.loRoman : i.thRoman,
       tts: script === "lo" ? i.ttsLo || i.ttsTh : i.ttsTh,
       // Two words with the same meaning: either spelling counts.
-      accept: [...new Set(byMeaning.get(i.meaning.toLowerCase()))].map(prodNorm),
+      accept: [...new Set([...byMeaning.get(i.meaning.toLowerCase()), ...same(i[script])])].map(prodNorm),
     }));
 }
 
@@ -8064,7 +8112,7 @@ const SOUND_SETS = [
   { id: "l-yang", kind: "length", words: [{ th: "ยัง", r: "yang", m: "still / yet" }, { th: "ยาง", r: "yaang", m: "rubber" }] },
   { id: "l-fan", kind: "length", words: [{ th: "ฝัน", r: "fǎn", m: "dream" }, { th: "ฝาน", r: "fǎan", m: "slice" }] },
   { id: "l-wang", kind: "length", words: [{ th: "วัง", r: "wang", m: "palace" }, { th: "วาง", r: "waang", m: "put down" }] },
-  { id: "l-khon", kind: "length", words: [{ th: "ขน", r: "khǒn", m: "fur / body hair" }, { th: "ขาน", r: "khǎan", m: "answer a call" }] },
+  { id: "l-khon", kind: "length", words: [{ th: "ขัน", r: "khǎn", m: "bowl / crow (rooster)" }, { th: "ขาน", r: "khǎan", m: "answer a call" }] },
   { id: "f-kat", kind: "finals", words: [{ th: "กัด", r: "kàt", m: "bite" }, { th: "กับ", r: "kàp", m: "with" }, { th: "กัก", r: "kàk", m: "hold back" }] },
   { id: "f-rot", kind: "finals", words: [{ th: "รบ", r: "róp", m: "fight" }, { th: "รด", r: "rót", m: "water (plants)" }, { th: "รก", r: "rók", m: "messy" }] },
   { id: "f-paak", kind: "finals", words: [{ th: "ปาก", r: "pàak", m: "mouth" }, { th: "ปาด", r: "pàat", m: "swipe" }] },
@@ -9704,12 +9752,12 @@ function clusters(str) {
 
 const SENTENCES = [
   {
-    id: "eat", script: "th", gloss: "I eat delicious rice and drink water.",
+    id: "eat", script: "th", gloss: "I eat tasty papaya salad and drink water.",
     words: [
       { w: "ฉัน", r: "chǎn", m: "I", tts: "ฉัน", tone: ["rising"] },
       { w: "กิน", r: "kin", m: "eat", tts: "กิน", tone: ["mid"] },
-      { w: "ข้าว", r: "khâaw", m: "rice", tts: "ข้าว", tone: ["falling"] },
-      { w: "แซ่บ", r: "sɛ̂ɛp", m: "delicious", tts: "แซ่บ", tone: ["falling"] },
+      { w: "ส้มตำ", r: "sôm-tam", m: "papaya salad", tts: "ส้มตำ", tone: ["falling", "mid"] },
+      { w: "แซ่บ", r: "sɛ̂ɛp", m: "tasty (spicy)", tts: "แซ่บ", tone: ["falling"] },
       { w: "และ", r: "lɛ́", m: "and", tts: "และ", tone: ["high"] },
       { w: "ดื่ม", r: "dʉ̀ʉm", m: "drink", tts: "ดื่ม", tone: ["low"] },
       { w: "น้ำ", r: "náam", m: "water", tts: "น้ำ", tone: ["high"] },
@@ -10001,23 +10049,23 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 จริง หรือเปล่า|Is that true?
 ทางออก อยู่ ที่ไหน|Where's the exit?
 ห้าม จอด|No parking.
-ไป ไหน คะ|Where are you going? (woman asking)
+ไป ไหน=where คะ|Where are you going? (woman asking)|ໄປ ໃສ ເຈົ້າ=polite_particle
 เขา เป็น ครู ใช่ ไหม|He's a teacher, right?
 ไม่ใช่ ฉัน|It's not me.
 ขอโทษ ฉัน มา สาย|Sorry, I'm late.
-เท น้ำ ใส่ แก้ว|Pour water into the glass.
-ลูก โต แล้ว|The kids have grown up.
+เท น้ำ ใส่=put_in แก้ว|Pour water into the glass.
+ลูก โต=grow_up แล้ว|The kids have grown up.
 ตอนนี้ เป็น ฤดู ฝน|It's the rainy season now.
 เขา ขับ มอเตอร์ไซค์ ไป ทำงาน|He rides a motorbike to work.
-หัวใจ ฉัน เต้น เร็ว|My heart is beating fast.
+หัวใจ ฉัน เต้น=beat เร็ว|My heart is beating fast.
 ฉัน หิว แล้ว|I'm hungry now.
 ฉัน ไม่ กิน หมู|I don't eat pork.
 ขอ น้ำเปล่า สอง ขวด|Two bottles of water, please.
-ไม่ ใส่ น้ำแข็ง|No ice, please.
+ไม่ ใส่=put_in น้ำแข็ง|No ice, please.
 อาหาร นี้ อร่อย มาก|This food is very tasty.
 เผ็ด ไหม|Is it spicy?
-เช็คบิล ด้วย|The bill, please.
-ขอ เมนู ด้วย|The menu, please.
+เช็คบิล ด้วย=please|The bill, please.|ໄລ່ເງິນ ແດ່=please
+ขอ เมนู ด้วย=please|The menu, please.|ຂໍ ເມນູ ແດ່=please
 ฉัน อิ่ม แล้ว|I'm full.
 กาแฟ หรือ ชา|Coffee or tea?
 ขอ ข้าวเหนียว มะม่วง|Mango sticky rice, please.
@@ -10028,9 +10076,9 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 ไก่ ทอด อร่อย|Fried chicken is tasty.
 เขา ดื่ม เบียร์ เย็น|He drinks cold beer.
 ฉัน สั่ง ก๋วยเตี๋ยว หมู|I ordered pork noodle soup.
-ไม่ ใส่ น้ำตาล|No sugar, please.
+ไม่ ใส่=put_in น้ำตาล|No sugar, please.
 คุณ อายุ เท่าไร|How old are you?
-คุณ มา จาก ไหน|Where are you from?
+คุณ มา จาก ไหน=where|Where are you from?|ທ່ານ ມາ ແຕ່=from ໃສ
 ฉัน เป็น คนไทย|I'm Thai.
 เขา เป็น คนลาว|He is Lao.
 นี่ คือ ภรรยา ของ ผม|This is my wife.
@@ -10055,7 +10103,7 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 โรงแรม อยู่ ไกล ไหม|Is the hotel far?
 ไป สนามบิน ยังไง|How do I get to the airport?
 เลี้ยว ซ้าย|Turn left.
-ตรงไป แล้ว เลี้ยว ขวา|Go straight, then turn right.
+ตรงไป แล้ว=then เลี้ยว ขวา|Go straight, then turn right.
 หยุด ที่นี่ ได้ ไหม|Can you stop here?
 ขึ้น รถเมล์ ที่ไหน|Where do I get on the bus?
 ฉัน อยาก ไป วัด|I want to go to the temple.
@@ -10068,18 +10116,18 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 มี สี แดง ไหม|Do you have it in red?
 ฉัน ชอบ เสื้อ สี ขาว|I like the white shirt.
 ไม่ เอา ถุง|I don't need a bag.
-จ่าย ด้วย บัตร ได้ ไหม|Can I pay by card?
+จ่าย ด้วย=by บัตร ได้ ไหม=question|Can I pay by card?
 ขอ ลอง ได้ ไหม|May I try it on?
 รองเท้า คู่ นี้ ใหญ่ มาก|These shoes are very big.
 ซื้อ สอง ใบ|I'll buy two.
 กระเป๋า ใบ นี้ สวย|This bag is pretty.
 ฉัน ไม่ มี เงินสด|I don't have cash.
-ปิด ไฟ ด้วย|Please turn off the light.
+ปิด=turn_off ไฟ ด้วย=please|Please turn off the light.|ປິດ=turn_off ໄຟ ແດ່=please
 เปิด แอร์ ได้ ไหม|Can you turn on the aircon?
 ฉัน ลืม กุญแจ|I forgot my key.
 หนังสือ อยู่ บน โต๊ะ|The book is on the table.
 แมว อยู่ ใต้ เตียง|The cat is under the bed.
-อาบน้ำ แล้ว ไป นอน|Shower, then go to bed.
+อาบน้ำ แล้ว=then ไป นอน|Shower, then go to bed.
 ฉัน ง่วง มาก|I'm very sleepy.
 ใน ตู้เย็น มี นม|There's milk in the fridge.
 ห้องนอน สะอาด|The bedroom is clean.
@@ -10088,14 +10136,14 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 เขา เป็น ไข้|She has a fever.
 ร้านขายยา อยู่ ที่ไหน|Where is the pharmacy?
 ฉัน แพ้ กุ้ง|I'm allergic to shrimp.
-ช่วย ด้วย|Help!
+ช่วย ด้วย=please|Help!|ຊ່ວຍ ແດ່=please
 ระวัง รถ|Watch out for cars.
 ฉัน เจ็บ มือ|My hand hurts.
 กิน ยา แล้ว หรือ ยัง|Have you taken the medicine yet?
 ฉัน คิดถึง คุณ|I miss you.
 คุณ รู้จัก เขา ไหม|Do you know him?
 ฉัน เหนื่อย มาก|I'm very tired.
-ไม่ ต้อง ห่วง|Don't worry.
+ไม่ ต้อง=need ห่วง|Don't worry.
 ฉัน ดีใจ มาก|I'm very glad.
 เขา โกรธ ฉัน|He's angry with me.
 ฉัน กลัว งู|I'm afraid of snakes.
@@ -10116,7 +10164,7 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 ใคร ขับ รถ|Who's driving?
 จอด ที่นี่ ได้ ไหม|Can I park here?
 คุณ เคย กิน ลาบ ไหม|Have you ever eaten laap?
-ฉัน จะ โทร หา คุณ|I'll call you.
+ฉัน จะ โทร หา=to คุณ|I'll call you.|ຂ້ອຍ ຈະ ໂທ ຫາ=haa=to ທ່ານ
 ฉัน กำลัง เรียน ภาษาไทย|I'm studying Thai.
 วันนี้ อากาศ ดี|The weather is nice today.
 ฝนตก มาก|It's raining a lot.
@@ -10137,26 +10185,39 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 นี่ อะไร|What's this?
 อัน ไหน|Which one?
 ทำไม ไม่ มา|Why didn't you come?
-คุณ จะ ไป ไหน|Where are you going?
+คุณ จะ ไป ไหน=where|Where are you going?|ທ່ານ ຈະ ໄປ ໃສ
 เขา ยัง ไม่ มา|He hasn't come yet.
 ฉัน ก็ ไป|I'm going too.
 ถ้า ว่าง มา ด้วย|If you're free, come along.
 เขา มา เมื่อไร|When is he coming?
 กี่ คน|How many people?
 ไป หรือเปล่า|Are you going or not?
-ฉัน ไม่ ไป เพราะ ฝนตก|I'm not going because it's raining.`;
+ฉัน ไม่ ไป เพราะ ฝนตก|I'm not going because it's raining.
+ความ รัก ของ แม่|A mother's love.`;
 const SENTENCE_GAPS = [];
 (() => {
   const byTh = new Map();
   [...CURRICULUM.filter((i) => i.tier !== "glyph"), ...GARDEN_ITEMS].forEach((i) => { if (!byTh.has(i.th)) byTh.set(i.th, i); });
   const short = (m) => m.split(" / ")[0].replace(/\s*\([^)]*\)/g, "").trim();
+  const byLo = new Map();
+  [...CURRICULUM.filter((i) => i.tier !== "glyph"), ...GARDEN_ITEMS].forEach((i) => { if (i.lo && !byLo.has(i.lo)) byLo.set(i.lo, i); });
+  // `word=gloss` gives a word its meaning in this line (ใส่=put_in in ไม่ใส่น้ำแข็ง), `_` for a space (THC-3).
+  // A third column is a Lao line written by hand, not word by word: `ລາວ`, `ລາວ=gloss` or `ລາວ=roman=gloss`.
+  const tok = (t) => { const [w, a, b] = t.split("="); return b === undefined ? { w, m: a && a.replace(/_/g, " ") } : { w, r: a, m: b.replace(/_/g, " ") }; };
   GARDEN_LINES_SRC.split("\n").forEach((line, k) => {
-    const [text, gloss] = line.split("|");
-    const its = text.trim().split(/\s+/).map((w) => byTh.get(w));
+    const [text, gloss, loLine] = line.split("|");
+    const toks = text.trim().split(/\s+/).map(tok);
+    const its = toks.map((t) => byTh.get(t.w));
     if (!gloss || its.some((x) => !x)) { SENTENCE_GAPS.push(line); return; }
-    const id = `gl${k + 1}`;
-    SENTENCES.push({ id, script: "th", gloss, garden: true, words: its.map((i) => ({ w: i.th, r: (i.thRoman || "").split(" ·")[0], m: short(i.meaning), tts: i.ttsTh || i.th, tone: i.tone })) });
-    SENTENCES.push({ id, script: "lo", gloss, garden: true, words: its.map((i) => ({ w: i.lo, r: i.loRoman, m: short(i.meaning), tts: i.ttsLo })) });
+    const id = `gl${k + 1}`; // positional: add new lines at the end only
+    SENTENCES.push({ id, script: "th", gloss, garden: true, words: its.map((i, n) => ({ w: i.th, r: (i.thRoman || "").split(" ·")[0], m: toks[n].m || short(i.meaning), tts: i.ttsTh || i.th, tone: i.tone })) });
+    if (loLine) {
+      const lo = loLine.trim().split(/\s+/).map(tok).map((t) => { const i = byLo.get(t.w); return { w: t.w, r: t.r || i?.loRoman, m: t.m || (i && short(i.meaning)), tts: i?.ttsLo || laoToThai(t.w) }; });
+      if (lo.some((x) => !x.r || !x.m)) { SENTENCE_GAPS.push(line); return; }
+      SENTENCES.push({ id, script: "lo", gloss, garden: true, handLo: true, words: lo });
+      return;
+    }
+    SENTENCES.push({ id, script: "lo", gloss, garden: true, words: its.map((i, n) => ({ w: i.lo, r: i.loRoman, m: toks[n].m || short(i.meaning), tts: i.ttsLo })) });
   });
 })();
 
@@ -10306,7 +10367,7 @@ const BRIDGE_LAWS = [
   ] },
   { id: "r-h", name: "ร becomes ຮ", rule: "In native words Thai r usually corresponds to Lao h (ຮ).", words: [
     { th: "รัก", lo: "ຮັກ", r: "rák → hak", m: "love", tl: "ฮัก", naive: [["ລັກ", "Here Lao uses ຮ (h), not ລ. ລັກ means 'steal'."], ["ຣັກ", "Lao ຣ is for names and loans. Native words use ຮ."]] },
-    { th: "ร้อน", lo: "ຮ້ອນ", r: "ráwn → hon", m: "hot", tl: "ฮ้อน", naive: [["ລ້ອນ", "Native Thai ร → Lao ຮ here."]] },
+    { th: "ร้อน", lo: "ຮ້ອນ", r: "rɔ́ɔn → hon", m: "hot", tl: "ฮ้อน", naive: [["ລ້ອນ", "Native Thai ร → Lao ຮ here."]] },
     { th: "เรือน", lo: "ເຮືອນ", r: "rʉan → heuan", m: "house", tl: "เฮือน", naive: [["ເລືອນ", "Native Thai ร → Lao ຮ here."]] },
     { th: "รู้", lo: "ຮູ້", r: "rúu → hu", m: "know", tl: "ฮู้", naive: [["ລູ້", "Native Thai ร → Lao ຮ here."]] },
   ] },
@@ -10336,8 +10397,8 @@ const BRIDGE_LAWS = [
   ] },
   { id: "ua", name: "◌ัว becomes ◌ົວ", rule: "The Thai vowel -ua written ◌ัว is written ◌ົວ in Lao.", words: [
     { th: "บัว", lo: "ບົວ", r: "bua", m: "lotus", tl: "บัว", naive: [["ບັວ", "Lao uses ◌ົ (mai kon) for -ua, not ◌ັ."]] },
+    { th: "ผัว", lo: "ຜົວ", r: "phǔa → phua", m: "husband", tl: "ผัว", register: "Thai ผัว is casual and can sound crude; the polite word is สามี. Lao ຜົວ is neutral.", naive: [["ຜັວ", "Lao uses ◌ົ for -ua."]] },
     { th: "หัว", lo: "ຫົວ", r: "hǔa → hua", m: "head", tl: "หัว", naive: [["ຫັວ", "Lao uses ◌ົ for -ua."]] },
-    { th: "ผัว", lo: "ຜົວ", r: "phǔa → phua", m: "husband", tl: "ผัว", naive: [["ຜັວ", "Lao uses ◌ົ for -ua."]] },
   ] },
   { id: "o", name: "Hidden o gets written", rule: "Thai leaves the short o between consonants unwritten (นก). Lao writes it with ◌ົ.", words: [
     { th: "นก", lo: "ນົກ", r: "nók → nok", m: "bird", tl: "นก", naive: [["ນກ", "Lao always writes the short o: ◌ົ."]] },
@@ -10346,7 +10407,7 @@ const BRIDGE_LAWS = [
     { th: "รถ", lo: "ລົດ", r: "rót → lot", m: "car", tl: "ลด", exception: "Law breaker: here Thai ร becomes ລ, not ຮ, and final ถ becomes ດ.", naive: [["ຮົດ", "This one breaks the ร → ຮ law: it's ລົດ."]] },
   ] },
   { id: "ia", name: "เ◌ีย becomes ເ◌ຍ or ◌ຽ", rule: "Open -ia (เ◌ีย) is ເ◌ຍ in Lao. With a final consonant it becomes ◌ຽ◌.", words: [
-    { th: "เมีย", lo: "ເມຍ", r: "mia", m: "wife", tl: "เมีย", naive: [["ເມີຍ", "Lao doesn't write the ◌ີ: just ເ◌ຍ."]] },
+    { th: "เมีย", lo: "ເມຍ", r: "mia", m: "wife", tl: "เมีย", register: "Thai เมีย is casual; the polite word is ภรรยา. Lao ເມຍ is neutral.", naive: [["ເມີຍ", "Lao doesn't write the ◌ີ: just ເ◌ຍ."]] },
     { th: "เสีย", lo: "ເສຍ", r: "sǐa → sia", m: "broken / lose", tl: "เสีย", naive: [["ເສີຍ", "Lao doesn't write the ◌ີ: just ເ◌ຍ."]] },
     { th: "เรียน", lo: "ຮຽນ", r: "rian → hian", m: "study", tl: "เฮียน", naive: [["ເຮຍນ", "With a final consonant, -ia is written ◌ຽ: ຮຽນ."], ["ເລຍນ", "Native ร → ຮ, and closed -ia is ◌ຽ: ຮຽນ."]] },
     { th: "เขียน", lo: "ຂຽນ", r: "khǐan → khian", m: "write", tl: "เขียน", naive: [["ເຂຍນ", "With a final consonant, -ia is written ◌ຽ: ຂຽນ."]] },
@@ -10566,6 +10627,7 @@ function MekongPredictor({ mode, font, bridge, setBridge, sched = {}, setSched, 
               {result.note && <p className="text-rose-200">{result.note}</p>}
               <p className="text-slate-300">{word.r} · {law.rule}</p>
               {word.exception && <p className="text-amber-300">{word.exception}</p>}
+              {word.register && <p className="text-amber-200">Careful: {word.register}</p>}
               <AudioButtons ttsTh={word.th} ttsLo={word.tl} loRaw={word.lo} mode="dual" compact />
             </div>
           )}
@@ -10674,7 +10736,7 @@ const SIGN_SRC = [
 โรงพยาบาล :: Hospital
 ฉุกเฉิน=chùk-chə̌n=emergency :: Emergency
 ทางเข้า=thaang-khâo=entrance :: Entrance
-แผนก=phà-nɛ̀ɛk=department ฟัน :: Dental department` },
+แผนก=phà-nɛ̀ɛk=department ทันตกรรม=than-tà-kam=dentistry (teeth) :: Dental department` },
   { id: "nightmarket", script: "th", title: "Night market", place: "Bangkok", style: "neon", src: `
 ตลาด กลางคืน=klaang-khʉʉn=night :: Night market
 เบียร์ เย็น $90 $บาท :: Cold beer, 90 baht
@@ -10804,8 +10866,13 @@ function politePack(pack, particle) {
   if (!pack?.speakers || pack.script !== "th" || particle !== "female") return pack;
   const lines = pack.lines.map((line, li) => {
     if (pack.speakers[li] !== "You") return line;
-    const question = line.some((t) => QUESTION_WORDS.includes(t.t) || t.id === "p-howmuch");
-    return line.map((t) => (t.id === "p-khrap" ? (question ? { t: "คะ", id: "p-kha-q" } : { t: "ค่ะ", id: "p-kha" }) : t));
+    let from = 0;
+    return line.map((t, k) => {
+      if (t.id !== "p-khrap") return t;
+      const before = line.slice(from, k).map((x) => x.t).join("");
+      from = k + 1;
+      return femaleParticle(before) === "คะ" ? { t: "คะ", id: "p-kha-q" } : { t: "ค่ะ", id: "p-kha" };
+    });
   });
   return { ...pack, lines };
 }
@@ -11555,7 +11622,7 @@ const SHADOW_DIALOGUES = [
     { who: "You", th: "ห้องน้ำอยู่ที่ไหน", r: "hɔ̂ng-náam yùu thîi-nǎi", m: "Where is the bathroom?", syl: ["hɔ̂ng", "náam", "yùu", "thîi", "nǎi"], tones: ["falling", "high", "low", "falling", "rising"] },
     { who: "Local", th: "ตรงไปค่ะ", r: "trong pai khâ", m: "Go straight.", syl: ["trong", "pai", "khâ"], tones: ["mid", "mid", "falling"] },
     { who: "You", th: "พูดช้าๆ หน่อยครับ", r: "phûut cháa-cháa nɔ̀i khráp", m: "Please speak slowly.", syl: ["phûut", "cháa", "cháa", "nɔ̀i", "khráp"], tones: ["falling", "high", "high", "low", "high"] },
-    { who: "Local", th: "ตรงไป แล้วเลี้ยวซ้าย", r: "trong pai, lɛ́ɛo líao sáai", m: "Straight on, then turn left.", syl: ["trong", "pai", "lɛ́ɛo", "líao", "sáai"], tones: ["mid", "mid", "high", "high", "high"] },
+    { who: "Local", th: "ตรงไป แล้วเลี้ยวซ้าย", r: "trong pai, lɛ́ɛw líaw sáai", m: "Straight on, then turn left.", syl: ["trong", "pai", "lɛ́ɛw", "líaw", "sáai"], tones: ["mid", "mid", "high", "high", "high"] },
     { who: "You", th: "ขอบคุณมากครับ", r: "khɔ̀ɔp-khun mâak khráp", m: "Thank you very much.", syl: ["khɔ̀ɔp", "khun", "mâak", "khráp"], tones: ["low", "mid", "falling", "high"] },
   ] },
 ];
@@ -12029,13 +12096,14 @@ function clockPhrase(h, m, script = "th") {
   }
   if (h === 0) words = "เที่ยงคืน";
   else if (h <= 5) words = `ตี${N(h)}`;
-  else if (h <= 11) words = `${N(h)}โมงเช้า`;
+  // With minutes the period word drops: เจ็ดโมงครึ่ง, not เจ็ดโมงเช้าครึ่ง (THC-1).
+  else if (h <= 11) words = m ? `${N(h)}โมง` : `${N(h)}โมงเช้า`;
   else if (h === 12) words = "เที่ยง";
   else if (h === 13) words = "บ่ายโมง";
   else if (h <= 15) words = `บ่าย${N(h - 12)}โมง`;
-  else if (h <= 18) words = `${N(h - 12)}โมงเย็น`;
+  else if (h <= 18) words = m ? `${N(h - 12)}โมง` : `${N(h - 12)}โมงเย็น`;
   else words = `${N(h - 18)}ทุ่ม`;
-  en = h === 0 ? "midnight" : h <= 5 ? "ตี: the small hours (a gong was struck)" : h <= 11 ? "โมงเช้า: morning hours" : h === 12 ? "noon" : h <= 15 ? "บ่าย: afternoon" : h <= 18 ? "โมงเย็น: evening hours" : "ทุ่ม: night hours (a drum was beaten)";
+  en = h === 0 ? "midnight" : h <= 5 ? "ตี: the small hours (a gong was struck)" : h <= 11 ? (m ? "morning hours: with minutes, เช้า drops (add ตอนเช้า if needed)" : "โมงเช้า: morning hours") : h === 12 ? "noon" : h <= 15 ? "บ่าย: afternoon" : h <= 18 ? (m ? "evening hours: with minutes, เย็น drops (add ตอนเย็น if needed)" : "โมงเย็น: evening hours") : "ทุ่ม: night hours (a drum was beaten)";
   if (m === 30) words += "ครึ่ง"; else if (m) words += `${N(m)}นาที`;
   return { text: words, note: en };
 }
@@ -12157,18 +12225,22 @@ function decodeRound(kit, n = DECODE_ROUND, rnd = Math.random) {
 const DECODE_SWAPS = {
   onset: [["kh", "k"], ["ph", "p"], ["th", "t"], ["ch", "j"], ["ng", "n"], ["b", "p"], ["d", "t"], ["r", "l"]],
   vowel: [["aa", "a"], ["ii", "i"], ["uu", "u"], ["ʉʉ", "ʉ"], ["ee", "e"], ["ɛɛ", "ɛ"], ["oo", "o"], ["ɔɔ", "ɔ"], ["əə", "ə"], ["ia", "ʉa"], ["ʉa", "ua"], ["ua", "ia"], ["ee", "ɛɛ"], ["oo", "ɔɔ"], ["ai", "ao"], ["am", "aa"], ["i", "ʉ"], ["u", "ʉ"]],
-  final: [["ng", "n"], ["n", "m"], ["m", "ng"], ["k", "t"], ["t", "p"], ["p", "k"], ["w", ""], ["y", ""], ["i", ""]],
+  final: [["ng", "n"], ["n", "m"], ["m", "ng"], ["k", "t"], ["t", "p"], ["p", "k"], ["w", ""], ["y", ""], ["i", ""], ["o", ""]],
 };
+const DECODE_NUCLEI = new Set(["i", "ii", "u", "uu", "o", "oo", "ai", "ao", "ia", "ua", "ʉa"]);
 const plainRoman = (r) => (r || "").normalize("NFD").replace(/[̀-ͯ]/g, "").normalize("NFC");
 function decodeOptions(roman, rnd = Math.random) {
   const right = plainRoman(roman);
   const m = right.match(/^([^aeiouɛɔʉə]*)([aeiouɛɔʉə]+)(.*)$/);
   const out = new Set([right]);
   if (m) {
-    const [, on, vo, fi] = m;
+    let [, on, vo, fi] = m; // eslint-disable-line prefer-const
+    // A glide final (saai, ooi) sits in the vowel group: split it off so length and final swaps work (BUGM-11).
+    if (!fi && /[iuo]$/.test(vo) && vo.length > 1 && !DECODE_NUCLEI.has(vo)) { fi = vo.slice(-1); vo = vo.slice(0, -1); }
     const alts = [];
     DECODE_SWAPS.onset.forEach(([a, b]) => { if (on === a) alts.push(b + vo + fi); if (on === b) alts.push(a + vo + fi); });
-    DECODE_SWAPS.vowel.forEach(([a, b]) => { if (vo === a) alts.push(on + b + fi); if (vo === b) alts.push(on + a + fi); });
+    // ◌ำ (am) takes no final, so aa → am only on an open syllable.
+    DECODE_SWAPS.vowel.forEach(([a, b]) => { if (vo === a && !(b === "am" && fi)) alts.push(on + b + fi); if (vo === b && !(a === "am" && fi)) alts.push(on + a + fi); });
     DECODE_SWAPS.final.forEach(([a, b]) => { if (fi === a && (b || fi)) alts.push(on + vo + b); if (fi === b && b) alts.push(on + vo + a); });
     if (!fi) alts.push(on + vo + "n");
     alts.map((a) => [rnd(), a]).sort((x, y) => x[0] - y[0]).forEach(([, a]) => { if (out.size < 4 && a && a !== right) out.add(a); });
@@ -13112,7 +13184,7 @@ function MarketClock({ mode, drills = {}, setDrills, logActivity }) {
           {result && (
             <div className="mt-3 space-y-3">
               {round.k === "time" && <div className="flex justify-center"><ClockFace h={round.h} m={round.m} /></div>}
-              {!result.ok && <div className="text-sm text-rose-200">It was {Number(round.answer) ? Number(round.answer).toLocaleString("en-US") : round.answer}{round.year ? "" : ""}.</div>}
+              {!result.ok && <div className="text-sm text-rose-200">It was {round.year || !Number(round.answer) ? round.answer : Number(round.answer).toLocaleString("en-US")}.</div>}
               <div className="flex gap-2">
                 {!round.year && <button onClick={() => say(round.text)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>}
                 <button onClick={() => next()} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">Next</button>
@@ -13136,7 +13208,7 @@ const CORRAL = {
     items: [["👩‍🏫", "ครู", "teacher", "คน"], ["👨‍⚕️", "หมอ", "doctor", "คน"], ["👶", "เด็ก", "child", "คน"], ["🐶", "หมา", "dog", "ตัว"], ["🐱", "แมว", "cat", "ตัว"], ["🐘", "ช้าง", "elephant", "ตัว"], ["👕", "เสื้อ", "shirt", "ตัว"], ["🪑", "เก้าอี้", "chair", "ตัว"], ["🐟", "ปลา", "fish", "ตัว"],
       ["🍡", "ขนม", "snack", "อัน"], ["🪥", "แปรงสีฟัน", "toothbrush", "อัน"], ["🔧", "ประแจ", "spanner", "อัน"], ["🎫", "ตั๋ว", "ticket", "ใบ"], ["👜", "กระเป๋า", "bag", "ใบ"], ["🍃", "ใบไม้", "leaf", "ใบ"], ["🍽️", "จาน", "plate", "ใบ"],
       ["📕", "หนังสือ", "book", "เล่ม"], ["🔪", "มีด", "knife", "เล่ม"], ["📓", "สมุด", "notebook", "เล่ม"], ["🚗", "รถ", "car", "คัน"], ["☂️", "ร่ม", "umbrella", "คัน"], ["🚲", "จักรยาน", "bicycle", "คัน"], ["🥄", "ช้อน", "spoon", "คัน"],
-      ["🏠", "บ้าน", "house", "หลัง"], ["🏫", "โรงเรียน", "school", "หลัง"], ["⛺", "เต็นท์", "tent", "หลัง"], ["🥭", "มะม่วง", "mango", "ลูก"], ["⚽", "บอล", "ball", "ลูก"], ["🍉", "แตงโม", "watermelon", "ลูก"]],
+      ["🏠", "บ้าน", "house", "หลัง"], ["🏢", "ตึก", "building", "หลัง"], ["⛺", "เต็นท์", "tent", "หลัง"], ["🥭", "มะม่วง", "mango", "ลูก"], ["⚽", "บอล", "ball", "ลูก"], ["🍉", "แตงโม", "watermelon", "ลูก"]],
   },
   lo: {
     pens: [["ຄົນ", "khon", "people"], ["ໂຕ", "to", "animals and clothes"], ["ອັນ", "an", "small things, the catch-all"], ["ໜ່ວຍ", "nuay", "round things, fruit, eggs"], ["ຫົວ", "hua", "books"], ["ຄັນ", "khan", "vehicles and umbrellas"], ["ຫຼັງ", "lang", "houses"]],
@@ -13265,16 +13337,16 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 เรา อิ่ม แล้ว || ພວກເຮົາ ອີ່ມ ແລ້ວ || We are full.
 เช็คบิล ครับ || ໄລ່ເງິນ ແດ່ || The bill, please.
 @temple|The way to the temple|ไปวัด|ໄປວັດ
-ฉัน อยาก ไป วัด || ຂ້ອຍ ຢາກ ໄປ ວັດ || I want to go to the temple.
-ฉัน ไม่ รู้ ทาง || ຂ້ອຍ ບໍ່ ຮູ້ ທາງ || I don't know the way.
-ฉัน ถาม ลุง ที่=thîi=at ร้าน || ຂ້ອຍ ຖາມ ລຸງ ທີ່=thi=at ຮ້ານ || I ask an old man at a shop.
+ผม อยาก ไป วัด || ຂ້ອຍ ຢາກ ໄປ ວັດ || I want to go to the temple.
+ผม ไม่ รู้ ทาง || ຂ້ອຍ ບໍ່ ຮູ້ ທາງ || I don't know the way.
+ผม ถาม ลุง ที่=thîi=at ร้าน || ຂ້ອຍ ຖາມ ລຸງ ທີ່=thi=at ຮ້ານ || I ask an old man at a shop.
 วัด อยู่ ที่ไหน=thîi-nǎi=where ครับ || ວັດ ຢູ່ ໃສ=sai=where || Where is the temple?
 ตรงไป แล้ว เลี้ยว ขวา || ກົງໄປ ແລ້ວ ລ້ຽວ ຂວາ || Go straight, then turn right.
 ไกล ไหม || ໄກ ບໍ || Is it far?
 ไม่ ไกล เดิน สิบ นาที || ບໍ່ ໄກ ຍ່າງ ສິບ ນາທີ || Not far: ten minutes on foot.
 ขอบคุณ มาก ครับ || ຂອບໃຈ ຫຼາຍໆ=lai lai=very much || Thank you very much.
 @family|My family|ครอบครัวของฉัน|ຄອບຄົວຂອງຂ້ອຍ
-นี่=nîi=this คือ ภาพ ครอบครัว=khrɔ̂ɔp-khrua=family ของ=khɔ̌ɔng=of ฉัน || ນີ້=nii=this ແມ່ນ=maen=is ພາບ ຄອບຄົວ=khop khua=family ຂອງ=khong=of ຂ້ອຍ || This is a picture of my family.
+นี่=nîi=this คือ รูป=rûup=photo ครอบครัว=khrɔ̂ɔp-khrua=family ของ=khɔ̌ɔng=of ฉัน || ນີ້=nii=this ແມ່ນ=maen=is ພາບ ຄອບຄົວ=khop khua=family ຂອງ=khong=of ຂ້ອຍ || This is a picture of my family.
 พ่อ เป็น ครู || ພໍ່ ເປັນ ຄູ || Dad is a teacher.
 แม่ ทำงาน ที่ ธนาคาร || ແມ່ ເຮັດວຽກ ທີ່ ທະນາຄານ || Mum works at a bank.
 ฉัน มี น้อง สอง คน || ຂ້ອຍ ມີ ນ້ອງ ສອງ ຄົນ || I have two younger siblings.
@@ -13286,15 +13358,15 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 วันนี้ ฉัน ไม่ สบาย || ມື້ນີ້ ຂ້ອຍ ບໍ່ສະບາຍ || I'm not well today.
 ฉัน ปวด หัว และ มี ไข้ || ຂ້ອຍ ເຈັບ ຫົວ ແລະ ເປັນ ໄຂ້ || I have a headache and a fever.
 ฉัน ไอ ด้วย=dûai=too || ຂ້ອຍ ໄອ ນຳ=nam=too || I'm coughing too.
-เพื่อน ช่วย ไป ร้านขายยา || ໝູ່ ຊ່ວຍ ໄປ ຮ້ານຂາຍຢາ || A friend helps by going to the pharmacy.
+เพื่อน ไป ร้านขายยา ให้=hâi=for ฉัน || ໝູ່ ໄປ ຮ້ານຂາຍຢາ ໃຫ້=hai=for ຂ້ອຍ || A friend goes to the pharmacy for me.
 หมอ บอก ว่า=wâa=that ต้อง=tɔ̂ng=must นอน และ ดื่ม น้ำ || ໝໍ ບອກ ວ່າ=wa=that ຕ້ອງ=tong=must ນອນ ແລະ ດື່ມ ນ້ຳ || The doctor says I must sleep and drink water.
 ฉัน กิน ยา แล้ว นอน || ຂ້ອຍ ກິນ ຢາ ແລ້ວ ນອນ || I take the medicine and sleep.
-พรุ่งนี้ ฉัน จะ=jà=will สบาย ดี || ມື້ອື່ນ ຂ້ອຍ ຈະ=cha=will ສະບາຍ ດີ || Tomorrow I will be well.
+พรุ่งนี้ ฉัน คง=khong=probably ดี ขึ้น=khʉ̂n=better || ມື້ອື່ນ ຂ້ອຍ ຄົງ=khong=probably ດີ ຂຶ້ນ=khuen=better || Tomorrow I'll probably feel better.
 @train|The night train|รถไฟกลางคืน|ລົດໄຟກາງຄືນ
 เรา จะ ไป เชียงใหม่=chiang-mài=Chiang Mai || ພວກເຮົາ ຈະ ໄປ ວັງວຽງ=wang wiang=Vang Vieng || We are going to Chiang Mai (Vang Vieng in Lao).
 เรา ซื้อ ตั๋ว รถไฟ ที่ สถานี || ພວກເຮົາ ຊື້ ປີ້ ລົດໄຟ ທີ່ ສະຖານີ || We buy train tickets at the station.
 ตั๋ว ราคา หก ร้อย บาท || ປີ້ ລາຄາ ສອງ ແສນ ກີບ || The tickets cost 600 baht (200,000 kip).
-รถไฟ ออก หก โมง=moong=o'clock เย็น=yen=evening || ລົດໄຟ ອອກ ຕອນແລງ || The train leaves in the evening.
+รถไฟ ออก หก โมง=moong=o'clock เย็น=yen=evening || ລົດໄຟ ອອກ ຫົກ ໂມງ=mong=o'clock ແລງ=laeng=evening || The train leaves at six in the evening.
 ข้างนอก=khâang-nɔ̂ɔk=outside มี ภูเขา และ แม่น้ำ || ຂ້າງນອກ=khang nok=outside ມີ ພູເຂົາ ແລະ ແມ່ນ້ຳ || Outside there are mountains and rivers.
 กลางคืน เรา นอน บน=bon=on รถไฟ || ກາງຄືນ ພວກເຮົາ ນອນ ເທິງ=thoeng=on ລົດໄຟ || At night we sleep on the train.
 ตอนเช้า เรา ถึง แล้ว || ຕອນເຊົ້າ ພວກເຮົາ ຮອດ=hot=arrive ແລ້ວ || In the morning we arrive.
@@ -13312,14 +13384,14 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 หมา ชื่อ โชค || ໝາ ຊື່ ໂຊກ || The dog is called Chok, "Luck".
 โชค ตัว เล็ก แต่=tɛ̀ɛ=but ดุ || ໂຊກ ໂຕ=to=body ນ້ອຍ ແຕ່=tae=but ດຸ || Chok is small but fierce.
 ทุก=thúk=every เช้า=cháao=morning เรา เดิน ไป สนาม || ທຸກ=thuk=every ເຊົ້າ=sao=morning ພວກເຮົາ ຍ່າງ ໄປ ສະໜາມ || Every morning we walk to the field.
-โชค ชอบ วิ่ง และ เล่น ลูก || ໂຊກ ມັກ ແລ່ນ ແລະ ຫຼິ້ນ ໝາກບານ=mak ban=ball || Chok likes running and playing with a ball.
+โชค ชอบ วิ่ง และ เล่น บอล=bɔn=ball || ໂຊກ ມັກ ແລ່ນ ແລະ ຫຼິ້ນ ໝາກບານ=mak ban=ball || Chok likes running and playing with a ball.
 โชค กลัว เสือ ใน=nai=in ภาพ || ໂຊກ ຢ້ານ ເສືອ ໃນ=nai=in ພາບ || Chok is afraid of the tiger in the picture.
 ฉัน รัก โชค มาก || ຂ້ອຍ ຮັກ ໂຊກ ຫຼາຍ || I love Chok very much.
 @study|Learning the language|เรียนภาษาไทย|ຮຽນພາສາລາວ
 ฉัน เรียน ภาษา=phaa-sǎa=language ไทย=thai=Thai ทุก วัน || ຂ້ອຍ ຮຽນ ພາສາ=pha sa=language ລາວ=lao=Lao ທຸກ ມື້ || I study Thai (Lao) every day.
 ฉัน อ่าน ป้าย=pâai=sign บน ถนน || ຂ້ອຍ ອ່ານ ປ້າຍ=pai=sign ເທິງ ຖະໜົນ || I read the signs on the street.
 บาง=baang=some คำ=kham=word ยาก บาง คำ ง่าย || ບາງ=bang=some ຄຳ=kham=word ຍາກ ບາງ ຄຳ ງ່າຍ || Some words are hard, some are easy.
-ครู สอน เสียง=sǐang=sound / tone ห้า เสียง || ຄູ ສອນ ສຽງ=siang=sound / tone ຫົກ ສຽງ || The teacher teaches the five tones (six in Lao).
+ภาษา ไทย=thai=Thai มี ห้า เสียง=sǐang=tone || ພາສາ ລາວ=lao=Lao ມີ ຫົກ ສຽງ=siang=tone || Thai has five tones (Lao has six).
 ฉัน ฟัง และ พูด ตาม=taam=after / following || ຂ້ອຍ ຟັງ ແລະ ເວົ້າ ຕາມ=tam=after / following || I listen and repeat.
 บางที=baang-thii=sometimes ฉัน ลืม แต่ ไม่เป็นไร || ບາງເທື່ອ=bang thua=sometimes ຂ້ອຍ ລືມ ແຕ່ ບໍ່ເປັນຫຍັງ || Sometimes I forget, but never mind.
 ตอนนี้ ฉัน เข้าใจ มาก ขึ้น=khʉ̂n=more (rising) || ດຽວນີ້ ຂ້ອຍ ເຂົ້າໃຈ ຫຼາຍ ຂຶ້ນ=khuen=more (rising) || Now I understand more.
@@ -13336,7 +13408,7 @@ const LIBRARY_SRC = `@morning|A slow morning|เช้าวันอาทิ�
 ไปรษณีย์ เปิด เก้า โมง || ໄປສະນີ ເປີດ ເກົ້າ ໂມງ=mong=o'clock || The post office opens at nine.
 ฉัน รอ ห้า นาที || ຂ້ອຍ ຖ້າ ຫ້າ ນາທີ || I wait five minutes.
 พนักงาน=phá-nák-ngaan=clerk ถาม ว่า ข้างใน=khâang-nai=inside มี อะไร=à-rai=what || ພະນັກງານ=pha nak ngan=clerk ຖາມ ວ່າ ຂ້າງໃນ=khang nai=inside ມີ ຫຍັງ=nyang=what || The clerk asks what is inside.
-ฉัน ตอบ ว่า ขนม และ ภาพ || ຂ້ອຍ ຕອບ ວ່າ ເຂົ້າໜົມ ແລະ ພາບ || I answer: snacks and pictures.
+ฉัน ตอบ ว่า ขนม และ รูป=rûup=photos || ຂ້ອຍ ຕອບ ວ່າ ເຂົ້າໜົມ ແລະ ພາບ || I answer: snacks and pictures.
 ค่า=khâa=fee ส่ง ห้า ร้อย บาท || ຄ່າ=kha=fee ສົ່ງ ໜຶ່ງ ແສນ ກີບ || Postage is 500 baht (100,000 kip).
 ฉัน จ่าย เงิน แล้ว กลับ บ้าน || ຂ້ອຍ ຈ່າຍ ເງິນ ແລ້ວ ກັບ=kap=go back ເຮືອນ || I pay and go home.`;
 const LIBRARY = (() => {
@@ -15114,4 +15186,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };

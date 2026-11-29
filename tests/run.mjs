@@ -311,6 +311,39 @@ eq(T.clockPhrase(14, 30).text, "บ่ายสองโมงครึ่ง", 
 eq(T.clockPhrase(19, 0).text, "หนึ่งทุ่ม", "19:00");
 eq(T.clockPhrase(2, 0).text, "ตีสอง", "02:00");
 eq(T.clockPhrase(17, 0).text, "ห้าโมงเย็น", "17:00");
+// With minutes the period word drops (THC-1).
+eq(T.clockPhrase(7, 30).text, "เจ็ดโมงครึ่ง", "07:30");
+eq(T.clockPhrase(17, 15).text, "ห้าโมงสิบห้านาที", "17:15");
+eq(T.clockPhrase(7, 0).text, "เจ็ดโมงเช้า", "07:00 keeps เช้า");
+eq(T.clockPhrase(14, 30).text, "บ่ายสองโมงครึ่ง", "14:30 keeps บ่าย");
+eq(T.clockPhrase(20, 30).text, "สองทุ่มครึ่ง", "20:30");
+// Garden lines: a word's meaning in context (THC-3), and Lao written by hand where word-for-word is wrong.
+{
+  const line = (id, sc) => T.SENTENCES.find((x) => x.id === id && x.script === sc);
+  const glossOf = (id, w) => line(id, "th").words.find((x) => x.w === w).m;
+  const findLine = (text) => T.SENTENCES.find((x) => x.script === "th" && x.garden && x.words.map((w) => w.w).join(" ") === text);
+  eq(findLine("ไม่ ใส่ น้ำแข็ง").words[1].m, "put in", "ใส่ is put in, in no ice");
+  eq(findLine("ไป ไหน คะ").words[1].m, "where", "ไป ไหน is where");
+  eq(findLine("ช่วย ด้วย").words[1].m, "please", "ช่วย ด้วย is please");
+  check(T.SENTENCES.filter((x) => x.script === "th" && x.garden && x.words.some((w) => (w.w === "ไหน" && w.m === "where") || (w.w === "ด้วย" && w.m === "please")))
+    .every((x) => line(x.id, "lo").handLo), "a garden line with ไหน (where) or ด้วย (please) has its Lao written by hand");
+  check(line(findLine("คุณ มา จาก ไหน").id, "lo").words.map((w) => w.w).join(" ") === "ທ່ານ ມາ ແຕ່ ໃສ", "Lao asks where you are from with ແຕ່ໃສ");
+  void glossOf;
+}
+// Each garden word's own example reads with the word as a token (VOC-8).
+for (const it of T.GARDEN_ITEMS) if (it.example?.th) check(T.segmentThai(it.example.th).some((w) => w.text === it.th), `${it.th}: its example ${it.example.th} reads with ${it.th} as a word`);
+// ฉัน is for women (and writing); a man's ผม counts in the production track (THC-6).
+{
+  const th = T.courseItems("th");
+  const chan = th.find((i) => i.th === "ฉัน");
+  check(T.isCorrect(chan, "I"), "ฉัน still takes I");
+  const srs = Object.fromEntries(th.map((i) => [i.id, { stage: 3 }]));
+  check(T.prodCards(th, srs, "th").find((c) => c.itemId === chan.id).accept.includes(T.prodNorm("ผม")), "ผม is accepted for ฉัน");
+  check(T.LIBRARY.find((x) => x.id === "temple").raw.every((l) => !l.th.includes("ฉัน")), "the temple story (with ครับ) says ผม");
+}
+check(T.BRIDGE_LAWS.flatMap((l) => l.words).filter((w) => ["ผัว", "เมีย"].includes(w.th)).every((w) => w.register), "ผัว and เมีย carry a register note");
+// Female particle: คะ after นะ and in questions, ค่ะ in statements (GRM-7).
+for (const [say, want] of [["ทำไมครับ", "ทำไมคะ"], ["ไปก่อนนะครับ", "ไปก่อนนะคะ"], ["ขอบคุณนะครับ", "ขอบคุณนะคะ"], ["ไม่ไปไหนครับ", "ไม่ไปไหนค่ะ"], ["ชาหรือกาแฟก็ได้ครับ", "ชาหรือกาแฟก็ได้ค่ะ"], ["ไม่ทราบว่าห้องน้ำอยู่ที่ไหนครับ", "ไม่ทราบว่าห้องน้ำอยู่ที่ไหนคะ"], ["ไปไหนครับ", "ไปไหนคะ"]]) eq(T.politeLine({ th: say }, "female").th, want, `female ${say}`);
 eq(T.interleave([1, 2, 3, 4], ["a", "b", "c"], 3, 2), [1, 2, 3, "a", "b", 4, "c"], "lesson interleave");
 const cards = T.sentenceCards({ mode: "th", saved: [{ th: "ซอย", meaning: "lane", script: "th" }, { th: "ถนน", script: "th" }] });
 check(cards.some((c) => c.id === "dw-ซอย") && !cards.some((c) => c.id === "dw-ถนน"), "saved words become sentence cards only with a meaning");
@@ -346,6 +379,8 @@ check(mined.some((c) => c.id === "lib-morning:0:th") && !mined.some((c) => c.id 
 
 // 12. Wave E: Sound Dojo sets keep one tone; Talk Path lines read the way the engine reads them.
 for (const s of T.SOUND_SETS) {
+  // A length pair differs only in length (EAR-1: ขน/ขาน also differed in vowel).
+  if (s.kind === "length") check(new Set(s.words.map((w) => T.plainRoman(w.r).replace(/(.)\1/g, "$1").replace(/w$/, "o"))).size === 1, `length set ${s.id} differs only in vowel length`);
   const tones = s.words.map((w) => T.readThai(w.th).map((x) => x.tone).join(","));
   check(new Set(tones).size === 1, `sound set ${s.id} keeps one tone (${tones.join(" | ")})`);
   for (const w of s.words) eq(T.readThai(w.th).map((x) => x.tone).join(","), T.talkLine([w.th, w.r, w.m]).tones.join(","), `sound ${w.th} reading ${w.r}`);
@@ -942,6 +977,23 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(s.fresh.length === T.PATTERN_NEW_PER_DAY && s.due.length === 0, "three new patterns a day");
   const onlyGrammar = T.patternCards((id) => (grammar.has(id) ? 2 : 0));
   check(onlyGrammar.some((c) => c.ready), "learning the Little words bed opens some patterns");
+  // 0.52 (GRM-1, GRM-2, THC-8): the header doesn't give the answer, choices come from the same family,
+  // and a word that is also right (ไหม for หรือเปล่า, เป็น for คือ) is never offered as wrong.
+  T.PATTERNS.forEach((p) => check(p.label && !/[ก-๛]/.test(p.label) && p.family, `pattern ${p.id} has a Thai-free label and a family`));
+  let seed2 = 11; const rnd2 = () => ((seed2 = (seed2 * 16807) % 2147483647) / 2147483647);
+  T.patternCards().forEach((c) => {
+    let kin = 0;
+    for (let r = 0; r < 30; r += 1) {
+      const qq = T.patternQuestion(c, r, rnd2);
+      check(!qq.label.includes(qq.answer), `${c.id}: the header doesn't name ${qq.answer}`);
+      const also = T.PATTERN_ALSO_OK[qq.answer] || [];
+      check(!qq.opts.some((o) => also.includes(o)), `${c.id}: ${also.join(" ")} is never a wrong choice for ${qq.answer}`);
+      const fam = new Set(T.PATTERNS.filter((x) => x.family === c.pattern.family && x.id !== c.pattern.id).flatMap((x) => x.ex.map((e) => e.gap)));
+      if (qq.opts.some((o) => o !== qq.answer && fam.has(o))) kin += 1;
+      check(qq.opts.length === 4 && new Set(qq.opts).size === 4, `${c.id}: four different choices`);
+    }
+    check(kin >= 20, `${c.id}: most questions offer a same-family contrast (${kin}/30)`);
+  });
 }
 
 // 0.39.0: the shipped voice pack: every clip exists, LOTUS clips come first.
@@ -1035,6 +1087,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
     check(opts.includes(T.plainRoman(it.roman)) && new Set(opts).size === opts.length && opts.length >= 2, `${it.text}: options hold the right reading once`);
     if (it.parse?.mark && ["tri", "jat"].includes(it.parse.mark)) check(it.parse.cls === "mid", `${it.text}: mai tri and jattawa only on Middle letters`);
     check(!T.TH_EXCEPTIONS[it.text] && !T.TH_SHORTENED[it.text], `${it.text}: not a syllable said against its spelling`);
+    check(opts.length >= 3, `${it.text} (${it.roman}): at least three reading choices (${opts.join(" ")})`);
   });
   check(round.some((i) => !i.real) && round.some((i) => i.real), "rounds mix real and made-up syllables");
   // Only letters you have met.

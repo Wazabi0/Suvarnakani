@@ -33,6 +33,7 @@ Progress is stored on the phone, per browser and per web address. Install from o
 For audio, set Settings → General management → Text-to-speech → Preferred engine to Speech Services by Google, then download Thai in that engine's settings.
 
 ## Changelog
+- **0.52.0**: Thai the way Thais say it: clock times, glosses in context, pattern quiz, ผม/ฉัน, ค่ะ/คะ ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X8).
 - **0.51.0**: The reader gets real words right: months, linking syllables, leading letters, ร rules, one romanisation ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X7).
 - **0.50.0**: Speed numbers you can trust: sprints, Ear Dojo, passport and read timers ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X13).
 - **0.49.0**: Screens and taps that fit a phone ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X12).
