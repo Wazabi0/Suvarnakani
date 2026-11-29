@@ -135,13 +135,76 @@ const READS = {
   "กิน": "kin:mid", "บ้าน": "bâan:falling", "ช้าง": "cháang:high", "สวัสดี": "sà:low wàt:low dii:mid", "ขอบคุณ": "khɔ̀ɔp:low khun:mid",
   "รัก": "rák:high", "รถ": "rót:high", "ประเทศ": "prà:low thêet:falling", "เด็ก": "dèk:low", "กลับ": "klàp:low", "ขวา": "khwǎa:rising",
   "ความ": "khwaam:mid", "ทราย": "saai:mid", "สร้าง": "sâang:falling", "จริง": "jing:mid", "อยาก": "yàak:low", "อยู่": "yùu:low",
-  "ตลาด": "tà:low làat:low", "สนาม": "sà:low nǎam:rising", "ขนม": "khà:low nǒm:rising", "ห้องน้ำ": "hɔ̂ɔng:falling náam:high",
+  "ตลาด": "tà:low làat:low", "สนาม": "sà:low nǎam:rising", "ขนม": "khà:low nǒm:rising", "ห้องน้ำ": "hɔ̂ng:falling náam:high",
   "เปิด": "pə̀ət:low", "ครับ": "khráp:high", "ค่ะ": "khâ:falling", "ไหม": "mǎi:rising", "หนังสือ": "nǎng:rising sʉ̌ʉ:rising",
   "ข้าวผัดกุ้ง": "khâaw:falling phàt:low kûng:falling", "เรียน": "rian:mid", "เมือง": "mʉang:mid", "ไทย": "thai:mid", "เขา": "khǎo:rising",
   "ภาษา": "phaa:mid sǎa:rising", "จันทร์": "jan:mid", "สมุด": "sà:low mùt:low", "ผู้หญิง": "phûu:falling yǐng:rising", "สบาย": "sà:low baai:mid",
-  "ขอโทษ": "khɔ̌ɔ:rising thôot:falling", "ผลไม้": "phǒn:rising mái:high", "ก็": "kɔ̂:falling", "เก้า": "kâao:falling",
+  "ขอโทษ": "khɔ̌ɔ:rising thôot:falling", "ผลไม้": "phǒn:rising lá:high mái:high", "ก็": "kɔ̂:falling", "เก้า": "kâao:falling",
 };
 for (const [w, want] of Object.entries(READS)) eq(T.readThai(w).map((x) => `${x.roman}:${x.tone}`).join(" "), want, `read ${w}`);
+// Golden readings (0.51, X7/TONE-12): the words the engine used to get wrong. Months and linking
+// syllables, leading consonants, the ร rules, silent letters, words said short and loanwords.
+const GOLDEN = {
+  "มีนาคม": "mii:mid naa:mid khom:mid", "ตุลาคม": "tù:low laa:mid khom:mid", "ธันวาคม": "than:mid waa:mid khom:mid",
+  "สิงหาคม": "sǐng:rising hǎa:rising khom:mid", "เมษายน": "mee:mid sǎa:rising yon:mid", "กันยายน": "kan:mid yaa:mid yon:mid",
+  "มิถุนายน": "mí:high thù:low naa:mid yon:mid", "มกราคม": "mók:high kà:low raa:mid khom:mid", "กรกฎาคม": "kà:low rá:high kà:low daa:mid khom:mid",
+  "พฤษภาคม": "phrʉ́t:high sà:low phaa:mid khom:mid", "พฤศจิกายน": "phrʉ́t:high sà:low jì:low kaa:mid yon:mid",
+  "มีความสุข": "mii:mid khwaam:mid sùk:low", "ไปรษณีย์": "prai:mid sà:low nii:mid", "ฉลาด": "chà:low làat:low", "ตลก": "tà:low lòk:low",
+  "ขยะ": "khà:low yà:low", "สนิท": "sà:low nìt:low", "ผลิต": "phà:low lìt:low", "สลัด": "sà:low làt:low", "ขยับ": "khà:low yàp:low",
+  "ฉลอง": "chà:low lɔ̌ɔng:rising", "ขนุน": "khà:low nǔn:rising", "ขโมย": "khà:low mǒoi:rising", "สามารถ": "sǎa:rising mâat:falling",
+  "บริษัท": "bɔɔ:mid rí:high sàt:low", "ญาติ": "yâat:falling", "กรุณา": "kà:low rú:high naa:mid", "โทรศัพท์": "thoo:mid rá:high sàp:low",
+  "สกปรก": "sòk:low kà:low pròk:low", "ภรรยา": "phan:mid rá:high yaa:mid", "บัตร": "bàt:low", "ภูมิใจ": "phuum:mid jai:mid",
+  "ภาษาอังกฤษ": "phaa:mid sǎa:rising ang:mid krìt:low", "แผนก": "phà:low nɛ̀ɛk:low", "เลย": "ləəi:mid", "เคย": "khəəi:mid", "เนย": "nəəi:mid",
+  "พร": "phɔɔn:mid", "ละคร": "lá:high khɔɔn:mid", "นคร": "ná:high khɔɔn:mid", "อักษร": "àk:low sɔ̌ɔn:rising", "ศร": "sɔ̌ɔn:rising",
+  "จราจร": "jà:low raa:mid jɔɔn:mid", "ธรรม": "tham:mid", "กรรม": "kam:mid", "พรรค": "phák:high", "บรรทัด": "ban:mid thát:high",
+  "ธรรมดา": "tham:mid má:high daa:mid", "ธรรมชาติ": "tham:mid má:high châat:falling", "เพชร": "phét:high", "มิตร": "mít:high", "จักร": "jàk:low",
+  "สมุทร": "sà:low mùt:low", "บริการ": "bɔɔ:mid rí:high kaan:mid", "ชาติ": "châat:falling", "เหตุ": "hèet:low", "ธาตุ": "thâat:falling",
+  "เกียรติ": "kìat:low", "ประวัติ": "prà:low wàt:low", "คุณภาพ": "khun:mid ná:high phâap:falling", "ราชการ": "râat:falling chá:high kaan:mid",
+  "สุขภาพ": "sùk:low khà:low phâap:falling", "ปกติ": "pòk:low kà:low tì:low", "จักรยาน": "jàk:low krà:low yaan:mid", "ตุ๊กตา": "túk:high kà:low taa:mid",
+  "วิทยาลัย": "wít:high thá:high yaa:mid lai:mid", "โทรทัศน์": "thoo:mid rá:high thát:high", "ประวัติศาสตร์": "prà:low wàt:low tì:low sàat:low",
+  "มหาวิทยาลัย": "má:high hǎa:rising wít:high thá:high yaa:mid lai:mid", "แสดง": "sà:low dɛɛng:mid", "เสมอ": "sà:low mə̌ə:rising",
+  "เฉพาะ": "chà:low phɔ́:high", "เสด็จ": "sà:low dèt:low", "อังกฤษ": "ang:mid krìt:low", "ทฤษฎี": "thrít:high sà:low dii:mid",
+  "ประพฤติ": "prà:low phrʉ́t:high", "เก่ง": "kèng:low", "เล่น": "lên:falling", "ห้อง": "hɔ̂ng:falling", "เปล่า": "plàao:low",
+  "หนาว": "nǎaw:rising", "ด้วย": "dûai:falling", "ช่วย": "chûai:falling", "สวย": "sǔai:rising",
+};
+for (const [w, want] of Object.entries(GOLDEN)) eq(T.readThai(w).map((x) => `${x.roman}:${x.tone}`).join(" "), want, `golden ${w}`);
+check(T.segmentThai("ฉลองวันเกิด")[0].syllables.map((x) => x.tone).join(" ") === "low rising", "ฉ leads ลอง even though ลอง is a known word");
+// Every word the app knows reads in as many syllables as its course reading, with no unreadable pieces.
+for (const [w, e] of T.thaiLexicon()) {
+  const n = (e.roman || "").split(/[-\s]+/).filter(Boolean).length;
+  const rd = T.readThai(w);
+  check(rd.length === n && !rd.some((x) => x.raw), `${w} reads as ${n} syllables (${e.roman}), got ${rd.map((x) => x.raw ? "RAW" : x.roman).join("-")}`);
+  const sg = T.segmentThai(w).flatMap((x) => x.syllables);
+  check(sg.length === n, `${w} segments into ${n} syllables, got ${sg.length}`);
+}
+// No sentence, sign or story has a piece the reader can't read, except digits and ๆ/ฯ.
+{
+  const texts = [];
+  T.SENTENCES.filter((x) => x.script === "th").forEach((x) => texts.push([`sentence ${x.id}`, x.words.map((w) => w.w).join("")]));
+  T.STREET_PACKS.filter((p) => p.script === "th").forEach((p) => p.lines.forEach((l) => texts.push([`street ${p.id}`, l.map((t) => t.t).join(" ")])));
+  T.LIBRARY.forEach((st) => T.storyText(st, "th").forEach((se) => texts.push([`story ${st.id}`, se.tokens.map((t) => t.t).join("")])));
+  check(texts.length > 250, `scanned the Thai texts (${texts.length})`);
+  for (const [where, t] of texts) {
+    const raws = T.segmentThai(t).flatMap((w) => w.syllables).filter((y) => y.raw && !/^[๐-๙0-9ๆฯ]+$/.test(y.text)).map((y) => y.text);
+    check(!raws.length, `${where}: unreadable pieces ${raws.join(" ")} in ${t}`);
+  }
+}
+// One spelling across the course (TONE-11): k not g, ɔɔ not aw in letter names, ng not ŋ, -i glides.
+for (const it of [...T.CURRICULUM, ...T.GARDEN_ITEMS]) {
+  const [main, name] = (it.thRoman || "").split(" · ").map((x) => (x || "").normalize("NFD"));
+  if (it.tier === "glyph") {
+    if (name) check(!/ŋ|(^|\s)g|aw\b/.test(name.replace(/[\u0300-\u036f]/g, "")), `letter name ${it.id}: ${name}`);
+    continue;
+  }
+  if (it.sign) continue;
+  check(/^[a-zɛɔʉə\u0300-\u036f -]+$/.test(main) && !/(^|[\s-])g/.test(main), `${it.id} reading is in the course spelling: ${main}`);
+  check(!/y(?![a-zɛɔʉə])/.test(main.replace(/[\u0300-\u036f]/g, "")), `${it.id} writes a final glide as i: ${main}`);
+}
+// Each syllable explains its tone, or says the word is said against its spelling.
+eq(T.readThai("กิน").map(T.thaiFormula), ["Middle class + live + no mark → Mid tone"], "formula from the rule");
+check(/against its spelling/.test(T.thaiFormula(T.readThai("ก็")[0])), "ก็ is said against its spelling");
+eq(T.readThai("เพชร").map(T.thaiFormula), ["Low class + dead short + no mark → High tone"], "a syllable said short takes the short-vowel rule");
+check(T.readThai("ผลไม้")[1].link && T.readThai("ผลไม้")[1].shown === "ล", "the linking ล of ผลไม้ is shown again");
 const seg = T.segmentThai("ฉันอยากกินข้าวผัดกุ้ง");
 check(seg.map((w) => w.text).join("") === "ฉันอยากกินข้าวผัดกุ้ง", "segmentation keeps every letter");
 check(seg.find((w) => w.text === "กิน")?.known, "กิน is recognised as a course word");
@@ -149,6 +212,14 @@ eq(T.romanize("khâaw-phàt", "rtgs"), "khao-phat", "RTGS drops tones and length
 eq(T.romanize("khɔ̀ɔp-khun", "rtgs"), "khop-khun", "RTGS ɔ → o");
 eq(T.romanize("jai", "rtgs"), "chai", "RTGS j → ch");
 eq(T.romanize("náam", "ipa"), "naːm˦˥", "IPA with Chao letters");
+eq(T.romanize("luŋ", "rtgs"), "lung", "RTGS writes ng");
+eq(T.romanize("dûay", "rtgs"), "duai", "RTGS final glide is i");
+eq(T.romanize("nʉ̀ai", "rtgs"), "nueai", "RTGS ʉa → uea");
+eq(T.romanize("khəəy", "ipa"), "kʰɤːj˧", "IPA final glide is j");
+eq(T.romanize("rɔ́ɔi", "ipa"), "rɔːj˦˥", "IPA ɔːj");
+eq(T.romanize("khǎo", "ipa"), "kʰaw˩˦", "IPA ao → aw");
+eq(T.romanize("ná", "ipa"), "naʔ˦˥", "IPA short open syllable ends in ʔ");
+eq(T.romanize("sà-baai", "ipa"), "saʔ˨˩-baːj˧", "IPA two syllables");
 
 // 8. Slicer sentences: every Thai word's tones agree with the reading engine where it is sure.
 for (const sen of T.SENTENCES.filter((x) => x.script === "th")) {
@@ -963,6 +1034,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
     const opts = T.decodeOptions(it.roman, rnd);
     check(opts.includes(T.plainRoman(it.roman)) && new Set(opts).size === opts.length && opts.length >= 2, `${it.text}: options hold the right reading once`);
     if (it.parse?.mark && ["tri", "jat"].includes(it.parse.mark)) check(it.parse.cls === "mid", `${it.text}: mai tri and jattawa only on Middle letters`);
+    check(!T.TH_EXCEPTIONS[it.text] && !T.TH_SHORTENED[it.text], `${it.text}: not a syllable said against its spelling`);
   });
   check(round.some((i) => !i.real) && round.some((i) => i.real), "rounds mix real and made-up syllables");
   // Only letters you have met.
