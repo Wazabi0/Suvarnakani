@@ -5,7 +5,7 @@ import {
   Headphones, BookOpen, Trophy, Eraser, Play, Zap, Compass, AlertTriangle,
   Cloud, Sun, Waves, Ear, Target, Flame, Mic,
   Settings, Download, Upload, History, RefreshCw, Search, Keyboard, Moon, EyeOff, Hand, SunMoon,
-  Home, User, Map as MapIcon, Timer, Stamp,
+  Home, User, Map as MapIcon, Timer, Stamp, HardDrive,
 } from "lucide-react";
 
 /* ============================================================================
@@ -15,10 +15,11 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.62.0";
+const APP_VERSION = "0.63.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
+const EMPTY_MAP = Object.freeze({});
 
 const COLORS = {
   obsidian: "#0B0F19",
@@ -3354,6 +3355,7 @@ function sanitizeState(raw, now = Date.now()) {
 
 /** Reads the saved progress: { status: "ok" | "missing" | "unreadable", state, problems, raw }. */
 function loadState() {
+  noteLoadedRev();
   let raw = null;
   try {
     raw = window.localStorage.getItem(STORAGE_KEY);
@@ -3372,10 +3374,43 @@ function loadState() {
   if (problems.length) keepSpecialSnapshot("rescue", { raw, problems }).catch(() => {}); // the untouched original
   return { status: "ok", state, problems, raw };
 }
-function saveState(state) {
-  if (saveBlocked) return false;
+/*
+ * Two windows (K4, PWA-3). Each save bumps a small revision key, "<n>:<writer>", next to the
+ * state. A window that finds a newer revision written by another window (the installed app and
+ * a browser tab, or split screen) stops saving and asks for a reload, instead of writing its
+ * older copy over the other window's answers. A restore bumps it too.
+ */
+const REV_KEY = `${STORAGE_KEY}.rev`;
+const WRITER = Math.random().toString(36).slice(2, 10);
+let lastRev = 0; // the revision this window last read or wrote
+let staleWindow = false; // another window has saved since: this one must not write again
+let lastWritten = null; // the text last written, so an unchanged state isn't written again
+const staleListeners = new Set();
+function readRev() {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const [n, w] = String(window.localStorage.getItem(REV_KEY) || "0:").split(":");
+    return { n: Number(n) || 0, w: w || "" };
+  } catch { return { n: 0, w: "" }; }
+}
+function noteLoadedRev() { lastRev = readRev().n; }
+/** True once another window has written after this one last read or wrote. */
+function checkStale() {
+  if (staleWindow) return true;
+  const r = readRev();
+  if (r.n > lastRev && r.w !== WRITER) { staleWindow = true; staleListeners.forEach((fn) => fn()); }
+  return staleWindow;
+}
+/** Write the state: true when saved (or unchanged), false when storage refused, "stale" when another window owns it. */
+function saveState(state) {
+  if (saveBlocked || restoringState) return false;
+  if (checkStale()) return "stale";
+  try {
+    const text = JSON.stringify(state);
+    if (text === lastWritten) return true;
+    window.localStorage.setItem(STORAGE_KEY, text);
+    lastRev += 1;
+    window.localStorage.setItem(REV_KEY, `${lastRev}:${WRITER}`);
+    lastWritten = text;
     return true;
   } catch {
     return false; /* storage unavailable: progress lives for this session only */
@@ -3461,6 +3496,8 @@ function writeState(state) {
   try {
     saveBlocked = false;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    // Other open windows must not write their older copy over the restored one.
+    try { window.localStorage.setItem(REV_KEY, `${readRev().n + 1}:restore`); } catch { /* the state itself is saved */ }
   } catch {
     restoringState = false;
     throw new Error("The browser refused to save. Free some space and try again.");
@@ -3574,6 +3611,69 @@ function snapshotLabel(sn) {
 const REVIEW_KEEP_DAYS = 365;
 const reviewBuffer = [];
 let reviewFlushTimer = null;
+/* ---------------------------------------------------------------------------
+ * Pairs you mix up (G5, INS-6). A wrong spelling pick, a reading typed as another
+ * card, a wrong sprint tap and a passport miss each log a "confuse" entry (the right
+ * card's id, p = the one picked), which writes nothing to the schedule. The last
+ * 30 days are counted into `personalPairs`, which confusables() reads.
+ * ------------------------------------------------------------------------- */
+const PAIR_DAYS = 30;
+let cardIdSet = null;
+/** Whether an id is a course, sign or garden card (not a tone, a sound or a syllable). */
+const isCardId = (id) => (cardIdSet ||= new Set([...CURRICULUM, ...SCRIPT_SIGNS, ...GARDEN_ITEMS, ...LAO_ONLY_ITEMS].map((i) => i.id))).has(id);
+const personalPairs = new Map(); // "a|b" with a < b -> mix-ups in the last 30 days
+const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+function notePair(rightId, pickedId) {
+  if (!rightId || !pickedId || rightId === pickedId) return;
+  logReview(rightId, "confuse", 1, { p: pickedId });
+  const k = pairKey(rightId, pickedId);
+  personalPairs.set(k, (personalPairs.get(k) || 0) + 1);
+}
+/** The pairs in a review log, most mixed-up first: [{ a, b, n }]. */
+function countPairs(reviews, since = 0) {
+  const m = new Map();
+  reviews.forEach((r) => {
+    if (r.track !== "confuse" || !r.p || r.t < since || r.p === r.id) return;
+    const k = pairKey(r.id, r.p);
+    m.set(k, (m.get(k) || 0) + 1);
+  });
+  return [...m].map(([k, n]) => { const [a, b] = k.split("|"); return { a, b, n }; }).sort((x, y) => y.n - x.n || (x.a < y.a ? -1 : 1));
+}
+/** Fill personalPairs from the log once the app is idle. */
+async function loadPersonalPairs(now = Date.now()) {
+  const since = now - PAIR_DAYS * DAY;
+  const list = countPairs(await readReviews(since), since);
+  personalPairs.clear();
+  list.forEach(({ a, b, n }) => personalPairs.set(pairKey(a, b), n));
+  return list;
+}
+
+/**
+ * What a review log entry keeps besides the grade (G1, INS-1), in short keys, about 90 bytes:
+ * ms (time to the first answer), st (stage before), rl (1 in a relearn), lad (1 on the ladder),
+ * sc (course: th, lo or dual); read: rd and mn (reading and meaning right, for words), as (the
+ * card the typing matched); second: k (tone, class or length), p (the pick), why (rule missed);
+ * spell: dir (spell, hear-spell or hear-meaning), p (the card picked).
+ */
+function reviewExtra(cur, sc, parts = {}, track) {
+  const out = { st: cur?.stage || 0, sc };
+  if (Number.isFinite(parts.ms)) out.ms = Math.round(parts.ms);
+  if (cur?.relearn) out.rl = 1;
+  if (cur?.ladder != null) out.lad = 1;
+  if (track === "read") {
+    if (parts.reading != null) { out.rd = parts.reading ? 1 : 0; out.mn = parts.meaning ? 1 : 0; }
+    if (parts.as) out.as = parts.as;
+    if (parts.typo) out.typo = 1;
+  } else if (track === "second") {
+    if (parts.kind) out.k = parts.kind;
+    if (parts.p != null) out.p = parts.p;
+    if (parts.why) out.why = parts.why;
+  } else if (track === "spell") {
+    if (parts.dir) out.dir = parts.dir;
+    if (parts.pick) out.p = parts.pick;
+  }
+  return out;
+}
 function logReview(id, track, g, extra) {
   if (!g || !id) return;
   reviewBuffer.push({ t: Date.now(), id, track, g, ...(extra || {}) });
@@ -3829,7 +3929,7 @@ function useWakeLock(active) {
 /* ---------------------------------------------------------------------------
  * Preferences shared by many screens.
  * ------------------------------------------------------------------------- */
-const DEFAULT_PREFS = { particle: "male", particleSet: false, textSize: 100, haptics: true, roman: "learner", tint: true, randomFonts: false, theme: "system", trueBlack: false, mekongIntro: false, production: false, voiceGender: "auto", voiceTh: "", voiceLo: "", speakerVoices: true, pitchNumbers: false, toolsSeen: {}, vacation: null, placementAsk: false, nativeVoices: false, hearIt: true, scriptFirst: false, tonePrimerSeen: false };
+const DEFAULT_PREFS = { particle: "male", particleSet: false, textSize: 100, haptics: true, roman: "learner", tint: true, randomFonts: false, theme: "system", trueBlack: false, mekongIntro: false, production: false, voiceGender: "auto", voiceTh: "", voiceLo: "", speakerVoices: true, pitchNumbers: false, toolsSeen: {}, vacation: null, placementAsk: false, nativeVoices: false, hearIt: true, scriptFirst: false, tonePrimerSeen: false, backupAt: null, backupSnooze: null };
 const PrefsContext = React.createContext(DEFAULT_PREFS);
 /** Saved prefs over the defaults. 0.28.1 made ครับ the default: saves from before then hold "unset" only because nobody had picked yet. */
 function loadPrefs(saved) {
@@ -3884,6 +3984,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.63.0", title: "A Ledger that explains, and a Read it album", points: [
+    "Every review now notes how long you took and what went wrong: the tone rule you missed, or the other letter your typing matched. The Ledger turns that into rows for reading, meaning, tone, class, length, spelling and listening, with your settled cards apart from the first few days.",
+    "New in the Ledger: which tone rules trip you up (with a button to practise that rule), which tone you hear as which, the pairs you mix up (drill the pair), your weakest cards and the part that fails, your answer speed by week, and slow letters from the sprints.",
+    "The forecast counts every return of a card, not just its next one, and adds sentences and production, so a busy week shows as busy. Tap a bar to see its day.",
+    "Letters you mix up with each other show up together more often as choices, so you get to tell them apart.",
+    "Read › Read it: an album of every sign and story. Time a read with 90% of its words known and it gets stamped. A new sign or story you can read gets its own moment, and Me shows what you can read now and the words the next story needs.",
+    "Safer saving: two open windows no longer write over each other (the older one asks you to reload), a failed save shows a bar at the top, and the app asks for a backup about once a month. Settings shows whether the phone protects the app's storage.",
+  ] },
   { v: "0.62.0", title: "Easier on the eyes and thumbs", points: [
     "Letter cards are dark teal on cyan at night and white on deep teal in Daylight, so loops and notches stand out. A single letter now shows twice as big, and all four spelling choices share one size, so size is never a clue.",
     "Explanations draw Thai and Lao in the head-loop font, a little larger: when a trap says ค's loop hangs off the left wall, you can see the loop.",
@@ -4720,6 +4828,13 @@ function MomentLayer() {
             </div>
           </div>
         )}
+        {m.kind === "scroll" && (
+          <div className="absolute inset-0 flex items-end justify-center pb-1">
+            <div className="flex min-w-[9rem] max-w-full items-center justify-center rounded-2xl border-2 px-4 py-3 shadow-xl" style={{ background: m.card || "linear-gradient(170deg,#3b2a0c,#1c1406)", borderColor: m.accent || "#F5C542", animation: "sk-rise .6s .15s cubic-bezier(.3,1.4,.5,1) both" }}>
+              <span className="truncate text-3xl leading-[1.6]" lang={m.script} style={{ color: m.ink || "#FFE08A", fontFamily: m.font }}>{m.glyph}</span>
+            </div>
+          </div>
+        )}
         {m.kind === "lamps" && (
           <div className="absolute inset-0 flex items-end justify-center gap-2 pb-2">
             {[...Array(Math.min(7, m.lamps || 5))].map((_, i) => (
@@ -5399,24 +5514,82 @@ function forecast(srs, now) {
   return days;
 }
 
-function ForecastChart({ days }) {
+/**
+ * The review load ahead (G3, INS-3): every review each card will need in the window if each is
+ * answered right on time, not only its next one. A card on the 4h/8h/1d/2d ladder comes back
+ * several times in a week. Only cards of the current course count, and sentences and production
+ * are their own decks. Returns { main, lines, prod, total }, one count per calendar day.
+ */
+const LOAD_DECKS = [["main", "Letters and words", COLORS.cyan], ["lines", "Sentences", COLORS.purple], ["prod", "Production", COLORS.magenta]];
+function projectLoad({ srs = {}, sentSrs = {}, prodSrs = {}, mode = "th", days = 7, now = Date.now() } = {}) {
+  const at = new Map(Array.from({ length: days }, (_, i) => [todayKey(calendarDay(now, i)), i]));
+  const out = { main: Array(days).fill(0), lines: Array(days).fill(0), prod: Array(days).fill(0) };
+  const walk = (s, bucket, grades, ladder) => {
+    let cur = s;
+    for (let n = 0; n < 60 && cur && cur.stage >= 1 && cur.stage < 5 && Number.isFinite(cur.next); n += 1) {
+      const t = Math.max(cur.next, now);
+      const d = at.get(todayKey(t));
+      if (d == null) return;
+      bucket[d] += 1;
+      const next = scheduleItem(cur, grades(cur), t, { ladder });
+      if (next === cur || !(next.next > t)) return;
+      cur = next;
+    }
+  };
+  const items = new Map(courseItems(mode).map((i) => [i.id, i]));
+  Object.entries(srs).forEach(([id, s]) => {
+    const it = items.get(id);
+    if (!it) return; // a Thai-only card can't come due in the Lao course
+    const second = !!secondPrompt(it);
+    walk(s, out.main, (c) => (reviewDirection(c, it) === "read" ? { read: 3, second: second ? 3 : null } : { spell: 3 }), true);
+  });
+  Object.entries(sentSrs).forEach(([id, s]) => { if (!id.startsWith("__")) walk(s, out.lines, () => ({ read: 3 }), false); });
+  const script = mode === "lo" ? "lo" : "th";
+  const dueOf = (t) => t.last + fsrsInterval(t.S) * DAY;
+  Object.entries(prodSrs).forEach(([id, s]) => {
+    if (id.startsWith("__") || !id.endsWith(`:${script}`)) return;
+    walk(s, out.prod, (c) => {
+      const tracks = Object.entries(c.fsrs || {}).filter(([, t]) => t?.S > 0).sort((a, b) => dueOf(a[1]) - dueOf(b[1]));
+      return { [tracks[0]?.[0] || "type"]: 3 };
+    }, true);
+  });
+  out.total = out.main.map((n, i) => n + out.lines[i] + out.prod[i]);
+  return out;
+}
+
+/** Bars of the load ahead, stacked by deck, with each day's count printed above its bar. */
+function ForecastChart({ load }) {
+  const days = load.total;
   const max = Math.max(4, ...days);
   const labels = days.map((_, i) => (i === 0 ? "Today" : new Date(calendarDay(Date.now(), i)).toLocaleDateString(undefined, { weekday: "short" })));
+  const used = LOAD_DECKS.filter(([k]) => load[k].some(Boolean));
   return (
-    // The viewBox starts above the tallest bar so its count isn't cut off (VIS-7); text takes the theme's ink.
-    <svg viewBox="0 -14 280 106" className="w-full max-w-md" role="img" aria-label={`Reviews due over the next 7 days: ${days.join(", ")}`}>
-      {days.map((n, i) => {
-        const h = (n / max) * 60;
-        const x = 6 + i * 39;
-        return (
-          <g key={i}>
-            <rect x={x} y={70 - h} width="28" height={Math.max(h, 1.5)} rx="5" fill={i === 0 ? COLORS.gold : COLORS.cyan} opacity={i === 0 ? 1 : 0.75} />
-            <text x={x + 14} y={66 - h} textAnchor="middle" fontSize="10" fill="rgb(var(--sk-slate-200))" fontWeight="700">{n || ""}</text>
-            <text x={x + 14} y={86} textAnchor="middle" fontSize="9.5" fill="rgb(var(--sk-slate-400))">{labels[i]}</text>
-          </g>
-        );
-      })}
-    </svg>
+    <>
+      {/* The viewBox starts above the tallest bar so its count isn't cut off (VIS-7); text takes the theme's ink. */}
+      <svg viewBox="0 -14 280 106" className="w-full max-w-md" role="img" aria-label={`Reviews ahead over the next 7 days: ${days.join(", ")}`} data-forecast>
+        {days.map((n, i) => {
+          const x = 6 + i * 39;
+          let y = 70;
+          return (
+            <g key={i}>
+              {n ? LOAD_DECKS.map(([k, , color]) => {
+                const h = (load[k][i] / max) * 60;
+                if (!h) return null;
+                y -= h;
+                return <rect key={k} x={x} y={y} width="28" height={Math.max(h, 1.5)} rx="3" fill={ink(color)} opacity={i === 0 ? 1 : 0.8} />;
+              }) : <rect x={x} y={68.5} width="28" height={1.5} rx="1" fill="rgb(var(--sk-slate-500))" />}
+              <text x={x + 14} y={66 - (n / max) * 60} textAnchor="middle" fontSize="10" fill="rgb(var(--sk-slate-200))" fontWeight="700">{n || ""}</text>
+              <text x={x + 14} y={86} textAnchor="middle" fontSize="9.5" fill="rgb(var(--sk-slate-400))">{labels[i]}</text>
+            </g>
+          );
+        })}
+      </svg>
+      {used.length > 1 && (
+        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400">
+          {used.map(([k, name, color]) => <span key={k} className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm" style={{ background: ink(color) }} />{name}</span>)}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -5432,7 +5605,7 @@ const PRACTICE_LOG = { trace: "traces", mekong: "bridge", sign: "signs", shadow:
  * on their write schedule count, not letters never traced, or Trace would win every day (IA-3).
  * A story joins once one is 90% known (RDG-5). Once picked, today's activity stays put.
  */
-function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Date.now(), streetOpen = true, ear = null, prefer = null, storyOpen = false }) {
+function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Date.now(), streetOpen = true, ear = null, prefer = null, storyOpen = false, album = null }) {
   const today = log[todayKey(now)] || {};
   const writes = writeDue(srs, mode, now);
   const writesDue = writes.filter((t) => srs[t.id]?.write);
@@ -5466,7 +5639,11 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
     const law = laws[0] || nextNewLaw(bridgeSched, bridgeOpen);
     return { kind, label: `Mekong law: ${law ? law.name : "review"}`, done, note: `${Math.min(count, goal)} / ${goal} words${laws.length ? ` · ${laws.length} law${laws.length > 1 ? "s" : ""} due` : law ? " · new law" : ""}` };
   }
-  if (kind === "sign") return { kind, label: "Read a street sign against the clock", done, note: done ? "Read today" : "Street Reader" };
+  if (kind === "sign") {
+    // An open sign not yet in the album gets its name (G7); Street Reader opens on it.
+    const fresh = album && !done ? streetPacks(mode, dayNo).find((p) => p.id !== "menu-today" && !album[`sign:${p.id}`] && packReady(p, letterGate(srs, mode, sandbox))) : null;
+    return { kind, label: fresh ? `Read a new sign: ${fresh.title}` : "Read a street sign against the clock", done, note: done ? "Read today" : "Street Reader", sign: fresh?.id };
+  }
   if (kind === "story") return { kind, label: "Read a story", done, note: done ? "Read today" : "Lantern Library" };
   return { kind, label: "Shadow 5 syllables", done, note: `${Math.min(count, goal)} / ${goal} attempts` };
 }
@@ -5694,7 +5871,7 @@ function nextReviewLine(at, now) {
  * own sheet on top; practice tools run inside the session. Between steps it shows the plan with
  * the next step ready, and it ends on a summary of the day.
  */
-function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak, tomorrow, letters, nextUp, nextReview }) {
+function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak, tomorrow, letters, nextUp, nextReview, backup = null }) {
   const [view, setView] = useState({ kind: "list" }); // list | tool
   useBackClose(open, onClose);
   // Android back inside a step goes to the step list first, like the "Steps" arrow (IA-4).
@@ -5771,6 +5948,7 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
             <p className="mt-4 text-sm text-slate-300" data-session-next-review>{tomorrow ? `About ${tomorrow} review${tomorrow === 1 ? "" : "s"} come due tomorrow.` : reviewLine || "Nothing new comes due tomorrow."}</p>
             {tomorrow > 0 && reviewLine && <p className="mt-1 text-sm text-slate-400">{reviewLine}</p>}
             {nextUp && <p className="mt-1 text-sm text-slate-400" data-session-next-up>Next to open: {nextUp}.</p>}
+            {backup && <div className="mt-4 text-left"><BackupReminder note={backup} /></div>}
             <button type="button" onClick={onClose} className="mt-6 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Done</button>
           </div>
         </div>
@@ -5794,7 +5972,7 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
 }
 
 /** Me tab: streak, recall, the week's forecast. Hidden numbers until there is something to count (D3). */
-function StatsCard({ srs, now, log }) {
+function StatsCard({ srs, now, log, sentSrs = {}, prodSrs = {}, mode = "th" }) {
   const streak = computeStreak(log);
   const acc = weekAccuracy(log);
   const started = Object.values(srs).some((x) => x?.stage > 0);
@@ -5810,13 +5988,14 @@ function StatsCard({ srs, now, log }) {
       {started ? (
         <div className="mt-4 grid gap-4 sm:grid-cols-[1.4fr_1fr]">
           <div>
-            <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Reviews due, next 7 days</div>
-            <ForecastChart days={forecast(srs, now)} />
+            <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Reviews ahead, next 7 days</div>
+            <ForecastChart load={projectLoad({ srs, sentSrs, prodSrs, mode, days: 7, now })} />
+            <p className="mt-1 text-[11px] text-slate-500">Every review coming if you answer each one right, on time.</p>
           </div>
           <div className="grid grid-cols-3 gap-2 self-end text-center">
-            <div className="rounded-xl bg-white/[0.04] p-2"><div className="font-black text-white tabular-nums">{pct(reads)}</div><div className="text-[11px] text-slate-400">reading</div></div>
-            <div className="rounded-xl bg-white/[0.04] p-2"><div className="font-black text-white tabular-nums">{pct(seconds)}</div><div className="text-[11px] text-slate-400">tone / class</div></div>
-            <div className="rounded-xl bg-white/[0.04] p-2"><div className="font-black text-white tabular-nums">{acc == null ? "–" : `${Math.round(acc * 100)}%`}</div><div className="text-[11px] text-slate-400">this week</div></div>
+            <div className="rounded-xl bg-white/[0.04] p-2"><div className="font-black text-white tabular-nums">{pct(reads)}</div><div className="text-[11px] text-slate-400">reading, all time</div></div>
+            <div className="rounded-xl bg-white/[0.04] p-2"><div className="font-black text-white tabular-nums">{pct(seconds)}</div><div className="text-[11px] text-slate-400">tone / class / length</div></div>
+            <div className="rounded-xl bg-white/[0.04] p-2"><div className="font-black text-white tabular-nums">{acc == null ? "–" : `${Math.round(acc * 100)}%`}</div><div className="text-[11px] text-slate-400">7 days, whole card</div></div>
           </div>
         </div>
       ) : (
@@ -5891,6 +6070,8 @@ function confusables(item, mode = "th") {
     if (Math.abs(t.length - mine.length) <= 1) score += 1;
     if (c.tone[0] && c.tone[0] === item.tone[0]) score += 0.5;
     if (Math.abs(c.level - item.level) <= 1) score += 1;
+    // A pair you have mixed up twice or more in 30 days comes up as a distractor (G5).
+    if ((personalPairs.get(pairKey(item.id, c.id)) || 0) >= 2) score += 4;
     return { c, t, score };
   }).sort((a, b) => b.score - a.score);
   const out = [];
@@ -5995,15 +6176,28 @@ function toneSlip(item, opt, mode = "th") {
   return k >= 0 && ta.length === tb.length ? `${ta[k]}>${tb[k]}` : null;
 }
 
-function LeechDrill({ open, leeches, mode, font, onClose, onFinish }) {
+/** Choices for a pair drill (G5): both cards of the pair, then two lookalikes of the asked one. */
+function pairOptions(item, other, mode = "th") {
+  const text = (c) => (mode === "lo" ? c.lo : c.th);
+  const extra = confusables(item, mode === "lo" ? "lo" : "th").filter((c) => c.id !== other.id && text(c) !== text(other)).slice(0, 2);
+  return shuffle([item, other, ...extra]);
+}
+
+function LeechDrill({ open, leeches, mode, font, onClose, onFinish, pair = false }) {
   const [rounds, setRounds] = useState([]);
   const [idx, setIdx] = useState(0);
   const [pick, setPick] = useState(null);
   const results = useRef({});
   useEffect(() => {
     if (!open) return;
-    const list = leeches.slice(0, 4);
-    setRounds(shuffle([...list, ...list, ...list]).map((item) => ({ item, options: leechOptions(item) })));
+    // A pair you mix up (G5): each card of the pair four times, offered side by side.
+    if (pair && leeches.length === 2) {
+      const [a, b] = leeches;
+      setRounds(shuffle([a, a, a, a, b, b, b, b]).map((item) => ({ item, options: pairOptions(item, item === a ? b : a, mode) })));
+    } else {
+      const list = leeches.slice(0, 4);
+      setRounds(shuffle([...list, ...list, ...list]).map((item) => ({ item, options: leechOptions(item) })));
+    }
     setIdx(0);
     setPick(null);
     results.current = {};
@@ -6029,11 +6223,11 @@ function LeechDrill({ open, leeches, mode, font, onClose, onFinish }) {
   };
   const scriptText = (o) => (mode === "lo" ? o.lo : o.th);
   return (
-    <Modal open={open} onClose={done ? finish : onClose} title={done ? "Tricky items done" : `Tricky items ${idx + 1} / ${rounds.length}`} accent={COLORS.rose} dismissible={false}>
+    <Modal open={open} onClose={done ? finish : onClose} title={done ? (pair ? "Pair drill done" : "Tricky items done") : `${pair ? "Pair drill" : "Tricky items"} ${idx + 1} / ${rounds.length}`} accent={COLORS.rose} dismissible={false}>
       {done ? (
         <div className="py-4 text-center">
           <Target size={40} className="mx-auto text-rose-300" />
-          <p className="mt-3 text-sm text-slate-300">Items you got right every time are no longer leeches. The rest stay in the drill.</p>
+          <p className="mt-3 text-sm text-slate-300">{pair ? `${Object.values(results.current).reduce((a, [r]) => a + r, 0)} of ${rounds.length} right. Practice only: your reviews are unchanged.` : "Items you got right every time are no longer leeches. The rest stay in the drill."}</p>
           <button onClick={finish} className="mt-4 rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">Done</button>
         </div>
       ) : round && (
@@ -6272,7 +6466,7 @@ function lessonOrder({ course, srs = {}, mode = "th", unlockedLevels, chain, box
   return queue;
 }
 
-function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, renderTool, onGoLearn, sessionOnOpen, onSessionOpened, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar }) {
+function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, renderTool, onGoLearn, sessionOnOpen, onSessionOpened, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null }) {
   const prefs = usePrefs();
   const course = useMemo(() => courseItems(mode), [mode]);
   const [trialRun, setTrialRun] = useState(null);
@@ -6283,6 +6477,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [prodOpen, setProdOpen] = useState(false);
   const [practiceRun, setPracticeRun] = useState(null); // { queue, directions }
+  const [pairDrill, setPairDrill] = useState(null); // two cards you mix up (G5)
   const [practiceLevel, setPracticeLevel] = useState("all");
   const practiceAnswered = useRef(0);
   const [session, setSession] = useState(null); // { start: step | null } while the daily session is open
@@ -6412,13 +6607,34 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       if (parts.meaning != null) stats.meaning = bump(stats.meaning || [0, 0], parts.meaning);
       return { ...prev, [id]: { ...scheduleItem(cur, { read: grade(parts.read, "read"), second: grade(parts.second, "second"), spell: grade(parts.spell, "spell") }, Date.now(), { ladder: true }), stats } };
     });
-    ["read", "second", "spell"].forEach((k) => logReview(id, k, grade(parts[k], k), k === "read" && parts.typo ? { typo: 1 } : undefined));
+    logReview(id, "read", grade(parts.read, "read"), reviewExtra(srs[id], mode, parts, "read"));
+    logReview(id, "second", grade(parts.second, "second"), reviewExtra(srs[id], mode, parts, "second"));
+    logReview(id, "spell", grade(parts.spell, "spell"), reviewExtra(srs[id], mode, parts, "spell"));
+    // A wrong spelling pick or a reading typed as another card is a pair you mix up (G5).
+    const mixed = parts.spell === false ? parts.pick : parts.read === false ? parts.as : null;
+    if (mixed && mixed !== id) notePair(id, mixed);
     logActivity({ reviews: 1, reviewsRight: correct ? 1 : 0 });
   };
 
   // Extra practice: same cards as reviews, but answers change nothing (no stage, ladder, Ledger or level progress).
   const practiceLevels = useMemo(() => COURSE_LEVELS.filter((l) => course.some((i) => i.level === l.n && stageOf(i.id) >= 1)), [course, srs]); // eslint-disable-line react-hooks/exhaustive-deps
   const practiceN = useMemo(() => practiceCount(course, srs, now, practiceLevel === "all" ? null : Number(practiceLevel)), [course, srs, now, practiceLevel]);
+  // The Ledger's actions (G2, G5, G6): drill a pair, practise weak spots (Extra practice, so nothing
+  // is written), practise a tone rule in Tone in three taps, or open a sprint.
+  const practiseIds = (ids) => {
+    const queue = ids.map((id) => course.find((i) => i.id === id)).filter((it) => it && stageOf(it.id) >= 1);
+    if (!queue.length) return;
+    setLedgerOpen(false);
+    practiceAnswered.current = 0;
+    setPracticeRun({ queue, directions: Object.fromEntries(queue.map((i) => [i.id, practiceDirection(srs[i.id], i, prefs.hearIt !== false)])) });
+  };
+  const ledgerProps = {
+    open: ledgerOpen, onClose: () => setLedgerOpen(false), log, srs, ear, mode, trials, sentSrs, prodSrs, drills,
+    onDrillPair: (pair) => { setLedgerOpen(false); setPairDrill(pair); },
+    onPractiseIds: practiseIds,
+    onPractiseRule: (code) => { setLedgerOpen(false); onPractice?.(`tonetaps:${code}`); },
+    onSprint: () => { setLedgerOpen(false); onPractice?.("sprint"); },
+  };
   const startPractice = () => {
     const queue = practicePool(course, srs, Date.now(), { level: practiceLevel === "all" ? null : Number(practiceLevel) });
     if (!queue.length) return;
@@ -6512,7 +6728,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const preferPractice = pin?.steps.find((p) => p.id.startsWith("practice-"))?.id.slice(9);
   const streetOpen = unlockedLevels.has(STREET_LEVEL);
   // Worked out when its inputs change, not on every render and 30-second tick (PRF-3).
-  const practiceToday = useMemo(() => todayPractice({ srs, mode, bridgeSched, log, sandbox, streetOpen, ear, storyOpen, prefer: preferPractice }), [srs, mode, bridgeSched, log, sandbox, streetOpen, ear, storyOpen, preferPractice]);
+  const practiceToday = useMemo(() => todayPractice({ srs, mode, bridgeSched, log, sandbox, streetOpen, ear, storyOpen, prefer: preferPractice, album: drills.album || {} }), [srs, mode, bridgeSched, log, sandbox, streetOpen, ear, storyOpen, preferPractice, drills.album]);
   const plan = planToday({
     pinned: pin,
     srs,
@@ -6562,7 +6778,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     openSession();
     onSessionOpened?.();
   }, [sessionOnOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tomorrowDue = forecast(srs, now)[1] || 0;
+  const tomorrowDue = useMemo(() => projectLoad({ srs, sentSrs, prodSrs, mode, days: 2, now }).total[1] || 0, [srs, sentSrs, prodSrs, mode, now]);
   // Consonants only, met and learned apart, so day 1 doesn't read "0 of 89" (ONB-7).
   const glyphItems = course.filter((i) => i.tier === "glyph" && !i.garden && i.cls && !i.sign);
   const lettersLearned = { done: glyphItems.filter((i) => stageOf(i.id) >= 2).length, met: glyphItems.filter((i) => stageOf(i.id) >= 1).length, total: glyphItems.length };
@@ -6585,7 +6801,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     <>
       <GuardianTrial run={trialRun} mode={mode} font={font} onClose={() => setTrialRun(null)} onFinish={finishTrial} />
       {prodOpen && prodToday && <ProductionSession open={prodOpen} onClose={() => setProdOpen(false)} queue={prodToday.queue} deck={prodSrs} setDeck={setProdSrs} logActivity={logActivity} />}
-      <Ledger open={ledgerOpen} onClose={() => setLedgerOpen(false)} log={log} srs={srs} ear={ear} mode={mode} trials={trials} />
+      <Ledger {...ledgerProps} />
       <LessonModal open={lessonOpen} queue={lessonQueue.slice(0, plan.lessonsPaused ? lessonBase(dailyMinutes) : plan.lessonBatch)} mode={mode} font={font} srs={srs} onClose={() => setLessonOpen(false)} onFinish={finishLessons}
         primer={!prefs.tonePrimerSeen && !sandbox && !Object.values(srs).some((x) => x?.stage > 0)} onPrimerDone={() => setPref?.("tonePrimerSeen", true)} />
       <ReviewModal open={reviewOpen} queue={reviewQueue} directions={reviewDirections} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={() => setReviewOpen(false)} onAnswer={answer} order={reviewSheetOrder} onEarMiss={setEar ? (k) => setEar((e) => ({ ...e, confusions: { ...(e.confusions || {}), [k]: ((e.confusions || {})[k] || 0) + 1 } })) : null} />
@@ -6593,7 +6809,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       {linesRun?.step === "sent" && <SentenceSession open onClose={() => setLinesRun(null)} cards={lineCards} queue={linesRun.sent} deck={sentSrs} setDeck={setSentSrs} mode={mode} font={font} logActivity={logActivity} />}
       <ReviewModal practice open={!!practiceRun} queue={practiceRun?.queue || []} directions={practiceRun?.directions || {}} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={closePractice} onAnswer={practiceAnswer} order={(q) => q} />
       <LeechDrill open={leechOpen} leeches={leeches} mode={mode} font={font} onClose={() => setLeechOpen(false)} onFinish={finishLeechDrill} />
-      <SessionSheet open={!!session} startStep={session?.start} onClose={() => setSession(null)} plan={plan} renderTool={renderTool || (() => null)} log={log} streak={streak} tomorrow={tomorrowDue} letters={lettersLearned} nextUp={nextTool?.text} nextReview={nextReview} />
+      <LeechDrill pair open={!!pairDrill} leeches={pairDrill || []} mode={mode} font={font} onClose={() => setPairDrill(null)} onFinish={() => { logActivity({ drills: 1 }); setPairDrill(null); }} />
+      <SessionSheet open={!!session} startStep={session?.start} onClose={() => setSession(null)} plan={plan} renderTool={renderTool || (() => null)} log={log} streak={streak} tomorrow={tomorrowDue} letters={lettersLearned} nextUp={nextTool?.text} nextReview={nextReview} backup={backup} />
     </>
   );
 
@@ -6675,7 +6892,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   if (view === "me") {
     return (
       <div className="space-y-5" data-view="me">
-        <StatsCard srs={srs} now={now} log={log} />
+        <StatsCard srs={srs} now={now} log={log} sentSrs={sentSrs} prodSrs={prodSrs} mode={mode} />
       <Card className="p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
@@ -6785,7 +7002,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       </Card>
 
 
-      <Ledger open={ledgerOpen} onClose={() => setLedgerOpen(false)} log={log} srs={srs} ear={ear} mode={mode} trials={trials} />
+      <Ledger {...ledgerProps} />
 
       <SentenceDeck mode={mode} font={font} deck={sentSrs} setDeck={setSentSrs} saved={decoderSaved} mined={mined} sandbox={sandbox} logActivity={logActivity} course={course} stageOf={stageOf} />
       {mode !== "lo" && <PatternDeck deck={sentSrs} setDeck={setSentSrs} sandbox={sandbox} logActivity={logActivity} stageOf={stageOf} />}
@@ -8154,33 +8371,134 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
  * recall per track against the 90% target, tone confusions, hardest items,
  * time spent and a 30-day forecast.
  * ========================================================================== */
-const LEDGER_TRACKS = [["read", "Reading"], ["second", "Tone"], ["spell", "Spelling"], ["write", "Writing"], ["sentence", "Sentences"], ["produce", "Production"]];
 const fmtMinutes = (secs) => { const m = Math.round((secs || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 
-/** Recall per track: share of answers that weren't "Again", from the review log, else from per-item counts. */
-function trackRecall(reviews, srs) {
-  const out = {};
-  if (reviews.length) {
-    reviews.forEach((r) => { if (r.track === "ear") return; const o = (out[r.track] ||= [0, 0]); o[0] += r.g >= 2 ? 1 : 0; o[1] += 1; });
-    return out;
+/*
+ * Ledger rows (G6, INS-4). The review log now says what each answer was (G1), so the old
+ * "Tone" row splits into tone, class and length, words split reading from meaning, and
+ * spelling splits from listening (hear-it turns). The 90% line is the target for settled
+ * cards; answers on the 4h-2d steps and 10-minute relearns are shown apart, in grey.
+ */
+const RECALL_ROWS = [
+  ["read", "Reading", (r) => r.track === "read", (r) => (r.rd != null ? r.rd === 1 : r.g >= 2)],
+  ["meaning", "Meaning", (r) => r.track === "read" && r.mn != null, (r) => r.mn === 1],
+  ["tone", "Tone", (r) => r.track === "second" && r.k === "tone"],
+  ["class", "Class", (r) => r.track === "second" && r.k === "class"],
+  ["length", "Length", (r) => r.track === "second" && r.k === "length"],
+  ["second", "Tone / class / length", (r) => r.track === "second" && !r.k],
+  ["spell", "Spelling", (r) => r.track === "spell" && !String(r.dir || "").startsWith("hear")],
+  ["listen", "Listening", (r) => r.track === "spell" && String(r.dir || "").startsWith("hear")],
+  ["write", "Writing", (r) => r.track === "write"],
+  ["sentence", "Sentences", (r) => r.track === "sentence"],
+  ["pattern", "Patterns", (r) => r.track === "pattern"],
+  ["produce", "Production", (r) => r.track === "produce"],
+  ["sound", "Sounds", (r) => r.track === "sound"],
+];
+/** An answer on a settled card: past the 4h-2d steps and not a relearn. Older entries count as settled. */
+const settledAnswer = (r) => !r.rl && !r.lad && (r.st == null || r.st >= 2);
+/** Recall per row: { key, name, r, n } for settled answers, and ar/an for the early steps. */
+function recallRows(reviews, srs = {}) {
+  if (!reviews.length) {
+    const out = {};
+    Object.values(srs).forEach((x) => Object.entries(x?.stats || {}).forEach(([k, [r, n]]) => { const o = (out[k] ||= [0, 0]); o[0] += r; o[1] += n; }));
+    const names = { read: "Reading", meaning: "Meaning", second: "Tone / class / length", spell: "Spelling" };
+    return Object.entries(names).filter(([k]) => out[k]?.[1]).map(([key, name]) => ({ key, name, r: out[key][0], n: out[key][1], ar: 0, an: 0 }));
   }
-  Object.values(srs).forEach((s) => Object.entries(s?.stats || {}).forEach(([k, [r, n]]) => { const o = (out[k] ||= [0, 0]); o[0] += r; o[1] += n; }));
-  return out;
+  return RECALL_ROWS.map(([key, name, has, ok = (r) => r.g >= 2]) => {
+    const row = { key, name, r: 0, n: 0, ar: 0, an: 0 };
+    reviews.forEach((x) => {
+      if (!has(x)) return;
+      const good = ok(x) ? 1 : 0;
+      if (settledAnswer(x)) { row.r += good; row.n += 1; } else { row.ar += good; row.an += 1; }
+    });
+    return row;
+  }).filter((row) => row.n || row.an);
 }
-
-function dueForecast(srs, days = 30, now = Date.now()) {
-  const start = new Date(now); start.setHours(0, 0, 0, 0);
-  const counts = Array(days).fill(0);
-  Object.values(srs).forEach((s) => {
-    if (!s || !(s.stage >= 1) || s.stage >= 5) return;
-    const k = Math.floor((Math.max(s.next, now) - start.getTime()) / DAY);
-    if (k >= 0 && k < days) counts[k] += 1;
+/** Tone rules missed when reading, last 30 days (G2): [{ code, name, n, share }], most first. */
+function toneRuleShares(reviews, since = 0) {
+  const counts = {};
+  reviews.forEach((r) => { if (r.track === "second" && r.why && r.t >= since) counts[r.why] = (counts[r.why] || 0) + 1; });
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  return Object.entries(counts).map(([code, n]) => ({ code, name: TONE_RULES[code] || code, n, share: n / total })).sort((a, b) => b.n - a.n);
+}
+/** Which tone was heard as which (G2): rows are the tone played, columns the tone picked. */
+function earGrid(reviews, since = 0) {
+  const grid = Object.fromEntries(TONE_ORDER.map((t) => [t, Object.fromEntries(TONE_ORDER.map((u) => [u, 0]))]));
+  reviews.forEach((r) => {
+    if (r.track !== "ear" || r.t < since) return;
+    const [a, b] = String(r.id).split(">");
+    if (grid[a] && b in grid[a]) grid[a][b] += 1;
   });
-  return counts;
+  return grid;
+}
+/** Rule codes the Tone in three taps drill can serve syllables for. */
+const PRACTISE_RULES = new Set(["mark", "lowShift", "class", "liveDead"]);
+/** Whether a decoded syllable exercises a rule (for "Practise this rule"). */
+function ruleMatch(code, parse) {
+  if (!parse || !code) return true;
+  if (code === "lowShift") return parse.cls === "low" && (parse.mark === "ek" || parse.mark === "tho");
+  if (code === "mark") return parse.mark && parse.mark !== "none";
+  if (code === "liveDead") return (!parse.mark || parse.mark === "none") && parse.cls !== "mid";
+  if (code === "class") return parse.cls === "high" || parse.cls === "low";
+  return true;
+}
+/**
+ * Weak spots (G6, INS-9): cards with at least 3 answers in the window, by share missed. Each says
+ * which part fails most: reading, meaning, tone, class, length or spelling.
+ */
+function weakSpots(reviews, since = 0, n = 8) {
+  const by = new Map();
+  reviews.forEach((r) => {
+    if (r.t < since || !["read", "second", "spell"].includes(r.track)) return;
+    const o = by.get(r.id) || { id: r.id, n: 0, miss: 0, parts: {} };
+    const part = r.track === "read" ? (r.mn === 0 && r.rd === 1 ? "meaning" : "reading") : r.track === "second" ? (r.k || "tone") : String(r.dir || "").startsWith("hear") ? "listening" : "spelling";
+    o.n += 1;
+    if (r.g < 2) { o.miss += 1; o.parts[part] = (o.parts[part] || 0) + 1; }
+    by.set(r.id, o);
+  });
+  return [...by.values()].filter((o) => o.n >= 3 && o.miss > 0)
+    .map((o) => ({ ...o, rate: o.miss / o.n, part: Object.entries(o.parts).sort((a, b) => b[1] - a[1])[0][0] }))
+    .sort((a, b) => b.rate - a.rate || b.miss - a.miss).slice(0, n);
+}
+/** Median time to the first answer on settled cards, per week, oldest first (G6, INS-12). */
+function weeklyAnswerMs(reviews, now = Date.now(), weeks = 8) {
+  const out = Array.from({ length: weeks }, () => []);
+  reviews.forEach((r) => {
+    if (r.track !== "read" || !Number.isFinite(r.ms) || !settledAnswer(r)) return;
+    const w = Math.floor((now - r.t) / (7 * DAY));
+    if (w >= 0 && w < weeks) out[weeks - 1 - w].push(r.ms);
+  });
+  return out.map((xs) => { if (!xs.length) return null; const v = [...xs].sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; });
+}
+/** The slowest letters in See it sprints: [{ id, ms }], slowest first. */
+function slowLetters(drills = {}, n = 8) {
+  const speeds = sprintSpeeds(drills.sprint || {}, "letters", "see", CURRICULUM.map((i) => i.id));
+  return Object.entries(speeds).filter(([, v]) => v && v.n >= 2 && Number.isFinite(v.ms)).map(([id, v]) => ({ id, ms: v.ms })).sort((a, b) => b.ms - a.ms).slice(0, n);
 }
 
-function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {} }) {
+/** Thirty days of load, stacked by deck; tapping a bar shows its day and count (G3: phones have no hover). */
+function LoadBars({ load, max, now }) {
+  const [sel, setSel] = useState(null);
+  const n = load.total.length;
+  const pick = sel == null ? null : { day: new Date(calendarDay(now, sel)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }), parts: LOAD_DECKS.map(([k, name]) => [name, load[k][sel]]).filter(([, v]) => v), total: load.total[sel] };
+  return (
+    <>
+      <div className="mt-2 flex h-20 items-end gap-[2px]" data-load-bars>
+        {load.total.map((t, i) => (
+          <button key={i} type="button" onClick={() => setSel(sel === i ? null : i)} aria-label={`Day ${i}: ${t} reviews`} className={`flex h-full flex-1 flex-col justify-end ${sel === i ? "opacity-100" : "opacity-80"}`}>
+            {LOAD_DECKS.map(([k, , color]) => load[k][i] ? <span key={k} className="block w-full first:rounded-t" style={{ height: `${(load[k][i] / max) * 100}%`, background: ink(color), outline: sel === i ? "1px solid rgb(var(--sk-ink) / 0.6)" : "none" }} /> : null)}
+          </button>
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[10px] text-slate-500"><span>today</span><span>+{Math.round(n / 2)} d</span><span>+{n} d</span></div>
+      <p className="mt-1 min-h-[1.25rem] text-xs text-slate-300" data-load-pick>{pick ? `${pick.day}: ${pick.total} review${pick.total === 1 ? "" : "s"}${pick.parts.length > 1 ? ` (${pick.parts.map(([k, v]) => `${v} ${k.toLowerCase()}`).join(", ")})` : ""}` : `Next 7 days: ${load.total.slice(0, 7).reduce((a, b) => a + b, 0)} reviews.`}</p>
+    </>
+  );
+}
+
+function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sentSrs = {}, prodSrs = {}, drills = {}, onDrillPair, onPractiseIds, onPractiseRule, onSprint }) {
   const [reviews, setReviews] = useState([]);
+  const [dayPick, setDayPick] = useState(null);
   useEffect(() => { if (open) readReviews(Date.now() - 90 * DAY).then(setReviews); }, [open]);
   const course = useMemo(() => courseItems(mode), [mode]);
   if (!open) return null;
@@ -8199,13 +8517,22 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {} }) {
   const secs7 = last30.slice(-7).reduce((s, d) => s + (d.secs || 0), 0);
   const secs30 = last30.reduce((s, d) => s + (d.secs || 0), 0);
   const secsAll = Object.values(log).reduce((s, d) => s + (d.secs || 0), 0);
-  const recall = trackRecall(reviews, srs);
-  const toneTotals = ear?.tones || {};
-  const confusions = Object.entries(ear?.confusions || {}).map(([k, n]) => { const [a, b] = k.split(">"); const tot = toneTotals[a]?.[1] || n; return { a, b, n, share: n / Math.max(1, tot) }; }).sort((x, y) => y.share - x.share).slice(0, 4);
-  const recentEar = reviews.filter((r) => r.track === "ear");
-  const hardest = course.map((i) => ({ i, s: srs[i.id] })).filter((x) => x.s?.fsrs).map((x) => ({ ...x, lapses: lapsesOf(x.s), D: Math.max(...Object.values(x.s.fsrs).map((tk) => tk.D || 0)) })).filter((x) => x.lapses > 0 || x.D > 7).sort((a, b) => b.lapses - a.lapses || b.D - a.D).slice(0, 10);
-  const forecast = dueForecast(srs, 30, now);
-  const fMax = Math.max(1, ...forecast);
+  const since30 = now - 30 * DAY;
+  const rows = recallRows(reviews, srs);
+  const rules = toneRuleShares(reviews, since30);
+  const grid = earGrid(reviews, since30);
+  const gridN = TONE_ORDER.reduce((a, t) => a + TONE_ORDER.reduce((b, u) => b + grid[t][u], 0), 0);
+  const soundPairs = Object.entries(ear?.soundConf || {}).filter(([, v]) => v >= 1).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  const byId = new Map(course.map((i) => [i.id, i]));
+  const pairs = countPairs(reviews, since30).filter((x) => byId.has(x.a) && byId.has(x.b)).slice(0, 6);
+  const weak = weakSpots(reviews, since30).filter((w) => byId.has(w.id));
+  const oldHard = weak.length || reviews.length ? [] : course.map((i) => ({ i, s: srs[i.id] })).filter((x) => x.s?.fsrs && lapsesOf(x.s) > 0).map((x) => ({ id: x.i.id, miss: lapsesOf(x.s) })).sort((a, b) => b.miss - a.miss).slice(0, 8);
+  const answerMs = weeklyAnswerMs(reviews, now);
+  const slow = mode === "lo" ? [] : slowLetters(drills).filter((x) => byId.has(x.id));
+  const load = projectLoad({ srs, sentSrs, prodSrs, mode, days: 30, now });
+  const fMax = Math.max(1, ...load.total);
+  const word = (i) => (mode === "lo" ? i.lo : i.th);
+  const wordFont = mode === "lo" ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th;
   const pace = levelPace({ trials, mode, srs, log, course, now });
   const paceMax = Math.max(1, ...pace.rows.map((r) => r.days));
   const lastLevel = COURSE_LEVELS[COURSE_LEVELS.length - 1]?.n;
@@ -8231,64 +8558,145 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {} }) {
         <section>
           <div className={label}>Reviews per day · last 30 days</div>
           <div className="mt-2 flex h-20 items-end gap-[2px]">
-            {last30.map((d, k) => <div key={k} className="flex-1 rounded-t bg-cyan-400/70" style={{ height: `${((d.reviews || 0) / revMax) * 100}%`, minHeight: d.reviews ? 2 : 0 }} title={`${d.reviews || 0}`} />)}
+            {last30.map((d, k) => <button key={k} type="button" onClick={() => setDayPick(dayPick === k ? null : k)} aria-label={`${d.reviews || 0} reviews`} className="flex h-full flex-1 items-end"><span className={`block w-full rounded-t ${dayPick === k ? "bg-cyan-300" : "bg-cyan-400/70"}`} style={{ height: `${((d.reviews || 0) / revMax) * 100}%`, minHeight: d.reviews ? 2 : 0 }} /></button>)}
           </div>
+          <p className="mt-1 min-h-[1.25rem] text-xs text-slate-300">{dayPick != null ? `${new Date(calendarDay(now, dayPick - 29)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}: ${last30[dayPick].reviews || 0} reviews` : "Tap a bar for its day."}</p>
         </section>
-        <section>
-          <div className={label}>Recall by track · line marks the 90% target</div>
+        <section data-ledger-recall>
+          <div className={label}>Recall · line marks the 90% target</div>
           <div className="mt-2 space-y-2">
-            {LEDGER_TRACKS.map(([k, name]) => {
-              const [r, n] = recall[k] || [0, 0];
-              const pct = n ? r / n : null;
+            {rows.map((row) => {
+              const pct = row.n ? row.r / row.n : null;
               const low = pct != null && pct < TARGET_RETENTION;
               return (
-                <div key={k} className="flex items-center gap-3 text-sm">
-                  <span className="w-20 shrink-0 text-slate-300">{name}</span>
+                <div key={row.key} className="flex items-center gap-3 text-sm" data-recall-row={row.key}>
+                  <span className="w-24 shrink-0 text-slate-300">{row.name}</span>
                   <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-white/10">
                     <div className="h-full rounded-full" style={{ width: `${(pct || 0) * 100}%`, background: low ? "#FB7185" : "#34D399" }} />
                     <div className="absolute inset-y-0 w-0.5 bg-white/70" style={{ left: "90%" }} />
                   </div>
-                  <span className={`w-16 shrink-0 text-right tabular-nums ${low ? "text-rose-300" : "text-slate-200"}`}>{pct == null ? "–" : `${Math.round(pct * 100)}%`}<span className="text-[10px] text-slate-500"> {n || ""}</span></span>
+                  <span className={`w-[4.5rem] shrink-0 whitespace-nowrap text-right tabular-nums ${low ? "text-rose-300" : "text-slate-200"}`}>{pct == null ? "–" : `${Math.round(pct * 100)}%`}<span className="text-[10px] text-slate-500"> {row.n || ""}</span></span>
+                  {rows.some((x) => x.an) && <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-slate-500" title="New cards, still on their first steps">{row.an ? `new ${Math.round((row.ar / row.an) * 100)}%` : ""}</span>}
                 </div>
               );
             })}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">{reviews.length ? "From your last 90 days of answers." : "From all answers so far; the per-answer log starts with this version."}</p>
+          <p className="mt-1 text-[11px] text-slate-500">{reviews.length ? "Last 90 days. The line is for settled cards; \"new\" is cards still on their 4-hour to 2-day steps." : "From all answers so far."}</p>
         </section>
-        <section>
-          <div className={label}>Most confused tones</div>
-          {confusions.length ? (
-            <div className="mt-2 space-y-1.5">
-              {confusions.map((c) => (
-                <div key={`${c.a}>${c.b}`} className="flex items-center gap-2 text-sm">
-                  <span style={{ color: TONES[c.a]?.ink }}>{TONES[c.a]?.name}</span><span className="text-slate-400">heard as</span><span style={{ color: TONES[c.b]?.ink }}>{TONES[c.b]?.name}</span>
-                  <span className="ml-auto tabular-nums text-slate-300">{Math.round(c.share * 100)}%</span>
+        <section data-ledger-tones>
+          <div className={label}>Tones</div>
+          <div className="mt-2 text-xs font-semibold text-slate-300">When reading: the rule behind each wrong tone, 30 days</div>
+          {rules.length ? (
+            <div className="mt-1.5 space-y-1.5">
+              {rules.map((r) => (
+                <div key={r.code} className="flex items-center gap-2 text-sm" data-tone-rule={r.code}>
+                  <span className="w-32 shrink-0 text-slate-300">{r.name}</span>
+                  <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-rose-400/80" style={{ width: `${r.share * 100}%` }} /></div>
+                  <span className="w-8 shrink-0 text-right tabular-nums text-slate-300">{r.n}</span>
+                  {PRACTISE_RULES.has(r.code) && mode !== "lo" && onPractiseRule
+                    ? <button type="button" onClick={() => onPractiseRule(r.code)} data-practise-rule={r.code} className="min-h-9 shrink-0 rounded-full border border-amber-400/40 px-2.5 text-[11px] font-semibold text-amber-200">Practise</button>
+                    : <span className="w-[4.5rem] shrink-0" />}
                 </div>
               ))}
-              {recentEar.length > 0 && <p className="text-[11px] text-slate-500">Last 90 days: {Math.round((recentEar.filter((r) => r.g >= 2).length / recentEar.length) * 100)}% of {recentEar.length} tone answers right.</p>}
             </div>
-          ) : <p className="mt-1 text-sm text-slate-400">No confusions yet. The Ear Dojo fills this in.</p>}
+          ) : <p className="mt-1 text-sm text-slate-400">No wrong tones in reviews this month, or none since this version started keeping the rule.</p>}
+          <div className="mt-3 text-xs font-semibold text-slate-300">When listening: tone played (rows) and tone picked, 30 days</div>
+          {gridN ? (
+            <div className="mt-1.5 overflow-x-auto" data-ear-grid>
+              <table className="w-full border-separate border-spacing-[3px] text-center text-[11px]">
+                <thead><tr><th />{TONE_ORDER.map((u) => <th key={u} className="font-semibold" style={{ color: TONES[u].ink }}>{TONES[u].name}</th>)}</tr></thead>
+                <tbody>
+                  {TONE_ORDER.map((t) => {
+                    const tot = TONE_ORDER.reduce((a, u) => a + grid[t][u], 0);
+                    return (
+                      <tr key={t}>
+                        <th className="pr-1 text-right font-semibold" style={{ color: TONES[t].ink }}>{TONES[t].name}</th>
+                        {TONE_ORDER.map((u) => {
+                          const share = tot ? grid[t][u] / tot : 0;
+                          const right = t === u;
+                          return <td key={u} className="rounded-md py-1.5 tabular-nums text-slate-100" style={{ background: share ? (right ? `rgba(52,211,153,${0.15 + share * 0.6})` : `rgba(244,63,94,${0.15 + share * 0.8})`) : "rgb(var(--sk-ink) / 0.05)" }}>{tot ? `${Math.round(share * 100)}` : ""}</td>;
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="mt-1 text-[11px] text-slate-500">Each row adds up to 100%. {gridN} Ear Dojo answers.</p>
+            </div>
+          ) : <p className="mt-1 text-sm text-slate-400">The Ear Dojo fills this in.</p>}
+          {soundPairs.length > 0 && (
+            <p className="mt-2 text-sm text-slate-300">Sounds you mix up: {soundPairs.map(([k, v]) => { const [a, b] = k.split(">"); return <span key={k} className="mr-2"><span lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{a}</span> heard as <span lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{b}</span> ({Math.round(v)})</span>; })}</p>
+          )}
         </section>
-        <section>
-          <div className={label}>Ten hardest items</div>
-          {hardest.length ? (
+        <section data-ledger-pairs>
+          <div className={label}>Pairs you mix up · 30 days</div>
+          {pairs.length ? (
             <div className="mt-2 grid grid-cols-2 gap-2">
-              {hardest.map(({ i, lapses }) => (
-                <div key={i.id} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-1.5">
-                  <span className="text-xl text-white" style={{ fontFamily: mode === "lo" ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th }}>{mode === "lo" ? i.lo : i.th}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-slate-400">{i.meaning}</span>
-                  <span className="text-xs tabular-nums text-rose-300">{lapses}×</span>
+              {pairs.map((x) => (
+                <div key={`${x.a}|${x.b}`} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-1.5" data-pair={`${x.a}|${x.b}`}>
+                  <span className="text-2xl text-white" style={{ fontFamily: wordFont }}>{word(byId.get(x.a))}</span>
+                  <span className="text-xs text-slate-500">/</span>
+                  <span className="text-2xl text-white" style={{ fontFamily: wordFont }}>{word(byId.get(x.b))}</span>
+                  <span className="ml-auto text-xs tabular-nums text-rose-300">{x.n}×</span>
+                  {onDrillPair && <button type="button" onClick={() => onDrillPair([byId.get(x.a), byId.get(x.b)])} data-drill-pair className="min-h-9 rounded-full border border-amber-400/40 px-2.5 text-[11px] font-semibold text-amber-200">Drill</button>}
                 </div>
               ))}
             </div>
-          ) : <p className="mt-1 text-sm text-slate-400">Nothing has given you trouble yet.</p>}
+          ) : <p className="mt-1 text-sm text-slate-400">None yet. A wrong spelling pick, a reading typed as another card, or a wrong sprint tap lands here.</p>}
+          {pairs.length > 0 && <p className="mt-1 text-[11px] text-slate-500">A pair you mix up twice or more also comes up side by side in reviews and sprints.</p>}
         </section>
-        <section>
-          <div className={label}>Due over the next 30 days</div>
-          <div className="mt-2 flex h-16 items-end gap-[2px]">
-            {forecast.map((n, k) => <div key={k} className="flex-1 rounded-t bg-purple-400/70" style={{ height: `${(n / fMax) * 100}%`, minHeight: n ? 2 : 0 }} title={`${n}`} />)}
-          </div>
-          <div className="mt-1 flex justify-between text-[10px] text-slate-500"><span>today</span><span>+15 d</span><span>+30 d</span></div>
+        <section data-ledger-weak>
+          <div className={label}>Weak spots · 30 days</div>
+          {weak.length || oldHard.length ? (
+            <>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {(weak.length ? weak : oldHard).map((w) => {
+                  const i = byId.get(w.id);
+                  return (
+                    <div key={w.id} className="flex items-center gap-2 rounded-xl bg-white/[0.04] px-2.5 py-1.5" data-weak={w.id}>
+                      <span className="text-xl text-white" style={{ fontFamily: wordFont }}>{word(i)}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs text-slate-400">{i.meaning}</div>
+                        <div className="flex items-center gap-1 text-[11px]">
+                          {w.part && <span className="rounded bg-rose-500/15 px-1 text-rose-200">{w.part}</span>}
+                          {isLeech(srs[w.id]) && <span className="rounded bg-amber-500/15 px-1 text-amber-200">tricky</span>}
+                        </div>
+                      </div>
+                      <StageIcon stage={srs[w.id]?.stage || 0} size={12} />
+                      <span className="text-xs tabular-nums text-rose-300">{w.rate != null ? `${Math.round(w.rate * 100)}%` : `${w.miss}×`}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              {onPractiseIds && <button type="button" onClick={() => onPractiseIds((weak.length ? weak : oldHard).map((w) => w.id))} data-practise-weak className="mt-2 min-h-11 w-full rounded-2xl border border-purple-400/40 bg-purple-500/15 text-sm font-semibold text-purple-100"><Dumbbell size={14} className="mr-1.5 inline" />Practise these (changes nothing in your reviews)</button>}
+            </>
+          ) : <p className="mt-1 text-sm text-slate-400">Nothing has given you trouble this month.</p>}
+        </section>
+        <section data-ledger-speed>
+          <div className={label}>Speed</div>
+          {answerMs.some((x) => x != null) ? (
+            <div className="mt-2">
+              <div className="text-xs font-semibold text-slate-300">Time to answer a settled card (median per week)</div>
+              <div className="mt-1 flex h-16 items-end gap-1">
+                {answerMs.map((ms, k) => { const top = Math.max(...answerMs.filter((x) => x != null)); return <div key={k} className="flex flex-1 flex-col items-center justify-end"><span className="text-[10px] tabular-nums text-slate-400">{ms != null ? (ms / 1000).toFixed(1) : ""}</span><div className="w-full rounded-t bg-sky-400/70" style={{ height: ms != null ? `${(ms / top) * 44}px` : 0 }} /></div>; })}
+              </div>
+              <div className="mt-0.5 flex justify-between text-[10px] text-slate-500"><span>8 weeks ago</span><span>this week</span></div>
+            </div>
+          ) : <p className="mt-1 text-sm text-slate-400">Review answers are timed from this version on.</p>}
+          {slow.length > 0 && (
+            <div className="mt-3">
+              <div className="text-xs font-semibold text-slate-300">Slowest letters in sprints</div>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {slow.map((x) => <span key={x.id} className="rounded-lg bg-white/[0.05] px-2 py-0.5 text-sm text-slate-200"><span className="text-lg" style={{ fontFamily: wordFont }}>{word(byId.get(x.id))}</span> <span className="tabular-nums text-slate-400">{(x.ms / 1000).toFixed(1)} s</span></span>)}
+              </div>
+              {onSprint && <button type="button" onClick={onSprint} className="mt-2 min-h-9 rounded-full border border-amber-400/40 px-3 text-xs font-semibold text-amber-200">Sprint now (slow letters come up more)</button>}
+            </div>
+          )}
+        </section>
+        <section data-ledger-load>
+          <div className={label}>Reviews ahead · next 30 days</div>
+          <p className="mt-0.5 text-[11px] text-slate-500">Every review coming if you answer each one right, on time. Tap a bar for its day.</p>
+          <LoadBars load={load} max={fMax} now={now} />
         </section>
         <section data-ledger-pace>
           <div className={label}>Pace · days per level</div>
@@ -8559,6 +8967,22 @@ function shuffle(arr) {
  * kind (words with words, letters with letters), written in the course's script. Otherwise, for
  * Thai words, the one sound that differs: the final, the vowel or the first consonant.
  */
+/** The other card a typed reading belongs to (ด typed as "t" is ต), or null. Logged as `as` (G1, G5). */
+function typedAs(item, input, mode = "th") {
+  const typed = String(input || "").trim();
+  if (!typed || !item) return null;
+  const lo = item.toneSet === "lo" || mode === "lo";
+  const word = (it) => (lo ? it.lo : it.th);
+  const glyph = item.tier === "glyph";
+  const kind = (o) => (o.tier === "glyph" ? glyphGroup(o) : "word");
+  const n = normalizeAnswer(typed);
+  return courseItems(lo ? "lo" : "th").find((o) => {
+    if (o.id === item.id || !word(o) || word(o) === word(item) || kind(o) !== kind(item)) return false;
+    if (glyph) { const g = glyphInfo(o); return g.strong.has(g.N(typed)); }
+    const k = readingKeys(o);
+    return k.exact.has(n) || k.variants.has(n.replace(/[0-9]/g, ""));
+  }) || null;
+}
 function diagnoseTyped(item, input, field = "reading", mode = "th") {
   const typed = String(input || "").trim();
   if (!typed) return null;
@@ -8654,6 +9078,33 @@ function engineParts(item) {
     const lead = x.onset && x.onset.length === 2 && x.onset[0] === "ห";
     return { parts: lead ? { ...x.parts, cls: "low", hn: true } : x.parts, first: lead ? x.onset[1] : (x.onset || x.text)[0] };
   });
+}
+
+/**
+ * Which tone rule a wrong pick missed (G1, G2): mark (read as if unmarked), lowShift (forgot the
+ * Low-class shift), silentH, class (treated as another class), liveDead (wrong ending), exception
+ * (a word said against its spelling), lao, or other. Follows the same order as toneWhy.
+ */
+const TONE_RULES = {
+  mark: "The tone mark", lowShift: "Low-class shift", silentH: "Silent ห", class: "Consonant class", liveDead: "Live or dead ending", exception: "Said against its spelling", lao: "Lao tones", other: "Other",
+};
+function toneMissCode(item, picked) {
+  if (!item?.tone?.length || picked == null || picked === item.tone[0]) return null;
+  const right = item.tone[0];
+  if (item.mark) return "mark";
+  if (item.toneSet === "lo") return "lao";
+  const eng = item.parts ? null : engineParts(item);
+  const p = item.parts || eng?.[0]?.parts;
+  if (!p) return "other";
+  const res = computeTone(p);
+  if (res.tone !== right) return "exception";
+  if (!TONES[picked]) return "other";
+  if (p.mark !== "none" && computeTone({ ...p, mark: "none" }).tone === picked) return "mark";
+  if (res.eff === "low" && (p.mark === "ek" || p.mark === "tho") && (p.mark === "ek" ? "low" : "falling") === picked) return "lowShift";
+  if (p.hn && computeTone({ ...p, hn: false }).tone === picked) return "silentH";
+  if (Object.keys(CLASSES).some((c) => c !== res.eff && computeTone({ ...p, cls: c, hn: false }).tone === picked)) return "class";
+  if (computeTone({ ...p, live: !p.live }).tone === picked) return "liveDead";
+  return "other";
 }
 
 function diagnoseTone(item, picked) {
@@ -8821,6 +9272,10 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const requeued = useRef(new Set());
   const [typoUsed, setTypoUsed] = useState(false);
   const others = useMemo(() => courseItems(mode), [mode]);
+  // When the card appeared, and how long the first answer took (G1).
+  const shownAt = useRef(Date.now());
+  const answerMs = useRef(null);
+  useEffect(() => { shownAt.current = Date.now(); answerMs.current = null; }, [open, idx, list.length]);
 
   // An answer is saved when the learner moves on, so "I guessed" can still
   // lower its rating. Closing mid-result saves it too.
@@ -8922,12 +9377,16 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
 
   const two = item ? twoPartReview(item) : false;
   // The reading track passes only when both the reading and (for words) the meaning are right.
-  const finish = (rOk, sOk, mOk = meaningOk) => {
+  const finish = (rOk, sOk, mOk = meaningOk, picked = undefined) => {
     const recall = rOk && (!two || !!mOk);
     const ok = recall && (sOk == null || sOk);
     haptic(ok ? "ok" : "miss");
     setScore((s) => ({ ...s, [ok ? "right" : "wrong"]: s[ok ? "right" : "wrong"] + 1 }));
-    pending.current = { id: item.id, ok, parts: { read: recall, second: sOk, kind, ...(two ? { reading: rOk, meaning: !!mOk } : {}) } };
+    // What the review log keeps about the answer (G1): time, the card it was typed as, the pick and the rule missed.
+    const firstPick = Array.isArray(picked) ? picked[0] : picked;
+    const why = kind === "tone" && sOk === false && firstPick !== item.tone?.[0] ? toneMissCode(item, firstPick) : undefined;
+    const as = rOk ? undefined : typedAs(item, input, mode)?.id;
+    pending.current = { id: item.id, ok, parts: { read: recall, second: sOk, kind, ...(two ? { reading: rOk, meaning: !!mOk } : {}), ms: answerMs.current ?? undefined, as, p: picked, why } };
     setPhase("result");
     speak();
   };
@@ -8945,7 +9404,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     }
     setSpell({ ...spell, pick: opt.id });
     setScore((s) => ({ ...s, [ok ? "right" : "wrong"]: s[ok ? "right" : "wrong"] + 1 }));
-    pending.current = { id: item.id, ok, parts: { spell: ok } };
+    pending.current = { id: item.id, ok, parts: { spell: ok, ms: Date.now() - shownAt.current, dir: dirs[item.id] || "spell", pick: opt.id } };
     setPhase("result");
   };
 
@@ -8979,6 +9438,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
       return undefined;
     }
     if (phase !== "read" || !input.trim()) return undefined;
+    if (answerMs.current == null) answerMs.current = Date.now() - shownAt.current;
     if (two) {
       const rOk = readingMatch(item, input);
       // English in the reading box: ask for the sound instead of marking it wrong.
@@ -9007,11 +9467,11 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
       setTonePicks(picks);
       if (picks.length < sylTones.length) return;
       setPick(k);
-      finish(readOk, picks.every((t, i) => t === sylTones[i]));
+      finish(readOk, picks.every((t, i) => t === sylTones[i]), undefined, picks);
       return;
     }
     setPick(k);
-    finish(readOk, k === secondRight);
+    finish(readOk, k === secondRight, undefined, k);
   };
 
   const pickSlip = (o) => {
@@ -12622,12 +13082,13 @@ const STREET_MIN_SECS = 1.5;
 const REAL_SPACING_AT = 70;
 const streetBestOf = (b) => (Number.isFinite(b) && b >= STREET_MIN_SECS ? b : null);
 
-function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, lessonGate = null, pinned = [], onPin }) {
+function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, lessonGate = null, pinned = [], onPin, startId = null, album = {}, onStamp }) {
   const [menuSeed, setMenuSeed] = useState(() => Math.floor(Date.now() / DAY));
   const gate = useMemo(() => letterGate(srs, mode, sandbox), [srs, mode, sandbox]);
   const packs = useMemo(() => streetPacks(mode, menuSeed), [mode, menuSeed]);
   const readyIds = useMemo(() => new Set(packs.filter((p) => packReady(p, gate)).map((p) => p.id)), [packs, gate]);
-  const [pid, setPid] = useState(() => packs.find((p) => readyIds.has(p.id))?.id);
+  // Opens on the sign picked in the album, else the first open sign not yet stamped (G7).
+  const [pid, setPid] = useState(() => (startId && readyIds.has(startId) ? startId : (packs.find((p) => readyIds.has(p.id) && p.id !== "menu-today" && !album[`sign:${p.id}`]) || packs.find((p) => readyIds.has(p.id)))?.id));
   const prefs = usePrefs();
   const { particle } = prefs;
   const pack = politePack(packs.find((p) => p.id === pid && readyIds.has(p.id)) || packs.find((p) => readyIds.has(p.id)) || packs[0], particle);
@@ -12663,6 +13124,7 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
     if (secs < STREET_MIN_SECS) return setTimer({ ...timer, quick: true });
     setTimer({ start: null, last: secs });
     logActivity?.({ signs: 1 });
+    if (pack.id !== "menu-today" && knownPct >= ALBUM_STAMP_AT * 100) onStamp?.(`sign:${pack.id}`, secs, { title: pack.title, glyph: tokensText(pack.lines[0], pack.script), script: pack.script, card: style.card, ink: style.ink, accent: style.accent, font });
     const cur = streetBestOf(best[pack.id]);
     if (!cur || secs < cur) {
       setBest({ ...best, [pack.id]: secs });
@@ -14112,7 +14574,7 @@ function bestShown(state = {}, toneOnly) {
   return { score: state[k], of: state[`${k}Of`] || (toneOnly ? DECODE_ROUND : DECODE_ROUND * 2) };
 }
 
-function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, logActivity, focus = "decode" }) {
+function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, logActivity, focus = "decode", rule = null, onClearRule }) {
   const toneOnly = focus === "tone";
   const kit = useMemo(() => decodeKit(srs, sandbox), [srs, sandbox]);
   const state = drills.decode || {};
@@ -14127,7 +14589,9 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
   const options = useMemo(() => (item ? decodeOptions(item.roman, Math.random, kit.nuclei) : []), [item]); // eslint-disable-line react-hooks/exhaustive-deps
   const say = (t) => getAudio().speakHumanVoice(t);
   const start = () => {
-    const items = decodeRound(kit);
+    // A rule from the Ledger (G2): syllables that use it, if there are enough you can read.
+    const ruled = rule && toneOnly ? decodeRound(kit, DECODE_ROUND * 6).filter((it) => ruleMatch(rule, it.parse)).slice(0, DECODE_ROUND) : [];
+    const items = ruled.length >= 4 ? ruled : decodeRound(kit);
     setRound({ items, idx: 0, readRight: 0, toneRight: 0 });
     reset(toneOnly);
   };
@@ -14202,6 +14666,12 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
               <Trophy size={36} className="mx-auto text-amber-400" />
               <div className="mt-2 text-xl font-black text-white">{toneOnly ? `${round.toneRight} / ${round.items.length} tones` : `${round.readRight} / ${round.items.length} read · ${round.toneRight} / ${round.items.length} tones`}</div>
               <p className="mt-1 text-sm text-slate-400">Practice only: nothing here changes your reviews.</p>
+            </div>
+          )}
+          {rule && toneOnly && (
+            <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-sm text-slate-300" data-rule-focus={rule}>
+              <span>Practising: <b className="text-white">{TONE_RULES[rule] || rule}</b></span>
+              <button type="button" onClick={onClearRule} className="min-h-9 rounded-full border border-white/15 px-3 text-xs text-slate-300">Any rule</button>
             </div>
           )}
           <button type="button" onClick={start} data-decode-start className="rounded-2xl bg-amber-500 px-6 py-3 font-bold text-black">{round ? "Another round" : `Start ${DECODE_ROUND} syllables`}</button>
@@ -14835,6 +15305,8 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
       missed: !ok && mode === "hear" && opt ? [...(run.missed || []), { heard: run.item.key, heardText: run.item.text, picked: opt.key, pickedText: opt.label }].slice(-12) : run.missed,
     };
     setRun(r);
+    // A wrong letter or vowel tapped is a pair you mix up (G5). Nothing is scheduled.
+    if (!ok && opt && run.item.item && deck.items.some((x) => x.key === opt.key && x.item)) notePair(run.item.key, opt.key);
     // After a miss you hear the right one, by ear too.
     if (!ok) play(run.item);
     setTimeout(() => { const cur = runRef.current; if (cur && cur.start === r.start) setRun({ ...cur, ...nextItem(cur, cur.item) }); }, ok ? 180 : 900);
@@ -15072,6 +15544,8 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
     // Answer time runs from the card to the last tap, minus the app's own pauses between steps (BUGM-7).
     const tappedAt = Date.now();
     haptic(o.right ? "ok" : "miss");
+    // A wrong sound picked from another letter is a pair you mix up (G5).
+    if (!o.right && q.id && isCardId(o.key)) notePair(q.id, o.key);
     const picks = [...run.picks, o.right];
     const last = run.step + 1 >= q.steps.length;
     setRun({ ...run, picked: o.key, picks });
@@ -15552,13 +16026,143 @@ function nextStory(srs, script) {
   return best;
 }
 
-function LanternLibrary({ mode, srs, sandbox, library = {}, setLibrary, logActivity }) {
+/* ---------------------------------------------------------------------------
+ * "Read it" album (G7, GAM-4, INS-10): every sign and story, as locked, readable now or read.
+ * A card is stamped when a timed read ends with 90% of its words known. Ids are "sign:<pack>"
+ * and "story:<story>:<script>"; stamps live in drills.album as { day, secs }.
+ * ------------------------------------------------------------------------- */
+const ALBUM_STAMP_AT = 0.9;
+const signFont = (pack) => (pack.script === "lo" ? '"Noto Sans Lao", "Phetsarath OT", sans-serif' : STREET_STYLES[pack.style]?.font || '"Kanit", "Noto Sans Thai", sans-serif');
+/** Share of a sign's words (prices aside) that are in your reviews. */
+function packKnown(pack, srs) {
+  const words = pack.lines.flat().map((t) => resolveToken(t, pack.script)).filter((t) => !t.price);
+  if (!words.length) return 1;
+  return words.filter((t) => t.item && (srs[t.item.id]?.stage || 0) >= 1).length / words.length;
+}
+/** The album's cards for a course: signs (not the daily menu, which changes) then stories. */
+function albumCards(mode, srs, sandbox = false, album = {}, streetOpen = true) {
+  const script = mode === "lo" ? "lo" : "th";
+  const gate = letterGate(srs, mode, sandbox);
+  const signs = [...STREET_PACKS, ...SIGN_PACKS()].filter((p) => mode === "dual" || p.script === mode).map((p) => {
+    const id = `sign:${p.id}`;
+    return { id, kind: "sign", key: p.id, title: p.title, place: p.place, style: p.style, script: p.script, preview: tokensText(p.lines[0], p.script), readable: (sandbox || streetOpen) && packReady(p, gate), known: packKnown(p, srs), stamp: album[id] || null };
+  });
+  const stories = LIBRARY.map((st) => {
+    const id = `story:${st.id}:${script}`;
+    const known = storyKnown(st, script, srs);
+    return { id, kind: "story", key: st.id, title: st.title, place: "Lantern Library", script, preview: script === "lo" ? st.lo : st.th, readable: sandbox || known >= LIBRARY_OPEN_AT, known, stamp: album[id] || null };
+  });
+  return [...signs, ...stories];
+}
+const albumState = (c) => (c.stamp ? "read" : c.readable ? "new" : "locked");
+/** A stamp: the first day read and the best time. */
+function albumStamp(album = {}, id, secs, day = todayKey()) {
+  const was = album[id];
+  const t = Math.round(secs * 10) / 10;
+  if (was && was.secs <= t) return album;
+  return { ...album, [id]: { day: was?.day || day, secs: t } };
+}
+/**
+ * "What you can read now" (INS-10): signs and stories open, the share of the app's example lines
+ * whose every word is in your reviews, and the story closest to opening with its missing words.
+ */
+function readReach(mode, srs, album = {}, streetOpen = true) {
+  const script = mode === "lo" ? "lo" : "th";
+  const cards = albumCards(mode, srs, false, album, streetOpen);
+  const tally = (kind) => { const l = cards.filter((c) => c.kind === kind); return { open: l.filter((c) => c.readable).length, read: l.filter((c) => c.stamp).length, all: l.length }; };
+  const pool = examplePool(script);
+  const lineOk = (l) => l.words.every((w) => w.id && (srs[w.id]?.stage || 0) >= 1);
+  const near = nextStory(srs, script);
+  const idx = itemIndex();
+  return {
+    signs: tally("sign"),
+    stories: tally("story"),
+    lines: pool.length ? pool.filter(lineOk).length / pool.length : 0,
+    near: near && { title: near.story.title, known: near.known, words: near.need.map((id) => idx.byId.get(id)).filter(Boolean).map((it) => ({ id: it.id, text: script === "lo" ? it.lo : it.th, meaning: it.meaning })) },
+  };
+}
+const albumDay = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+function ReadAlbum({ mode, srs, sandbox, album = {}, streetOpen = true, onOpen }) {
+  const cards = useMemo(() => albumCards(mode, srs, sandbox, album, streetOpen), [mode, srs, sandbox, album, streetOpen]);
+  const [filter, setFilter] = useState("all");
+  const rank = { new: 0, read: 1, locked: 2 };
+  const shown = cards.filter((c) => filter === "all" || c.kind === filter).sort((a, b) => rank[albumState(a)] - rank[albumState(b)] || (b.known - a.known) * (albumState(a) === "locked" ? 1 : 0));
+  const count = (kind) => { const l = cards.filter((c) => c.kind === kind); return `${l.filter((c) => c.stamp).length} read, ${l.filter((c) => c.readable).length} of ${l.length} open`; };
+  return (
+    <div className="space-y-4" data-album>
+      <SectionTitle icon={Stamp} title="Read it" sub="Every sign and story in the app. Time a read with 90% of its words known and it's stamped here." color="#FFD166" />
+      <div className="flex flex-wrap items-center gap-2">
+        {[["all", "All"], ["sign", "Signs"], ["story", "Stories"]].map(([k, l]) => <Chip key={k} active={filter === k} color="#FFD166" onClick={() => setFilter(k)}>{l}</Chip>)}
+      </div>
+      <p className="text-sm text-slate-300" data-album-count>Signs: {count("sign")}. Stories: {count("story")}.</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {shown.map((c) => {
+          const st = albumState(c);
+          const style = c.kind === "sign" ? STREET_STYLES[c.style] || STREET_STYLES.cafe : null;
+          const fam = c.kind === "sign" ? signFont({ script: c.script, style: c.style }) : FONT_STACKS.loop[c.script];
+          const note = st === "read"
+            ? `Read ${albumDay(c.stamp.day)}${c.stamp.secs ? ` · ${c.stamp.secs.toFixed(1)} s` : ""}`
+            : st === "new"
+              ? (c.known >= ALBUM_STAMP_AT ? "Readable now" : `Open · ${Math.round(c.known * 100)}% of words known`)
+              : c.kind === "sign" ? (streetOpen ? "Has letters you haven't met" : `Street Reader opens at Level ${STREET_LEVEL}`) : `${Math.round(c.known * 100)}% of words known`;
+          return (
+            <button key={c.id} type="button" disabled={st === "locked"} onClick={() => onOpen?.(c)} data-album-card={st} data-album-id={c.id}
+              className={`relative overflow-hidden rounded-2xl border text-left transition active:scale-[0.98] ${st === "new" ? "border-amber-300/70 shadow-[0_0_18px_rgba(251,191,36,.3)]" : "border-white/10"} ${st === "locked" ? "opacity-60" : ""}`}>
+              <div className="flex h-20 items-center justify-center overflow-hidden px-3" style={{ background: style ? style.card : "linear-gradient(170deg,#3b2a0c,#1c1406)" }}>
+                <span className="truncate text-2xl leading-[1.7]" lang={c.script} style={{ color: style ? style.ink : "#FFE08A", fontFamily: fam, filter: st === "locked" ? "blur(3px)" : undefined }} aria-hidden={st === "locked"}>{c.preview}</span>
+              </div>
+              <div className="p-2.5">
+                <div className="truncate text-sm font-semibold text-white">{c.title}</div>
+                <div className="text-[11px] text-slate-400">{c.kind === "sign" ? c.place : "Story"} · {note}</div>
+              </div>
+              {st === "read" && <span data-album-stamp className="absolute right-2 top-2 -rotate-12 rounded-full border-2 border-emerald-300 bg-emerald-900/70 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-100">Read</span>}
+              {st === "new" && <span className="absolute right-2 top-2 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase text-black">{c.known >= ALBUM_STAMP_AT ? "New" : "Open"}</span>}
+              {st === "locked" && <Lock size={14} className="absolute right-2 top-2 text-white/80" />}
+            </button>
+          );
+        })}
+      </div>
+      {mode !== "th" && <p className="text-xs text-slate-400">The Lao signs and stories are a first draft and still need a check by a native speaker.</p>}
+    </div>
+  );
+}
+
+function ReadReach({ mode, srs, album, streetOpen = true, onOpenAlbum }) {
+  const r = useMemo(() => readReach(mode, srs, album, streetOpen), [mode, srs, album, streetOpen]);
+  return (
+    <Card className="p-4 sm:p-5" data-read-reach>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-amber-300"><Stamp size={13} /> What you can read now</div>
+        <button type="button" onClick={onOpenAlbum} className="rounded-xl bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/15">Album</button>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        {[["Signs", `${r.signs.open} of ${r.signs.all}`, r.signs.read ? `${r.signs.read} read` : "open"], ["Stories", `${r.stories.open} of ${r.stories.all}`, r.stories.read ? `${r.stories.read} read` : "open"], ["Example lines", `${Math.round(r.lines * 100)}%`, "all words known"]].map(([k, v, sub]) => (
+          <div key={k} className="rounded-xl bg-white/[0.03] p-2">
+            <div className="text-lg font-black tabular-nums text-white">{v}</div>
+            <div className="text-[11px] text-slate-300">{k}</div>
+            <div className="text-[10px] text-slate-400">{sub}</div>
+          </div>
+        ))}
+      </div>
+      {r.near && r.near.words.length > 0 && (
+        <p className="mt-3 text-sm text-slate-300" data-reach-near>
+          Closest story: <b className="text-white">{r.near.title}</b> ({Math.round(r.near.known * 100)}% known). It opens with {r.near.words.length === 1 ? "one more word" : `${r.near.words.length} more words`}:{" "}
+          {r.near.words.slice(0, 6).map((w, i) => <span key={w.id}>{i ? ", " : ""}<span lang={mode === "lo" ? "lo" : "th"} className="text-base text-white" style={{ fontFamily: FONT_STACKS.loop[mode === "lo" ? "lo" : "th"] }}>{w.text}</span> <span className="text-slate-400">({w.meaning})</span></span>)}
+          {r.near.words.length > 6 ? " and more" : ""}. Lessons lean toward these words.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function LanternLibrary({ mode, srs, sandbox, library = {}, setLibrary, logActivity, startId = null, onStamp }) {
   const script = mode === "lo" ? "lo" : "th";
   const prefs = usePrefs();
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(startId);
   const near = useMemo(() => (sandbox ? null : nextStory(srs, script)), [srs, script, sandbox]);
   const story = LIBRARY.find((s) => s.id === openId);
-  if (story) return <StoryReader story={story} script={script} srs={srs} prefs={prefs} library={library} setLibrary={setLibrary} logActivity={logActivity} onBack={() => setOpenId(null)} />;
+  if (story) return <StoryReader story={story} script={script} srs={srs} prefs={prefs} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={onStamp} onBack={() => setOpenId(null)} />;
   return (
     <div className="space-y-4">
       <SectionTitle icon={Library} title="Lantern Library" sub="Short stories written from words in the course and the Word Garden. A story opens when you know 90% of its words." color="#FFD166" />
@@ -15587,7 +16191,7 @@ function LanternLibrary({ mode, srs, sandbox, library = {}, setLibrary, logActiv
   );
 }
 
-function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivity, onBack }) {
+function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivity, onBack, onStamp }) {
   const sentences = storyText(story, script);
   const fontFam = FONT_STACKS.loop[script];
   const [sel, setSel] = useState(null); // [si, ti]
@@ -15634,6 +16238,8 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
     const cpm = Math.round(letters / (secs / 60));
     setLibrary?.((l) => ({ ...l, reads: { ...(l.reads || {}), [key]: [...(l.reads?.[key] || []), { at: Date.now(), secs: Math.round(secs * 10) / 10, cpm }].slice(-20) } }));
     logActivity?.({ reads: 1 });
+    // The album stamps a read once 90% of the words are in your reviews (G7).
+    if (storyKnown(story, script, srs) >= ALBUM_STAMP_AT) onStamp?.(`story:${key}`, secs, { title: story.title, glyph: script === "lo" ? story.lo : story.th, script });
   };
   const mine = (i) => {
     const id = `${story.id}:${i}:${script}`;
@@ -16813,7 +17419,66 @@ function NativeVoiceRow({ prefs, setPref }) {
   );
 }
 
-function BackupSettings({ getState }) {
+/*
+ * Backup reminders (K4, PWA-6). Everything lives on this phone, so a lost or wiped phone loses
+ * all the work since the last backup file. One quiet line asks for a backup 30 days after the
+ * last one, after 14 days with 150 reviews since, or after 3 study days with none yet.
+ * "Later" waits a week.
+ */
+const BACKUP_DAYS = 30;
+const BACKUP_SOON_DAYS = 14;
+const BACKUP_SOON_REVIEWS = 150;
+const BACKUP_FIRST_DAYS = 3;
+const BACKUP_SNOOZE_DAYS = 7;
+function backupReminder({ at = null, snooze = null, log = {}, now = Date.now() }) {
+  if (snooze && now < snooze) return null;
+  const days = Object.keys(log).filter((k) => isStudyDay(log[k]));
+  if (!at) return days.length >= BACKUP_FIRST_DAYS ? { days: null, reviews: null, text: "No backup yet. A backup file keeps your progress if this phone is lost or reset." } : null;
+  const ago = Math.floor((now - at) / DAY);
+  const since = todayKey(at);
+  const reviews = days.filter((k) => k >= since).reduce((n, k) => n + (Number(log[k].reviews) || 0), 0);
+  if (ago >= BACKUP_DAYS || (ago >= BACKUP_SOON_DAYS && reviews >= BACKUP_SOON_REVIEWS)) {
+    return { days: ago, reviews, text: `Last backup ${ago} days ago${reviews ? `, ${reviews} reviews since` : ""}.` };
+  }
+  return null;
+}
+function BackupReminder({ note }) {
+  const [busy, setBusy] = useState(false);
+  if (!note) return null;
+  const run = async () => { setBusy(true); try { await note.onBackup(); } finally { setBusy(false); } };
+  return (
+    <div data-backup-reminder className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-slate-300">
+      <Download size={13} className="shrink-0 text-amber-300" />
+      <span className="min-w-0 flex-1">{note.due.text}</span>
+      <button type="button" disabled={busy} onClick={run} data-backup-now className="min-h-9 rounded-lg bg-amber-500 px-3 font-bold text-black disabled:opacity-50">Back up</button>
+      <button type="button" onClick={note.onLater} data-backup-later className="min-h-9 px-2 text-slate-400 underline">Later</button>
+    </div>
+  );
+}
+/** Whether the browser keeps this app's storage when space runs low (PWA-4, PWA-9). */
+async function storageStatus() {
+  const st = typeof navigator !== "undefined" ? navigator.storage : null;
+  const persisted = st?.persisted ? await st.persisted().catch(() => null) : null;
+  const est = st?.estimate ? await st.estimate().catch(() => null) : null;
+  const standalone = !!(window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true);
+  return { persisted, usedMb: est?.usage != null ? est.usage / 1048576 : null, standalone, canAsk: !!st?.persist };
+}
+function StorageLine() {
+  const [st, setSt] = useState(null);
+  useEffect(() => { storageStatus().then(setSt).catch(() => {}); }, []);
+  if (!st || st.persisted == null) return null;
+  const ask = async () => { await navigator.storage.persist().catch(() => {}); storageStatus().then(setSt).catch(() => {}); };
+  const used = st.usedMb != null ? ` · ${st.usedMb < 10 ? st.usedMb.toFixed(1) : Math.round(st.usedMb)} MB used` : "";
+  return (
+    <p className="mb-2 text-[11px] text-slate-400" data-storage={st.persisted ? "protected" : "open"}>
+      <HardDrive size={12} className={`mr-1 inline align-[-2px] ${st.persisted ? "text-emerald-300" : "text-amber-300"}`} />
+      {st.persisted ? `Storage: protected. The browser won't clear it to free space${used}.` : `Storage: the browser may clear it when the phone is low on space${used}.${st.standalone ? "" : " Installing the app (Add to Home screen) usually protects it."}`}
+      {!st.persisted && st.canAsk && <> <button type="button" onClick={ask} className="underline">Ask to keep it</button></>}
+    </p>
+  );
+}
+
+function BackupSettings({ getState, onBackedUp }) {
   const [snaps, setSnaps] = useState(null);
   const [msg, setMsg] = useState(null);
   const [confirm, setConfirm] = useState(null); // { label, state, summary, voices, reviews, skipped, sure, noCopy }
@@ -16823,6 +17488,7 @@ function BackupSettings({ getState }) {
   const doExport = async () => {
     const r = await deliverBackup(getState());
     setMsg(r === "shared" ? { ok: true, text: "Backup shared." } : r === "downloaded" ? { ok: true, text: "Backup saved to Downloads." } : null);
+    if (r === "shared" || r === "downloaded") onBackedUp?.();
   };
   const onFile = async (e) => {
     const f = e.target.files?.[0];
@@ -16864,6 +17530,7 @@ function BackupSettings({ getState }) {
   const fmt = (sum) => (sum ? `${sum.started} ${sum.started === 1 ? "item" : "items"} started · ${sum.days} ${sum.days === 1 ? "day" : "days"}` : "");
   return (
     <>
+      <StorageLine />
       <div className="grid grid-cols-2 gap-2">
         <button onClick={doExport} className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-black"><Download size={15} /> Back up</button>
         <button onClick={() => fileRef.current?.click()} className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 py-2.5 text-sm font-semibold text-slate-100"><Upload size={15} /> Restore a file</button>
@@ -16982,7 +17649,7 @@ function SettingsSheet({ open, onClose, s, getState, onReset, confirmReset }) {
         <VoiceSettings prefs={s.prefs} setPref={s.setPref} />
       </SettingRow>
       <SettingRow label="Backup" hint="Progress lives in this browser at this web address. Back up before changing phones, browsers or the app's address.">
-        <BackupSettings getState={getState} />
+        <BackupSettings getState={getState} onBackedUp={() => { s.setPref("backupAt", Date.now()); s.setPref("backupSnooze", null); }} />
       </SettingRow>
       <SettingRow label="Test mode" hint="Opens every level, garden box and tool, for trying things out. Reviews still come due on their real schedule, and what you study here counts.">
         <div className="flex flex-wrap gap-2" data-test-mode>
@@ -17053,6 +17720,7 @@ const EAR_TABS = [
   { id: "bank", label: "Voice Bank", icon: Music },
 ];
 const READ_TABS = [
+  { id: "album", label: "Read it", icon: Stamp },
   { id: "library", label: "Library", icon: Library },
   { id: "decoder", label: "Decoder", icon: Search },
   { id: "slicer", label: "Script Slicer", icon: Scissors },
@@ -17249,7 +17917,8 @@ function SuvarnaKaniApp({ boot }) {
   // The Today button can open the daily session straight away.
   const [sessionNow, setSessionNow] = useState(false);
   const [labTab, setLabTab] = useState(LEGACY_TAB[initial.tab]?.[1] === "reactor" || LEGACY_TAB[initial.tab]?.[1] === "orbit" ? LEGACY_TAB[initial.tab][1] : initial.labTab || "reactor");
-  const [readTab, setReadTab] = useState(launchGo === "decoder" ? "decoder" : initial.readTab || "decoder");
+  const [readTab, setReadTab] = useState(launchGo === "decoder" ? "decoder" : initial.readTab || "album");
+  const [readStart, setReadStart] = useState(null); // the sign or story picked in the album
   const [earTab, setEarTab] = useState(initial.earTab || "dojo");
   const [shadow, setShadow] = useState(() => ({ ...emptyShadow(), ...(initial.shadow || {}) }));
   const [bridge, setBridge] = useState(() => ({ ...emptyBridge(), ...(initial.bridge || {}) }));
@@ -17384,7 +18053,9 @@ function SuvarnaKaniApp({ boot }) {
     if (a.minutes) setDailyMinutes(a.minutes);
     setOnboarded(true);
   };
+  const [toneRule, setToneRule] = useState(null); // a tone rule to practise, from the Ledger (G2)
   const goPractice = (kind) => {
+    if (kind.startsWith("tonetaps")) { setToneRule(kind.split(":")[1] || null); setTab("lab"); setLabTab("tonetaps"); }
     if (kind === "trace") setTab("tracer");
     if (kind === "mekong") { setTab("lab"); setLabTab("bridge"); }
     if (kind === "sign") { setTab("read"); setReadTab("street"); }
@@ -17426,8 +18097,8 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "mekong") return <MekongPredictor mode={mode} font={font} bridge={bridge} setBridge={setBridge} sched={bridgeSched} setSched={setBridgeSched} logActivity={logActivity} srs={srs} sandbox={sandbox} introSeen={prefs.mekongIntro} onIntroSeen={() => setPrefs((p) => ({ ...p, mekongIntro: true }))} />;
     if (kind === "sprint") return <OneMinuteSprint mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />;
     if (kind === "decode") return <SoundItOut mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />;
-    if (kind === "sign") return <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} />;
-    if (kind === "story") return <LanternLibrary mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} />;
+    if (kind === "sign") return <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} />;
+    if (kind === "story") return <LanternLibrary mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={stampAlbum} />;
     return null;
   };
 
@@ -17463,12 +18134,74 @@ function SuvarnaKaniApp({ boot }) {
   const [saveFailed, setSaveFailed] = useState(false); // the last save threw: storage full or off (CPY-4)
   const stateRef = useRef(null);
   stateRef.current = { tab, practiceTab, labTab, readTab, mode, font, sandbox, rate, muted, srs, ear, log, dailyMinutes, onboarded, bridge, bridgeSched, streetBest, earTab, shadow, prefs, seenVersion, decoderSaved, gauntlet, garden, sentSrs, prodSrs, drills, library, marks, kb, trials };
+  // Saves wait for a 400 ms pause (K4, STA-9), so a burst of answers is one write, and are
+  // flushed at once when the app is hidden or closed, so no answer is lost when Android stops it.
+  const saveTimer = useRef(null);
+  const [stale, setStale] = useState(false);
+  const flushSave = useCallback(() => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    if (restoringState || !stateRef.current) return;
+    const ok = saveState(stateRef.current);
+    if (!saveBlocked && ok !== "stale") setSaveFailed(!ok);
+  }, []);
   useEffect(() => {
     if (restoringState) return;
-    const ok = saveState(stateRef.current);
-    if (!saveBlocked) setSaveFailed(!ok);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(flushSave, 400);
   }, [earTab, shadow, tab, practiceTab, labTab, readTab, mode, font, sandbox, rate, muted, srs, ear, log, dailyMinutes, onboarded, bridge, bridgeSched, streetBest, prefs, seenVersion, decoderSaved, gauntlet, garden, sentSrs, prodSrs, drills, library, marks, kb, trials]);
+  useEffect(() => {
+    const onStale = () => setStale(true);
+    staleListeners.add(onStale);
+    const onHidden = () => { if (document.visibilityState === "hidden") flushSave(); else checkStale(); };
+    const onStorage = (e) => { if (e.key === REV_KEY) checkStale(); };
+    document.addEventListener("visibilitychange", onHidden);
+    window.addEventListener("pagehide", flushSave);
+    window.addEventListener("storage", onStorage);
+    // Ask again for storage the browser won't clear when the app is installed (PWA-4).
+    const onInstalled = () => navigator.storage?.persist?.().catch(() => {});
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      staleListeners.delete(onStale);
+      document.removeEventListener("visibilitychange", onHidden);
+      window.removeEventListener("pagehide", flushSave);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, [flushSave]);
   const levelsOpen = useMemo(() => openLevels(srs, mode, sandbox, trials, garden), [srs, mode, sandbox, trials, garden]);
+  const streetOpen = levelsOpen.has(STREET_LEVEL);
+  // A sign or story you can now read gets its moment once (G7). The first run only records
+  // what is already open, so an old save doesn't get a dozen at once.
+  useEffect(() => {
+    if (!onboarded || sandbox) return undefined;
+    const id = setTimeout(() => {
+      const cards = albumCards(mode, srs, false, {}, streetOpen).filter((c) => c.readable);
+      const seen = stateRef.current?.marks?.readable;
+      if (!Array.isArray(seen)) { setMarks((m) => ({ ...m, readable: cards.map((c) => c.id) })); return; }
+      const fresh = cards.filter((c) => !seen.includes(c.id));
+      if (!fresh.length) return;
+      setMarks((m) => ({ ...m, readable: [...new Set([...(m.readable || []), ...fresh.map((c) => c.id)])] }));
+      const c = fresh.find((x) => x.kind === "story") || fresh[0];
+      const style = c.kind === "sign" ? STREET_STYLES[c.style] : null;
+      celebrate({ kind: "scroll", label: c.kind === "sign" ? "New sign you can read" : "New story you can read", title: c.title, sub: fresh.length > 1 ? `and ${fresh.length - 1} more, in Read › Read it` : "It's in your album: Read › Read it.", glyph: c.preview, script: c.script, card: style?.card, ink: style?.ink, accent: style?.accent, font: c.kind === "sign" ? signFont(c) : FONT_STACKS.loop[c.script] });
+    }, 1200);
+    return () => clearTimeout(id);
+  }, [srs, mode, sandbox, onboarded, streetOpen]);
+  // A timed read with 90% known stamps the album; the first stamp gets a moment.
+  const stampAlbum = useCallback((id, secs, info = {}) => {
+    const first = !stateRef.current?.drills?.album?.[id];
+    setDrills((d) => { const album = albumStamp(d.album || {}, id, secs); return album === d.album ? d : { ...d, album }; });
+    if (first) celebrate({ kind: "scroll", label: "Stamped in your album", title: info.title || "Read", sub: `Read in ${secs.toFixed(1)} s.`, ...info });
+  }, []);
+  // Backup reminder (K4): one tap makes the file; "Later" waits a week.
+  const backupDue = useMemo(() => (onboarded ? backupReminder({ at: prefs.backupAt, snooze: prefs.backupSnooze, log }) : null), [onboarded, prefs.backupAt, prefs.backupSnooze, log]);
+  const backupNote = backupDue ? {
+    due: backupDue,
+    onBackup: async () => { const r = await deliverBackup(stateRef.current); if (r === "shared" || r === "downloaded") setPrefs((p) => ({ ...p, backupAt: Date.now(), backupSnooze: null })); },
+    onLater: () => setPref("backupSnooze", Date.now() + BACKUP_SNOOZE_DAYS * DAY),
+  } : null;
+  const openAlbumCard = (c) => { setReadStart(c.key); setReadTab(c.kind === "sign" ? "street" : "library"); setTab("read"); window.scrollTo?.(0, 0); };
   // Can this item start its lesson now? Its level (or garden bed), its box and its letters must be open.
   const rootChain = useMemo(() => unlockChain(srs, mode, sandbox), [srs, mode, sandbox]);
   const lessonGate = (item) => {
@@ -17484,7 +18217,7 @@ function SuvarnaKaniApp({ boot }) {
   useEffect(() => {
     // After the first paint, when the phone is idle.
     const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
-    idle(() => { if (stateRef.current.onboarded) snapshotToday(stateRef.current); });
+    idle(() => { if (stateRef.current.onboarded) { snapshotToday(stateRef.current); loadPersonalPairs().catch(() => {}); } });
     let day = todayKey();
     const onVisible = () => {
       if (document.visibilityState !== "visible" || todayKey() === day) return;
@@ -17570,8 +18303,10 @@ function SuvarnaKaniApp({ boot }) {
           <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
             comeback={marks.comeback || null} setComeback={(c) => setMarks((m) => ({ ...m, comeback: c }))} welcomeBack={marks.welcomeBack || null}
             onWelcomeBack={(choice, since) => { if (choice === "spread") { shiftAway(since, Date.now()); setMarks((m) => ({ ...m, comeback: null, welcomeBack: todayKey() })); } else setMarks((m) => ({ ...m, welcomeBack: todayKey() })); }}
-            renderTool={renderTool} onGoLearn={() => { setTab("learn"); window.scrollTo?.(0, 0); }} sessionOnOpen={tab === "today" && sessionNow} onSessionOpened={() => setSessionNow(false)} />
+            renderTool={renderTool} backup={backupNote} onGoLearn={() => { setTab("learn"); window.scrollTo?.(0, 0); }} sessionOnOpen={tab === "today" && sessionNow} onSessionOpened={() => setSessionNow(false)} />
         )}
+        {tab === "me" && <div className="mt-5"><ReadReach mode={mode} srs={srs} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpenAlbum={() => { setReadStart(null); setReadTab("album"); setTab("read"); window.scrollTo?.(0, 0); }} /></div>}
+        {tab === "me" && backupNote && <div className="mt-5"><BackupReminder note={backupNote} /></div>}
         {tab === "me" && (
           <Card className="mt-5 p-4 sm:p-5" data-me-course>
             <div className="text-xs font-bold uppercase tracking-widest text-amber-300">Course</div>
@@ -17620,7 +18355,7 @@ function SuvarnaKaniApp({ boot }) {
             {labTab === "orbit" && <OrbitModule mode={mode} font={font} />}
             {labTab === "decode" && <SoundItOut mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "loans" && <LoanwordDeck mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
-            {labTab === "tonetaps" && <SoundItOut key="tone" focus="tone" mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
+            {labTab === "tonetaps" && <SoundItOut key="tone" focus="tone" rule={toneRule} onClearRule={() => setToneRule(null)} mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "passport" && <ScriptPassport mode={mode} srs={srs} setSrs={setSrs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "sprint" && <OneMinuteSprint mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "clock" && <MarketClock mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
@@ -17630,15 +18365,16 @@ function SuvarnaKaniApp({ boot }) {
         )}
         {tab === "read" && (
           <>
-            <SubTabs tabs={READ_TABS} active={readTab} onChange={setReadTab} />
+            <SubTabs tabs={READ_TABS} active={readTab} onChange={(t) => { setReadStart(null); setReadTab(t); }} />
+            {readTab === "album" && <ReadAlbum mode={mode} srs={srs} sandbox={sandbox} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpen={openAlbumCard} />}
             {readTab === "slicer" && <Slicer mode={mode} font={font} srs={srs} sandbox={sandbox} />}
             {readTab === "decoder" && <Decoder srs={srs} initialText={sharedText} onInspect={setInspect} saved={decoderSaved} setSaved={setDecoderSaved} />}
             {readTab === "ride" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Ride the line" level={STREET_LEVEL} />}
             {readTab === "ride" && levelsOpen.has(STREET_LEVEL) && <RideTheLine mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} srs={srs} sandbox={sandbox} />}
-            {readTab === "library" && <LanternLibrary mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} />}
+            {readTab === "library" && <LanternLibrary key={readStart || "list"} mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} startId={readStart} onStamp={stampAlbum} />}
             {readTab === "fonts" && <FontGauntlet mode={mode} srs={srs} stats={gauntlet} setStats={setGauntlet} />}
             {readTab === "street" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Street Reader" level={STREET_LEVEL} />}
-            {readTab === "street" && levelsOpen.has(STREET_LEVEL) && <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} />}
+            {readTab === "street" && levelsOpen.has(STREET_LEVEL) && <StreetReader key={readStart || "first"} mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} startId={readStart} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} />}
           </>
         )}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-4 text-xs text-slate-400">
@@ -17676,6 +18412,23 @@ function SuvarnaKaniApp({ boot }) {
       )}
       <Inspector item={inspect} mode={mode} font={font} srs={srs} onClose={() => setInspect(null)} />
       <MomentLayer />
+      {saveFailed && !stale && (
+        <div role="alert" data-save-bar className="fixed inset-x-3 top-[calc(0.5rem+env(safe-area-inset-top))] z-50 flex items-center gap-3 rounded-2xl border border-rose-400/50 bg-rose-950/95 px-4 py-2.5 text-sm text-rose-100 shadow-2xl sm:left-auto sm:right-4 sm:w-96">
+          <AlertTriangle size={16} className="shrink-0 text-rose-300" />
+          <span className="flex-1">Progress isn't being saved on this phone. Storage may be full or turned off.</span>
+          <button type="button" onClick={() => setSettingsOpen(true)} className="shrink-0 rounded-xl bg-rose-500 px-3 py-1.5 text-xs font-bold text-white">Back up now</button>
+        </div>
+      )}
+      {stale && (
+        <div role="alert" data-stale className="fixed inset-0 z-[70] flex items-center justify-center bg-sk-bg/95 p-6 backdrop-blur">
+          <div className="w-full max-w-sm rounded-3xl border border-amber-400/40 bg-sk-panel p-6 text-center shadow-2xl">
+            <AlertTriangle size={28} className="mx-auto text-amber-300" />
+            <h2 className="mt-3 text-lg font-bold text-white">Open in another window</h2>
+            <p className="mt-2 text-sm text-slate-300">SuvarṇaKani saved progress in another window or tab. This one has stopped saving, so it can't write its older copy over those answers.</p>
+            <button type="button" onClick={() => window.location.reload()} className="mt-5 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Reload to carry on here</button>
+          </div>
+        </div>
+      )}
       {!onboarded && <Onboarding onDone={finishOnboarding} />}
     </div>
     </PrefsContext.Provider>
@@ -17683,4 +18436,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
