@@ -1,7 +1,7 @@
 // App shell and the bundled fonts are cached on install, so the app works
 // offline from the first launch. Google Fonts (only used if the build could not
 // bundle them) are cached as they load.
-const BUILD = "mx2b0m66";
+const BUILD = "mx2bheoc";
 const SHELL = "suvarnakani-" + BUILD;
 const FONTS = "suvarnakani-fonts";
 const VOICES = "suvarnakani-voices";

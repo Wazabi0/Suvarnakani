@@ -367,7 +367,10 @@ eq(T.laoToThai("ເບຍ"), "เบีย", "Lao → Thai letters: open ເ◌�
   // CUR-10, TST-2: one card per spelling in either course, holding every meaning.
   const shared = (list, key) => { const m = new Map(); list.forEach((i) => m.set(i[key], (m.get(i[key]) || 0) + 1)); return [...m].filter(([, n]) => n > 1).map(([k]) => k); };
   eq(shared(words, "lo"), [], "no two Lao word cards share a spelling");
-  eq(shared(T.courseItems("th").filter((i) => i.tier !== "glyph"), "th"), [], "no two Thai word cards share a spelling");
+  eq(shared(T.courseItems("th").filter((i) => i.tier !== "glyph" && !i.sense), "th"), [], "no two Thai word cards share a spelling, except marked second meanings");
+  // VOC-10: a second meaning (spelling#sense) has its own card beside the word's first card, with a hint.
+  const senses = T.courseItems("th").filter((i) => i.sense);
+  check(senses.length >= 5 && senses.every((i) => T.courseItems("th").some((b) => b.th === i.th && !b.sense && b.meaning !== i.meaning) && T.SENSE_HINTS[i.sense]), "VOC-10: every second meaning sits beside its first, with a hint");
   check(T.meaningMatch(card("ເຂົ້າ"), "rice") && T.meaningMatch(card("ເຂົ້າ"), "enter"), "ເຂົ້າ takes rice and enter");
   check(T.meaningMatch(card("ຖ້າ"), "if") && T.meaningMatch(card("ຖ້າ"), "wait"), "ຖ້າ takes if and wait");
   eq(card("ຫຼາຍ").meaning, "many / very / a lot", "ຫຼາຍ joins its meanings without repeats");
@@ -391,7 +394,7 @@ eq(T.laoToThai("ເບຍ"), "เบีย", "Lao → Thai letters: open ເ◌�
   check(pool.every((e) => ["slicer", "story"].includes(e.src) || (e.src === "garden" && handText.has(e.text.replace(/\s+/g, "")))), "Lao example lines are hand-written ones only");
   for (const l of ["ນີ້ ແມ່ນ ເມຍ ຂອງ ຂ້ອຍ", "ນັ້ນ ແມ່ນ ໃຜ", "ອັນນີ້ ແມ່ນ ຫຍັງ", "ຂ້ອຍ ມາ ຊ້າ", "ລູກ ໃຫຍ່ ແລ້ວ", "ຈ່າຍ ດ້ວຍ ບັດ ໄດ້ ບໍ", "ຂ້ອຍ ຈະ ໂທ ຫາ ເຈົ້າ", "ລາວ ສ້າງ ບ້ານ"]) check(hand.includes(l), `hand-written Lao line ${l}`);
   check(!hand.some((l) => /ທ່ານ|ເຂົາ|ສວາຍ|ອັນນີ້ ຄື/.test(l)), "hand-written Lao lines use ເຈົ້າ and ລາວ, ມາ ຊ້າ and ແມ່ນ");
-  check(!loLines.some((x) => /woman/.test(x.gloss)), "Lao lines don't say a woman is asking");
+  check(!loLines.some((x) => /woman (asking|speaking)/.test(x.gloss)), "Lao lines don't say a woman is asking");
   const all = T.SENTENCES.filter((x) => x.script === "lo").map((x) => x.words.map((w) => w.w).join(""));
   check(T.examplesFor(card("ກິນ"), "lo").every((e) => all.includes(e.text.replace(/\s+/g, "")) || e.src === "story"), "ກິນ's Lao examples are hand-written lines or stories");
   const fifty = T.LIBRARY.flatMap((st) => T.storyText(st, "lo")).find((l) => l.tokens.some((t) => t.t === "ຫ້າສິບພັນ"));
@@ -2162,7 +2165,7 @@ for (const mode of ["th", "lo"]) {
   };
   let diff = 0;
   const words = th.filter((i) => i.tier !== "glyph").slice(0, 400);
-  for (const it of words) { const n = brute(it); const got = T.examplesFor(it, "th", () => 0, 99).length; if (got !== n) diff += 1; }
+  for (const it of words) { const n = brute(it); const got = T.examplesFor(it, "th", () => 0, 999).length; if (got !== n) diff += 1; }
   eq(diff, 0, "examplesFor finds every line that uses the word");
   const t0 = Date.now();
   for (const it of words) T.examplesFor(it, "th", () => 3);
@@ -2440,6 +2443,36 @@ for (const mode of ["th", "lo"]) {
   eq(T.nextOpenStep([planned[0]], "reviews"), null, "S7: no next step at the end");
   eq([T.stepButtonLabel(planned[1]), T.stepButtonLabel(planned[2])], ["Tricky items", "Ear set"], "S7: the finish button names the next step briefly, without Thai");
   check(Object.values(T.STEP_TOOL_ID).every((id) => T.PRACTICE_TOOLS.some((t) => t.id === id && t.intro)), "S7: every session tool has an intro to show once");
+}
+
+// Wave 4, PR 2 (0.65): every word in a line (L7: VOC-7, RDG-1, VOC-9, VOC-10).
+{
+  // RDG-1: a word glossed in place in a story, sign or street pack still links to its card.
+  const unlinked = [];
+  for (const script of ["th", "lo"]) {
+    T.LIBRARY.forEach((st) => T.storyText(st, script).forEach((l) => l.tokens.forEach((tk) => { if (!tk.item && T.courseIdOf(tk.t, script)) unlinked.push(`${st.id}:${tk.t}`); })));
+    T.streetPacks(script === "lo" ? "lo" : "th").forEach((p) => p.lines.flat().forEach((raw) => { const tk = T.resolveToken(raw, p.script); if (!tk.item && !tk.price && !tk.num && T.courseIdOf(tk.t, p.script)) unlinked.push(`${p.id}:${tk.t}`); }));
+  }
+  eq(unlinked, [], "RDG-1: every story, sign and street word that is a card links to it");
+  const noodles = T.storyText(T.LIBRARY.find((x) => x.id === "market"), "th").flatMap((l) => l.tokens);
+  const too = noodles.find((tk) => tk.t === "ไป" && tk.m === "too (much)");
+  check(too?.item && too.m === "too (much)", "RDG-1: a linked word keeps the meaning it has in that line");
+  // VOC-7: every word card is met in at least one line besides its own example.
+  const pool = T.examplePool("th");
+  const used = new Map();
+  pool.forEach((ex) => ex.words.forEach((w) => { if (w.id) used.set(w.id, (used.get(w.id) || 0) + (ex.src === "word" && T.itemIndex().byId.get(w.id)?.example?.th === ex.tts ? 0 : 1)); }));
+  const lonely = T.courseItems("th").filter((i) => i.tier !== "glyph" && !i.sign && !used.get(i.id)).map((i) => i.th);
+  eq(lonely, [], "VOC-7: every Thai word card appears in a reading line");
+  // VOC-10: a line names a second meaning as spelling#sense, and shows the plain spelling.
+  const counter = T.SENTENCES.find((x) => x.script === "th" && x.words.some((w) => w.id === "w-senses-2"));
+  check(counter && counter.words.every((w) => !w.w.includes("#")), "VOC-10: a line links ตัว#counter to its own card and shows ตัว");
+  eq(T.resolveToken(T.signToken("สาย#route", "th"), "th").item?.id, "w-senses-3", "VOC-10: a sign can name a second meaning too");
+  eq(T.courseIdOf("ตัว", "th"), T.courseItems("th").find((i) => i.th === "ตัว" && !i.sense).id, "VOC-10: the bare spelling is the first meaning");
+  // VOC-9: "and, of, in" come second in the grammar bed; formal ดิฉัน and มัน wait.
+  const gram = T.GARDEN_BEDS.find((b) => b.id === "grammar");
+  check(gram.boxes[1].title === "Joining words", "VOC-9: joining words are the second grammar box");
+  const boxOf = (th) => T.GARDEN_ITEMS.find((i) => i.th === th && i.garden === "grammar")?.box;
+  check(boxOf("มัน") > 2 && boxOf("ดิฉัน") > 2 && boxOf("และ") === 1, "VOC-9: ดิฉัน and มัน moved out of the first box");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,

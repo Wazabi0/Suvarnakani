@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.64.0";
+const APP_VERSION = "0.65.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -381,6 +381,7 @@ const TH_EXCEPTIONS = { ก็: { roman: "kɔ̂", tone: "falling" }, น้ำ: 
  * (TONE-3, TONE-8, TONE-9). The reading comes from the course or TH_WORDS. "(ล)" marks a letter
  * read twice: the final of one syllable is the start of an unwritten linking syllable (ผล-ละ-ไม้). */
 const TH_SPLITS = {
+  ตำรวจ: ["ตำ", "รวจ"], ประโยค: ["ประ", "โยค"],
   สามารถ: ["สา", "มารถ"], ผลไม้: ["ผล", "(ล)", "ไม้"], ภรรยา: ["ภรร", "(ร)", "ยา"], ญาติ: ["ญาติ"], มกราคม: ["มก", "(ก)", "รา", "คม"],
   พฤษภาคม: ["พฤษ", "(ษ)", "ภา", "คม"], กรกฎาคม: ["ก", "ร", "ก", "ฎา", "คม"], พฤศจิกายน: ["พฤศ", "(ศ)", "จิ", "กา", "ยน"], โทรศัพท์: ["โท", "ร", "ศัพท์"],
   ภูมิใจ: ["ภูมิ", "ใจ"], สกปรก: ["สก", "(ก)", "ปรก"], ภาษาอังกฤษ: ["ภา", "ษา", "อัง", "กฤษ"], กรุณา: ["ก", "รุ", "ณา"],
@@ -608,7 +609,7 @@ function thaiLexicon() {
     lex.set(th, e);
   };
   [...CURRICULUM, ...GARDEN_ITEMS, ...EXTRA_LEXICON_SOURCES()].forEach((it) => {
-    if (it.tier === "glyph") return;
+    if (it.tier === "glyph" || it.sense) return;
     add(it.th, { roman: (it.thRoman || "").split(" ·")[0], meaning: it.meaning, tone: it.tone, id: it.id });
   });
   thaiLexiconCache = lex;
@@ -1796,20 +1797,26 @@ const GARDEN_SRC = `#food
 น้องชาย|ນ້ອງຊາຍ|nɔ́ɔng-chaai|younger brother|น้องชายของฉัน|my younger brother
 น้องสาว|ນ້ອງສາວ|nɔ́ɔng-sǎao|younger sister|น้องสาวสองคน|two younger sisters
 ผู้ใหญ่|ຜູ້ໃຫຍ່|phûu-yài|adult|ผู้ใหญ่ร้อยบาท|adults 100 baht
-เพิ่ม|ເພີ່ມ|phə̂əm|add, more|เพิ่มไข่|add an egg`;
+เพิ่ม|ເພີ່ມ|phə̂əm|add, more|เพิ่มไข่|add an egg
+#senses
+น้ำตาล#colour|ນ້ຳຕານ|náam-taan|brown|สีน้ำตาล|brown (the colour)
+ตัว#counter|ໂຕ|tua|counting word: animals, clothes, tables|เสื้อสองตัว|two shirts
+สาย#route|ສາຍ|sǎai|line, route (bus); cable|รถเมล์สายนี้|this bus route
+หน้า#next|ໜ້າ|nâa|next (week, month, year)|เดือนหน้า|next month
+เย็น#evening|ແລງ|yen|evening (late afternoon)|กินข้าวเย็น|have the evening meal`;
 
 /* The beds you see, each split into boxes of about 8 to 15 words on one topic,
  * most useful words first. `#bed|title|Thai|Lao|colour`, then `+Box title|words`;
  * `+*` marks a box that goes beyond A1. Words are looked up in GARDEN_SRC, whose
  * section and position fix each word's id, so regrouping never loses progress. */
 const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳພື້ນຖານ|#60A5FA
-+I, you, this, that|ฉัน เรา ผม นี้ มัน เธอ ดิฉัน นั้น นี่ พวกเขา นั่น ทุกคน
++I, you, this, that|ฉัน เรา ผม นี้ เธอ นั้น นี่ พวกเขา นั่น ทุกคน
++Joining words|ที่ และ ของ ใน แต่ หรือ ก็ จาก บน เพราะ ด้วย ใต้ ถ้า
 +Not, will, already|เป็น มี ไม่ จะ แล้ว คือ ต้อง ยัง เคย กำลัง ควร อาจจะ
 +Questions|อะไร ใคร ทำไม ที่ไหน ไหน ยังไง เมื่อไร กี่ หรือเปล่า
-+Joining words|ที่ และ ของ ใน แต่ หรือ ก็ จาก บน เพราะ ด้วย ใต้ ถ้า
 +For, like, such as|ว่า เพื่อ สำหรับ ตาม อย่าง เช่น แบบ
 +Every, some, other|ทุก บาง บ้าง หลาย อื่น อีก เดียว แรก พอ สัก เอง
-+Probably, at all, don't|คง สามารถ เลย อย่า กัน กว่า ที่สุด
++Probably, at all, don't|คง สามารถ เลย อย่า กัน กว่า ที่สุด มัน ดิฉัน
 +A bit, only, too|หน่อย นิดหน่อย แค่ เท่านั้น ทั้ง ละ หรือยัง เกินไป ประมาณ ไม่ค่อย
 +Reading forms|การ อย่างไร เท่าไหร่ เมื่อไหร่ ต่อไป ทำให้
 #food|Food and ordering|อาหารและการสั่ง|ອາຫານແລະການສັ່ງ|#F59E0B
@@ -1826,23 +1833,23 @@ const GARDEN_LAYOUT = `#grammar|Little words|คำพื้นฐาน|ຄຳ�
 #time|Numbers and time|ตัวเลขและเวลา|ຕົວເລກແລະເວລາ|#FFD166
 +Count to nine|ศูนย์ หนึ่ง สอง สาม สี่ ห้า หก เจ็ด แปด เก้า
 +Big numbers|เอ็ด ยี่สิบ ร้อย พัน หมื่น แสน ล้าน ครึ่ง
-+Today and tomorrow|วัน วันนี้ เวลา ตอนนี้ พรุ่งนี้ เมื่อวาน เที่ยง ตอนเช้า กลางคืน กี่โมง ตอนเย็น ตอนบ่าย
-+Clock and calendar|ก่อน ปี เดือน ชั่วโมง หลัง นาที สัปดาห์ เร็ว สาย ช้า
++Today and tomorrow|วัน วันนี้ เวลา ตอนนี้ พรุ่งนี้ เมื่อวาน เที่ยง ตอนเช้า กลางคืน กี่โมง ตอนเย็น ตอนบ่าย เย็น#evening
++Clock and calendar|ก่อน ปี เดือน ชั่วโมง หลัง นาที สัปดาห์ เร็ว สาย ช้า หน้า#next
 +Days of the week|วันจันทร์ วันอังคาร วันพุธ วันพฤหัส วันศุกร์ วันเสาร์ วันอาทิตย์
 +*Months|มกราคม กุมภาพันธ์ มีนาคม เมษายน พฤษภาคม มิถุนายน กรกฎาคม สิงหาคม กันยายน ตุลาคม พฤศจิกายน ธันวาคม
 +How long and when|นาน คืน ตอน เมื่อ ตั้งแต่ ครั้ง
 +Telling the time|โมง ทุ่ม ตี เช้า บ่าย ดึก เที่ยงคืน นาฬิกา กลางวัน วันที่
 #travel|Getting around|การเดินทาง|ການເດີນທາງ|#22D3EE
 +Which way?|ไป ตรงไป หยุด ซ้าย ใกล้ ทาง เดิน ไกล เลี้ยว วิ่ง ข้างหน้า ที่นี่ ที่นั่น ข้างหลัง แผนที่
-+Getting a ride|ขึ้น เรือ รถไฟ รถเมล์ ลง เครื่องบิน แท็กซี่ ถนน มอเตอร์ไซค์ ตั๋ว สถานี สนามบิน
++Getting a ride|ขึ้น เรือ รถไฟ รถเมล์ ลง เครื่องบิน แท็กซี่ ถนน มอเตอร์ไซค์ ตั๋ว สถานี สนามบิน สาย#route
 +Around town|ร้าน เข้า วัด เมือง โรงแรม ออก โรงพยาบาล ธนาคาร เที่ยว ตำรวจ สะพาน
 +Sides and ways|ข้าง ตรง ระหว่าง ผ่าน พา
 +Finding the place|ซอย แยก ไฟแดง ข้าม ตรงข้าม ข้างใน ข้างนอก รถไฟฟ้า ไทย ลาว กรุงเทพ
 #shop|Shopping and colours|การซื้อของ|ການຊື້ເຄື່ອງ|#F87171
 +At the shop|ขาย ซื้อ จ่าย ลด แพง ใส่ ขนาด ถุง บัตร ทอน เงินสด ห้าง
-+Colours|สี ขาว แดง ดำ เขียว เหลือง ฟ้า ส้ม ชมพู น้ำเงิน เทา ม่วง
++Colours|สี ขาว แดง ดำ เขียว เหลือง ฟ้า ส้ม ชมพู น้ำเงิน เทา ม่วง น้ำตาล#colour
 +Clothes|เสื้อ เสื้อผ้า กางเกง กระเป๋า รองเท้า กระโปรง หมวก แว่นตา
-+Counting words|อัน ใบ คู่ ชิ้น เล่ม แผ่น ขวด คัน
++Counting words|อัน ใบ คู่ ชิ้น เล่ม แผ่น ขวด คัน ตัว#counter
 +Paying|ใบเสร็จ โอน กิโล กลาง เพิ่ม
 #home|Home and daily life|บ้านและชีวิตประจำวัน|ເຮືອນແລະຊີວິດປະຈຳວັນ|#2DD4BF
 +Around the house|ห้อง ประตู หน้าต่าง ไฟ เก้าอี้ เตียง ห้องนอน ห้องครัว กุญแจ ทีวี ตู้เย็น แอร์
@@ -1978,6 +1985,8 @@ function laoReading(lo) {
   return lo.split(/\s+/).map((w) => readThai(laoToThai(w)).filter((x) => !x.raw).map((x) => x.roman.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ɛ+/g, "ae").replace(/ɔ+/g, "o").replace(/ʉ+/g, "eu").replace(/ə+/g, "oe").replace(/ee/g, "e").replace(/oo/g, "o").replace(/^j/, "ch").replace(/^g/, "k")).join("")).join(" ");
 }
 
+/** What a second-meaning card says under its word, so the right meaning is asked for (VOC-10). */
+const SENSE_HINTS = { colour: "as a colour", counter: "as a counting word", route: "as in a bus route", next: "as in next week", evening: "as in the evening" };
 const GARDEN_LEVEL0 = 10;
 /** Share of a box at Novice Monk that opens the next box in the same bed. */
 const GARDEN_BOX_PASS = 0.8;
@@ -1995,7 +2004,10 @@ const { GARDEN_BEDS, GARDEN_ITEMS, GARDEN_CHECK } = (() => {
     // An optional 7th field is the Lao word's own meaning, where the Thai gloss doesn't fit it (LAO-4).
     const [th, lo, roman, meaning, exTh, exEn, loMeaning] = f;
     if (known.has(th) || dict.has(th)) return;
-    dict.set(th, { id: `w-${sec}-${n}`, th, lo, roman, meaning, exTh, exEn, loMeaning });
+    // `spelling#sense` is a second meaning of a word that already has a card (VOC-10): น้ำตาล#colour is
+    // "brown" beside น้ำตาล "sugar". Its card shows the sense as a hint, and lines name it the same way.
+    const [spell, sense] = th.split("#");
+    dict.set(th, { id: `w-${sec}-${n}`, th: spell, lo, roman, meaning, exTh, exEn, loMeaning, sense });
   });
   // The beds and boxes you see.
   const beds = [];
@@ -2011,10 +2023,11 @@ const { GARDEN_BEDS, GARDEN_ITEMS, GARDEN_CHECK } = (() => {
     const bed = beds[beds.length - 1];
     const box = { n: bed.boxes.length, title: f[0].replace(/^\+\*?/, ""), beyond: f[0].startsWith("+*"), size: 0 };
     bed.boxes.push(box);
-    f[1].trim().split(/\s+/).forEach((th) => {
-      const d = dict.get(th);
-      if (!d) { missing.push(th); return; }
-      dict.delete(th);
+    f[1].trim().split(/\s+/).forEach((key) => {
+      const d = dict.get(key);
+      if (!d) { missing.push(key); return; }
+      dict.delete(key);
+      const { th } = d;
       bed.n += 1;
       box.size += 1;
       const plain = d.roman.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zɛɔʉə]/g, "");
@@ -2024,7 +2037,7 @@ const { GARDEN_BEDS, GARDEN_ITEMS, GARDEN_CHECK } = (() => {
       items.push({
         id: d.id, level: bed.level, tier: "vocab", garden: bed.id, box: box.n, th, lo: d.lo, thRoman: d.roman, get loRoman() { return loRoman ?? (loRoman = laoReading(d.lo)); }, meaning: d.meaning, ...(d.loMeaning ? { loMeaning: d.loMeaning } : {}),
         accept: [plain, romanize(d.roman, "rtgs").replace(/-/g, "")], ttsTh: th, get ttsLo() { return ttsLo ?? (ttsLo = laoToThai(d.lo)); }, tone: d.roman.split("-").map(toneOfRoman),
-        example: { th: d.exTh, en: d.exEn }, mnemonic: `In a phrase: ${d.exTh}, "${d.exEn}".`,
+        example: { th: d.exTh, en: d.exEn }, mnemonic: `In a phrase: ${d.exTh}, "${d.exEn}".`, ...(d.sense ? { sense: d.sense } : {}),
       });
     });
   });
@@ -4105,6 +4118,12 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.65.0", title: "Every word in a line", points: [
+    "247 new sentences, so every word card you learn turns up in at least one line you can read: the sentence deck, the examples on each card and the Slicer all use them.",
+    "Five words get a card for their second meaning: น้ำตาล brown, ตัว as a counting word, สาย a bus route, หน้า next (week), เย็น evening. The card says which meaning it wants.",
+    "Words glossed in a story, a sign or a street pack now link to their cards: they count as known when you know them, lose their tone colours like the words around them, and can be added to reviews from Street Reader.",
+    "In the grammar bed, \"and, of, in\" now come second, and the formal ดิฉัน and มัน wait until later.",
+  ] },
   { v: "0.64.0", title: "Session steps that just run, and grading that notices speed", points: [
     "Tools in today's session open straight into the step: the Ear set starts its 20 trials, Sound it out starts its round, the sprint picks the deck you're working on, and Trace shows only the letters due. Each has a Change link for its options. The first time a tool runs there, a short note says how it works.",
     "When reviews, lessons, a drill or sentences finish, the session goes on to the next step by itself, and the finish button says what comes next.",
@@ -9038,7 +9057,7 @@ function examplePool(script) {
     out.push({ text, en, src, words, tts: tts || words.map((w) => w.tts || w.w).join(" "), script });
   };
   // Lao lines made word for word from Thai stay out until a Lao speaker checks them (X9, LAO-5).
-  SENTENCES.filter((x) => x.script === script && !x.swapped).forEach((x) => add(x.words.map((w) => ({ w: w.w, id: idOf(w.w), tts: w.tts })), x.gloss, x.garden ? "garden" : "slicer"));
+  SENTENCES.filter((x) => x.script === script && !x.swapped).forEach((x) => add(x.words.map((w) => ({ w: w.w, id: w.id || idOf(w.w), tts: w.tts })), x.gloss, x.garden ? "garden" : "slicer"));
   if (!lao) [...CURRICULUM, ...GARDEN_ITEMS].forEach((i) => {
     if (i.tier === "glyph" || !i.example?.th) return;
     const ws = segmentThai(i.example.th).filter((w) => !w.other).map((w) => ({ w: w.text, id: lex.get(w.text)?.id || null }));
@@ -9835,6 +9854,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
         <form onSubmit={submit}>
           <div className="sk-hero rounded-3xl p-8 text-center" data-tier-card={item.tier} style={tierSurface(item.tier)}>
             <DualText th={item.th} lo={item.lo} mode={mode} font={fontFor ? fontFor(item) : font} stack={heroFit(item, mode).stack} className={`${heroFit(item, mode).size} leading-[1.35]`} />
+            {item.sense && <div className="mt-1 text-sm font-semibold text-slate-300" data-sense-hint>{SENSE_HINTS[item.sense] || `meaning: ${item.sense}`}</div>}
           </div>
           <label htmlFor="review-input" className="mt-4 block text-center text-xs font-bold uppercase tracking-widest text-slate-400">{two ? "1 · Reading: how does it sound?" : "1 · Type the sound or the letter's name word"}</label>
           <input
@@ -12501,14 +12521,262 @@ const GARDEN_LINES_SRC = `กา สี ดำ|The crow is black.
 กี่ คน|How many people?
 ไป หรือเปล่า|Are you going or not?
 ฉัน ไม่ ไป เพราะ ฝนตก|I'm not going because it's raining.
-ความ รัก ของ แม่|A mother's love.`;
+ความ รัก ของ แม่|A mother's love.
+มัน เป็น หมา ของ ฉัน|It is my dog.
+ดิฉัน เป็น ครู ค่ะ|I am a teacher. (formal)
+พวกเขา เป็น เพื่อน ของ ฉัน|They are my friends.
+คุณ ควร พัก บ้าง|You should rest a bit.
+ฉัน เรียน ภาษาไทย เพื่อ คุย กับ เพื่อน|I study Thai to chat with friends.
+นี่ สำหรับ คุณ|This is for you.
+ฉัน ชอบ ผลไม้ หลาย อย่าง เช่น มะม่วง และ กล้วย|I like many kinds of fruit, such as mango and banana.
+ร้าน นี้ มี เสื้อ หลาย แบบ|This shop has shirts in many styles.
+มี อย่าง อื่น ไหม ครับ|Is there anything else?
+ขอ น้ำ อีก แก้ว|Another glass of water, please.
+ฉัน อยู่ คน เดียว|I live alone.
+นี่ เป็น ครั้ง แรก ของ ฉัน|This is my first time.
+พอ แล้ว ขอบคุณ ครับ|That's enough, thank you.
+ขอ กาแฟ สัก แก้ว|A coffee, please.
+คุณ สามารถ พูด ภาษาไทย ได้ ไหม|Can you speak Thai?
+ร้าน นี้ อร่อย ที่สุด|This place is the most delicious.
+ฉัน มี เงิน แค่ ร้อย บาท|I only have a hundred baht.
+ฉัน พูด ได้ นิดหน่อย เท่านั้น|I can only speak a little.
+ทั้ง ครอบครัว ไป เที่ยว ทะเล|The whole family goes on a trip to the sea.
+คุณ กิน ข้าว หรือยัง|Have you eaten yet?
+วันนี้ ร้อน เกินไป|It's too hot today.
+ใช้ เวลา ประมาณ สิบ นาที|It takes about ten minutes.
+ฉัน ไม่ค่อย หิว|I'm not very hungry.
+การ เรียน ภาษา ไม่ ง่าย|Learning a language isn't easy.
+ไป สถานี อย่างไร|How do I get to the station?
+อัน นี้ เท่าไหร่|How much is this one?
+คุณ จะ มา เมื่อไหร่|When will you come?
+สถานี ต่อไป ไกล ไหม|Is the next station far?
+อากาศ ร้อน ทำให้ ฉัน เหนื่อย|Hot weather makes me tired.
+ต้มยำ นี้ เปรี้ยว และ เผ็ด|This tom yum is sour and spicy.
+แกง นี้ เค็ม เกินไป|This curry is too salty.
+ฉัน ไม่ กิน เนื้อ ฉัน กิน ผัก|I don't eat meat, I eat vegetables.
+แม่ ต้ม ไข่ ตอนเช้า|Mum boils eggs in the morning.
+ขอ น้ำส้ม สอง แก้ว|Two orange juices, please.
+ขอ ก๋วยเตี๋ยว หนึ่ง ชาม|One bowl of noodles, please.
+ใส่ เกลือ นิดหน่อย|Add a little salt.
+ขอ น้ำปลา และ พริก หน่อย|Fish sauce and chili, please.
+ฉัน ใช้ ตะเกียบ ไม่ เก่ง|I'm not good with chopsticks.
+ขอ ผัด กะเพรา หมู พิเศษ|Stir-fried pork with holy basil, a large one.
+ปู ตัว#counter นี้ ใหญ่ มาก|This crab is very big.
+ใส่ มะนาว หน่อย|Add some lime.
+ทาน ข้าว หรือยัง ครับ|Have you eaten yet? (polite)
+อาหารกลางวัน วันนี้ มี อะไร|What's for lunch today?
+เรา กิน อาหารเย็น ที่ บ้าน|We eat dinner at home.
+ลูกชาย ของ ป้า เป็น หมอ|My aunt's son is a doctor.
+พี่สาว ของ ฉัน แต่งงาน แล้ว|My older sister is married.
+แฟน ของ เขา เป็น คนไทย|His girlfriend is Thai.
+น้องชาย และ น้องสาว ไป โรงเรียน|My younger brother and sister go to school.
+ผู้หญิง คน นั้น เป็น ครู|That woman is a teacher.
+ผู้ชาย คน นี้ หล่อ มาก|This man is very handsome.
+นักเรียน ใน ห้องเรียน เงียบ|The students in the classroom are quiet.
+ฝรั่ง คน นั้น พูด ภาษาไทย เก่ง|That Westerner speaks Thai well.
+เพื่อนบ้าน ของ เรา ใจดี|Our neighbour is kind.
+เด็ก ต้อง ฟัง ผู้ใหญ่|Children must listen to adults.
+อา และ น้า มา บ้าน เรา|An aunt and an uncle come to our house.
+ปู่ กับ หลาน เดิน ไป วัด|Grandpa and his grandchild walk to the temple.
+ญาติ ของ ฉัน อยู่ ที่ ลาว|My relatives live in Laos.
+ตกลง เจอ กัน พรุ่งนี้|OK, see you tomorrow.
+ฉัน เสียใจ ด้วย นะ|I'm sorry for you.
+รอ สักครู่ นะ ครับ|Wait a moment, please.
+เดี๋ยว ฉัน มา|I'll be right back.
+คุณ แนะนำ อะไร|What do you recommend?
+ทุก อย่าง เรียบร้อย แล้ว|Everything is done.
+ห้อง ของ ฉัน เบอร์ สาม ศูนย์ สี่|My room is number 304.
+ฉัน มี พี่ สี่ คน|I have four older brothers and sisters.
+ห้องเรียน มี นักเรียน ยี่สิบ เอ็ด คน|The class has twenty-one students.
+เสื้อ ตัว#counter นี้ ราคา หนึ่ง พัน บาท|This shirt costs a thousand baht.
+รถ คัน นี้ ราคา ห้า แสน บาท|This car costs five hundred thousand baht.
+กรุงเทพ มี คน ประมาณ สิบ ล้าน คน|Bangkok has about ten million people.
+เงินเดือน ของ เขา สอง หมื่น บาท|His salary is twenty thousand baht.
+ฉัน รอ ครึ่ง ชั่วโมง|I waited half an hour.
+เรา กิน ข้าว ตอน เที่ยง|We eat at noon.
+ตอนบ่าย ฉัน ไป ห้าง|In the afternoon I go to the mall.
+ฉัน ทำงาน สัปดาห์ ละ ห้า วัน|I work five days a week.
+วันจันทร์ และ วันอังคาร ฉัน ยุ่ง มาก|I'm very busy on Monday and Tuesday.
+วันพุธ เรา มี ประชุม|We have a meeting on Wednesday.
+วันพฤหัส ฉัน มี สอบ|I have an exam on Thursday.
+วันศุกร์ นี้ ไป เที่ยว ไหม|Do you want to go out this Friday?
+มกราคม และ กุมภาพันธ์ ไม่ ร้อน|January and February aren't hot.
+มีนาคม และ เมษายน ร้อน มาก|March and April are very hot.
+ฉัน เกิด เดือน พฤษภาคม|I was born in May.
+ใน เดือน มิถุนายน ฝนตก มาก|It rains a lot in June.
+กรกฎาคม และ สิงหาคม เป็น ฤดู ฝน|July and August are the rainy season.
+กันยายน ฝนตก ทุก วัน|In September it rains every day.
+ตุลาคม ฉัน จะ ไป ลาว|In October I'm going to Laos.
+พฤศจิกายน อากาศ เย็น สบาย|In November the weather is cool and pleasant.
+ธันวาคม ตอนเช้า หนาว|December mornings are cold.
+ฉัน รอ นาน มาก|I waited a very long time.
+คืน นี้ ไป กิน ข้าว กัน ไหม|Shall we go out to eat tonight?
+เมื่อ ปี ที่ แล้ว ฉัน ไป ลาว|Last year I went to Laos.
+ฉัน เรียน ภาษาไทย ตั้งแต่ ปี ที่ แล้ว|I've been studying Thai since last year.
+ร้าน ปิด สอง ทุ่ม|The shop closes at 8 p.m.
+ฉัน ตื่น ตี ห้า|I wake up at 5 a.m.
+บ่าย สอง โมง เรา ประชุม|We have a meeting at 2 p.m.
+เขา กลับ บ้าน เที่ยงคืน|He gets home at midnight.
+นาฬิกา ของ ฉัน เสีย|My watch is broken.
+กลางวัน ร้อน กลางคืน เย็น|The days are hot, the nights are cool.
+วันนี้ วันที่ เท่าไร|What's the date today?
+ร้าน อยู่ ที่นั่น|The shop is over there.
+ห้องน้ำ อยู่ ข้างหลัง ร้าน|The toilet is behind the shop.
+ดู แผนที่ ใน มือถือ|Look at the map on your phone.
+เรา นั่ง เครื่องบิน ไป ลาว|We fly to Laos.
+ตำรวจ ยืน ที่ ไฟแดง|A police officer stands at the traffic light.
+เดิน ข้าม สะพาน|Walk across the bridge.
+ร้านขายยา อยู่ ข้าง ธนาคาร|The pharmacy is next to the bank.
+ร้าน อยู่ ระหว่าง วัด กับ ตลาด|The shop is between the temple and the market.
+รถเมล์ ผ่าน หน้า=in_front_of โรงเรียน|The bus passes in front of the school.
+พ่อ พา ลูก ไป ทะเล|Dad takes the kids to the sea.
+บ้าน ของ ฉัน อยู่ ใน ซอย นี้|My house is in this soi.
+เลี้ยว ซ้าย ที่ แยก|Turn left at the junction.
+ร้าน อยู่ ตรงข้าม โรงแรม|The shop is opposite the hotel.
+นั่ง รถไฟฟ้า ไป สนามบิน|Take the skytrain to the airport.
+เขา ขาย ผลไม้ ที่ ตลาด|He sells fruit at the market.
+ทอน สาม สิบ บาท ค่ะ|Thirty baht change.
+เสื้อ สี เหลือง สวย|The yellow shirt is pretty.
+ฉัน ชอบ สี ฟ้า และ สี ชมพู|I like light blue and pink.
+ส้ม ลูก=counting_word:_fruit นี้ หวาน|This orange is sweet.
+ฉัน ซื้อ กางเกง สี น้ำเงิน|I buy dark blue trousers.
+แมว สี เทา นอน บน เก้าอี้|The grey cat sleeps on the chair.
+ดอกไม้ สี ม่วง สวย มาก|The purple flowers are very pretty.
+ฉัน ซัก เสื้อผ้า ทุก วันอาทิตย์|I wash clothes every Sunday.
+กระโปรง นี้ สั้น เกินไป|This skirt is too short.
+ใส่ หมวก และ แว่นตา|Wear a hat and glasses.
+ขอ ขนม สอง ชิ้น|Two pieces of cake, please.
+ฉัน อ่าน หนังสือ สาม เล่ม|I read three books.
+ขอ ใบเสร็จ ด้วย ครับ|A receipt too, please.
+ฉัน โอน เงิน แล้ว|I've transferred the money.
+มะม่วง กิโล ละ ห้า สิบ บาท|Mangoes are fifty baht a kilo.
+ขอ ขนาด กลาง|Medium size, please.
+ขอ น้ำแข็ง เพิ่ม|More ice, please.
+เปิด หน้าต่าง หน่อย|Open the window, please.
+แม่ ทำอาหาร ใน ห้องครัว|Mum cooks in the kitchen.
+พ่อ ดู ทีวี ตอนเย็น|Dad watches TV in the evening.
+แปรงฟัน ก่อน นอน|Brush your teeth before bed.
+เมื่อ คืน ฉัน ฝัน ถึง บ้าน|Last night I dreamt of home.
+เรา ทำความสะอาด บ้าน วันเสาร์|We clean the house on Saturday.
+โทรศัพท์ ดัง ใคร โทร มา|The phone is ringing. Who's calling?
+ใช้ ปากกา ของ ฉัน ได้|You can use my pen.
+ฝนตก เอา ร่ม ไป ด้วย|It's raining, take an umbrella.
+ดู ตัว เอง ใน กระจก|Look at yourself in the mirror.
+ล้าง มือ ด้วย สบู่|Wash your hands with soap.
+ผ้าเช็ดตัว อยู่ ใน ห้องน้ำ|The towel is in the bathroom.
+จับ มือ ฉัน ไว้|Hold my hand.
+วันนี้ รถ ติด มาก|The traffic is really bad today.
+โต๊ะ นี้ ทำ จาก ไม้|This table is made of wood.
+ปลา ใน แม่น้ำ ตาย หมด|All the fish in the river died.
+กุญแจ คา อยู่ ที่ ประตู|The key is left stuck in the door.
+ฉัน เจ็บ หู และ คอ|My ear and throat hurt.
+เท้า ของ ฉัน ปวด|My feet ache.
+แขน ของ เขา ยาว|His arms are long.
+ฟัน ของ เด็ก ขาว|The child's teeth are white.
+หมา มี จมูก ดี มาก|Dogs have a very good nose.
+มือ ฉัน มี เลือด ออก|My hand is bleeding.
+ผิว ของ เขา ดำ เพราะ แดด|His skin is dark from the sun.
+วันนี้ เขา ป่วย ไม่ มา ทำงาน|He's sick today and isn't coming to work.
+พ่อ ฉัน แข็งแรง มาก|My dad is very healthy.
+ฉัน หายใจ ไม่ ได้|I can't breathe.
+ฉัน เป็น หวัด และ ไอ|I have a cold and a cough.
+ฉัน ท้องเสีย ต้อง ไป ร้านขายยา|I have diarrhoea and need to go to the pharmacy.
+กิน ยา วัน ละ สอง เม็ด|Take two pills a day.
+ฉัน รู้สึก เหนื่อย มาก|I feel very tired.
+งาน นี้ สนุก มาก|This party is great fun.
+เขา เศร้า เพราะ แมว ตาย|She's sad because her cat died.
+ฉัน เบื่อ อาหาร นี้|I'm bored of this food.
+ฉัน เกลียด ยุง|I hate mosquitoes.
+ฉัน คิด ว่า เขา ไม่ มา|I think he isn't coming.
+ฉัน ไม่ เชื่อ เขา|I don't believe him.
+ฉัน หวัง ว่า คุณ จะ สบาย ดี|I hope you're well.
+ฉัน สงสัย ว่า ทำไม เขา โกรธ|I wonder why he is angry.
+เสียง ดัง ทำให้ ฉัน ตกใจ|The loud noise startled me.
+อยู่ คน เดียว ก็ เหงา|Living alone is lonely.
+เด็ก อาย ไม่ พูด|The child is shy and doesn't speak.
+แม่ ภูมิใจ ใน ลูก|Mum is proud of her child.
+พรุ่งนี้ ไป ทะเล ฉัน ตื่นเต้น มาก|We're going to the sea tomorrow, I'm so excited.
+เขา สอบ ไม่ ผ่าน เขา ผิดหวัง มาก|He failed the exam and is very disappointed.
+ยาย แก่ แล้ว แต่ แข็งแรง|Grandma is old but strong.
+รถ คัน นี้ เก่า มาก|This car is very old.
+กระเป๋า ใบ นี้ เบา|This bag is light.
+ขอโทษ ฉัน ผิด เอง|Sorry, it was my fault.
+คุณ เหมือน แม่ ของ คุณ|You look like your mother.
+ภาษาไทย กับ ภาษา ลาว ไม่ ต่าง กัน มาก|Thai and Lao aren't very different.
+เรื่อง นี้ สำคัญ มาก|This matter is very important.
+ห้อง นี้ สกปรก มาก|This room is very dirty.
+ทั้งหมด เท่าไร|How much is it altogether?
+แมว ของ ฉัน อ้วน มาก|My cat is very fat.
+เขา ใจร้าย กับ หมา|He's mean to the dog.
+ฉัน เตี้ย แต่ พี่ชาย สูง|I'm short but my older brother is tall.
+ฉัน เขียน ข้อความ ถึง เพื่อน|I write a message to a friend.
+ไป รับ ลูก ที่ โรงเรียน|Pick up the kids at school.
+เลือก สี ที่ คุณ ชอบ|Choose the colour you like.
+วาง กระเป๋า บน โต๊ะ|Put the bag on the table.
+ประชุม เริ่ม เก้า โมง|The meeting starts at nine.
+พี่ เรียน จบ ปี นี้|My older brother finishes his studies this year.
+ฉัน อยาก เปลี่ยน ห้อง|I want to change rooms.
+เกิด อะไร ขึ้น|What happened?
+เรา เดิน ต่อ อีก สิบ นาที|We walk on for another ten minutes.
+ฉัน มอง ทะเล จาก หน้าต่าง|I look at the sea from the window.
+ยินดี ที่ ได้ พบ คุณ|Nice to meet you.
+ฉัน ได้ยิน เสียง แมว|I hear a cat.
+กุญแจ ของ ฉัน หาย|My key is lost.
+ต้อง รีบ ไป สถานี|We must hurry to the station.
+งาน เสร็จ แล้ว|The work is finished.
+วันนี้ มี เมฆ เยอะ|There are lots of clouds today.
+ใน ป่า มี ลิง และ งู|There are monkeys and snakes in the forest.
+เรา นั่ง เรือ ไป เกาะ|We take a boat to the island.
+นก อยู่ บน ต้นไม้|The bird is in the tree.
+หาด นี้ สวย และ เงียบ|This beach is beautiful and quiet.
+ดวงอาทิตย์ ขึ้น ตอนเช้า|The sun rises in the morning.
+น้ำตก นี้ สูง มาก|This waterfall is very high.
+คืน นี้ ดวงจันทร์ สวย|The moon is beautiful tonight.
+ช้าง เป็น สัตว์ ใหญ่|Elephants are big animals.
+วัว และ ควาย อยู่ ใน สนาม|Cows and buffalo are in the field.
+เป็ด เดิน ไป ที่ แม่น้ำ|The ducks walk to the river.
+มี มด ใน ห้องครัว|There are ants in the kitchen.
+คำ นี้ ความหมาย ว่า อะไร|What does this word mean?
+ช่วย แปล ประโยค นี้ หน่อย|Please translate this sentence.
+งาน ของ ฉัน ไม่ ยาก|My job isn't hard.
+ลูกค้า รอ อยู่|The customer is waiting.
+เจ้านาย ของ ฉัน ใจดี|My boss is kind.
+ที่ทำงาน ของ ฉัน ใกล้ สถานี|My workplace is near the station.
+ไม่ มี ปัญหา|No problem.
+วิธี นี้ ง่าย กว่า|This way is easier.
+ขอ ตัวอย่าง หน่อย|Could I have an example?
+นี่ เป็น โอกาส ดี|This is a good chance.
+ทราบ แล้ว ครับ|Understood. (polite)
+ทางเข้า อยู่ ที่ไหน|Where's the entrance?
+ห้องน้ำ หญิง อยู่ ชั้น สอง|The women's toilet is on the second floor.
+ประตู นี้ ต้อง ดึง ไม่ใช่ ผลัก|This door is pull, not push.
+รถเมล์ เต็ม แล้ว|The bus is full.
+ถอด รองเท้า ก่อน เข้า วัด|Take off your shoes before going into the temple.
+กรุณา ปิด ประตู|Please close the door.
+โปรด รอ สักครู่|Please wait a moment.
+ทางออก ฉุกเฉิน อยู่ ข้างหลัง|The emergency exit is at the back.
+อันตราย ห้าม เข้า|Danger, no entry.
+ห้าม ทิ้ง ขยะ|Don't drop litter.
+ยินดี ต้อนรับ|Welcome.
+ส่ง ไลน์ มา นะ|Send me a LINE.
+ถ่าย รูป ให้ หน่อย ได้ ไหม|Could you take a photo for me?
+ฉัน ต้อง ชาร์จ มือถือ|I need to charge my phone.
+ที่นี่ เน็ต ช้า มาก|The internet is very slow here.
+รหัส เน็ต คือ อะไร|What's the wifi password?
+ฮัลโหล ใคร พูด ครับ|Hello, who's speaking?
+ฉัน ชอบ สี น้ำตาล#colour|I like brown.
+รถเมล์ สาย#route นี้ ไป ตลาด ไหม|Does this bus route go to the market?
+เดือน หน้า#next ฉัน จะ ไป ลาว|Next month I'm going to Laos.
+แม่ ทำ ข้าว เย็น#evening|Mum makes the evening meal.
+หมา สอง ตัว#counter กิน ข้าว|Two dogs are eating.`;
 const SENTENCE_GAPS = [];
 (() => {
   const byTh = new Map();
-  [...CURRICULUM.filter((i) => i.tier !== "glyph"), ...GARDEN_ITEMS].forEach((i) => { if (!byTh.has(i.th)) byTh.set(i.th, i); });
+  // A second sense is written spelling#sense in a line (ตัว#counter); the bare spelling is the first meaning.
+  [...CURRICULUM.filter((i) => i.tier !== "glyph"), ...GARDEN_ITEMS].forEach((i) => { const k = i.sense ? `${i.th}#${i.sense}` : i.th; if (!byTh.has(k)) byTh.set(k, i); });
   const short = (m) => m.split(" / ")[0].replace(/\s*\([^)]*\)/g, "").trim();
   const byLo = new Map();
-  [...CURRICULUM.filter((i) => i.tier !== "glyph"), ...GARDEN_ITEMS].forEach((i) => { if (i.lo && !byLo.has(i.lo)) byLo.set(i.lo, i); });
+  [...CURRICULUM.filter((i) => i.tier !== "glyph"), ...GARDEN_ITEMS].forEach((i) => { const k = i.sense ? `${i.lo}#${i.sense}` : i.lo; if (i.lo && !byLo.has(k)) byLo.set(k, i); });
   // `word=gloss` gives a word its meaning in this line (ใส่=put_in in ไม่ใส่น้ำแข็ง), `_` for a space (THC-3).
   // A third column is a Lao line written by hand, not word by word: `ລາວ`, `ລາວ=gloss` or `ລາວ=roman=gloss`.
   // A fourth column is its English, where the Thai line's doesn't fit (Lao ເຈົ້າ has no gender).
@@ -12520,15 +12788,15 @@ const SENTENCE_GAPS = [];
     const its = toks.map((t) => byTh.get(t.w));
     if (!gloss || its.some((x) => !x)) { SENTENCE_GAPS.push(line); return; }
     const id = `gl${k + 1}`; // positional: add new lines at the end only
-    SENTENCES.push({ id, script: "th", gloss, garden: true, words: its.map((i, n) => ({ w: i.th, r: (i.thRoman || "").split(" ·")[0], m: toks[n].m || short(i.meaning), tts: i.ttsTh || i.th, tone: i.tone })) });
+    SENTENCES.push({ id, script: "th", gloss, garden: true, words: its.map((i, n) => ({ w: i.th, id: i.id, r: (i.thRoman || "").split(" ·")[0], m: toks[n].m || short(i.meaning), tts: i.ttsTh || i.th, tone: i.tone })) });
     if (loLine) {
-      const lo = loLine.trim().split(/\s+/).map(tok).map((t) => { const i = byLo.get(t.w); return { w: t.w, r: t.r || i?.loRoman, m: t.m || (i && loShort(i)), tts: i?.ttsLo || laoToThai(t.w) }; });
+      const lo = loLine.trim().split(/\s+/).map(tok).map((t) => { const i = byLo.get(t.w); return { w: t.w.split("#")[0], r: t.r || i?.loRoman, m: t.m || (i && loShort(i)), tts: i?.ttsLo || laoToThai(t.w) }; });
       if (lo.some((x) => !x.r || !x.m)) { SENTENCE_GAPS.push(line); return; }
       SENTENCES.push({ id, script: "lo", gloss: loGloss || gloss, garden: true, handLo: true, words: lo });
       return;
     }
     // Word for word from the Thai line: kept out of reviews and examples until a Lao speaker checks it (X9).
-    SENTENCES.push({ id, script: "lo", gloss, garden: true, swapped: true, words: its.map((i, n) => ({ w: i.lo, r: i.loRoman, m: toks[n].m || loShort(i), tts: i.ttsLo })) });
+    SENTENCES.push({ id, script: "lo", gloss, garden: true, swapped: true, words: its.map((i, n) => ({ w: i.lo, id: i.id, r: i.loRoman, m: toks[n].m || loShort(i), tts: i.ttsLo })) });
   });
 })();
 
@@ -13189,8 +13457,13 @@ function itemIndex() {
   if (itemIndexCache) return itemIndexCache;
   const byId = new Map();
   const byLo = new Map();
-  [...CURRICULUM, ...LAO_ONLY_ITEMS, ...GARDEN_ITEMS].forEach((i) => { byId.set(i.id, i); if (i.tier !== "glyph" && !byLo.has(i.lo)) byLo.set(i.lo, i); });
-  itemIndexCache = { byId, byLo };
+  const bySense = new Map();
+  [...CURRICULUM, ...LAO_ONLY_ITEMS, ...GARDEN_ITEMS].forEach((i) => {
+    byId.set(i.id, i);
+    if (i.sense) { bySense.set(`${i.th}#${i.sense}`, i); bySense.set(`${i.lo}#${i.sense}`, i); return; }
+    if (i.tier !== "glyph" && !byLo.has(i.lo)) byLo.set(i.lo, i);
+  });
+  itemIndexCache = { byId, byLo, bySense };
   return itemIndexCache;
 }
 
@@ -13216,6 +13489,12 @@ function signToken(raw, script) {
     return { t: raw, r, m, tts: rd.speech, num: rd.tokens.some((t) => t.kind === "num"), price: rd.tokens.some((t) => t.numKind === "price") };
   }
   const [w, r, m] = raw.split("=");
+  // spelling#sense: a word's second meaning, linked to its own card (VOC-10).
+  if (w.includes("#")) {
+    const it = itemIndex().bySense.get(w);
+    const t = w.split("#")[0];
+    return it ? { t, id: it.id, ...(m ? { m: m.replace(/_/g, " ") } : {}) } : { t };
+  }
   if (r) signGlossary.set(w, [r, m]);
   const g = signGlossary.get(w);
   if (g && (r || !(script === "lo" ? itemIndex().byLo.get(w) : thaiLexicon().get(w)))) {
@@ -13310,13 +13589,22 @@ const STREET_STYLES = {
   river: { card: "linear-gradient(170deg, #f2efe6, #ddd6c4)", ink: "#183153", accent: "#E8590C", border: "#18315333" },
 };
 
+/** The course card a token's spelling belongs to, if any: base meanings only, not second senses. */
+function courseIdOf(t, script) {
+  if (!t) return null;
+  return (script === "lo" ? itemIndex().byLo.get(t)?.id : thaiLexicon().get(t)?.id) || null;
+}
 function resolveToken(tok, script) {
-  if (!tok.id) return tok;
-  const item = itemIndex().byId.get(tok.id);
+  // A word glossed in place (word=reading=meaning) still links to its course card, keeping the
+  // gloss as its meaning here, so it counts as known and can be added to reviews (RDG-1).
+  const id = tok.id || (tok.price || tok.num ? null : courseIdOf(tok.t, script));
+  if (!id) return tok;
+  const item = itemIndex().byId.get(id);
   if (!item) return tok;
   const lao = script === "lo";
   return {
     ...tok,
+    id,
     r: tok.r || (lao ? item.loRoman : item.thRoman.split(" ·")[0]),
     m: tok.m || (lao && item.loMeaning) || item.meaning,
     tone: tok.tone || (lao ? undefined : item.tone),
@@ -18728,4 +19016,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
