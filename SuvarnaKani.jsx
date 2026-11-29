@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.50.0";
+const APP_VERSION = "0.51.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -237,7 +237,7 @@ function computeTone({ cls, live, long, mark = "none", hn = false }) {
   steps.push(`${CLASSES[eff].name} class (${CLASSES[eff].persona}).`);
   steps.push(
     live
-      ? "Live syllable (คำเป็น): long vowel, or ends in a sonorant (m, n, ng, w, y)."
+      ? "Live syllable (คำเป็น): long open vowel, ◌ำ ใ◌ ไ◌ เ◌า, or ends in a sonorant (m, n, ng, w, y)."
       : `Dead syllable (คำตาย): short open vowel, or ends in a stop (p, t, k). Vowel is ${long ? "long" : "short"}.`
   );
   let tone;
@@ -298,7 +298,9 @@ const TH_FINAL = (c) => {
   if ("จชซฌฎฏฐฑฒดตถทธศษส".includes(c)) return "t";
   return null; // อ ห ฮ never close a syllable
 };
-const TH_CLUSTERS = { กร: "kr", กล: "kl", กว: "kw", ขร: "khr", ขล: "khl", ขว: "khw", คร: "khr", คล: "khl", คว: "khw", ปร: "pr", ปล: "pl", พร: "phr", พล: "phl", ตร: "tr", ดร: "dr", บร: "br", บล: "bl", ฟร: "fr", ฟล: "fl", ทร: "s", จร: "j", ซร: "s", สร: "s", ศร: "s" };
+const TH_CLUSTERS = { กร: "kr", กล: "kl", กว: "kw", ขร: "khr", ขล: "khl", ขว: "khw", คร: "khr", คล: "khl", คว: "khw", ปร: "pr", ปล: "pl", พร: "phr", พล: "phl", ตร: "tr", ดร: "dr", บล: "bl", ฟร: "fr", ฟล: "fl", ทร: "s", จร: "j", ซร: "s", สร: "s", ศร: "s" };
+/* จร reads j only in จริง; elsewhere (จราจร) จ and ร are two syllables (TONE-7). */
+const TH_CLUSTER_ONLY_BEFORE = { จร: "ิง" };
 
 /* Vowel templates. O = onset, T = optional tone mark, F = optional final, ! = final required. */
 const TH_TEMPLATES = [
@@ -312,7 +314,40 @@ const TH_TEMPLATES = [
   ["OTF!", "o", false, 1.5], ["OT", "a", false, 2.5],
 ];
 /* Words read against their spelling. */
-const TH_EXCEPTIONS = { ก็: { roman: "kɔ̂", tone: "falling" }, น้ำ: { roman: "náam" }, เก้า: { roman: "kâao" }, เช้า: { roman: "cháao" }, เท้า: { roman: "tháao" }, โทร: { roman: "thoo" } };
+const TH_EXCEPTIONS = { ก็: { roman: "kɔ̂", tone: "falling" }, น้ำ: { roman: "náam" }, เก้า: { roman: "kâao" }, เช้า: { roman: "cháao" }, เท้า: { roman: "tháao" }, โทร: { roman: "thoo" }, เปล่า: { roman: "plàao" } };
+/* The letters of each spoken syllable, for words whose syllables don't follow from the spelling
+ * (TONE-3, TONE-8, TONE-9). The reading comes from the course or TH_WORDS. "(ล)" marks a letter
+ * read twice: the final of one syllable is the start of an unwritten linking syllable (ผล-ละ-ไม้). */
+const TH_SPLITS = {
+  สามารถ: ["สา", "มารถ"], ผลไม้: ["ผล", "(ล)", "ไม้"], ภรรยา: ["ภรร", "(ร)", "ยา"], ญาติ: ["ญาติ"], มกราคม: ["มก", "(ก)", "รา", "คม"],
+  พฤษภาคม: ["พฤษ", "(ษ)", "ภา", "คม"], กรกฎาคม: ["ก", "ร", "ก", "ฎา", "คม"], พฤศจิกายน: ["พฤศ", "(ศ)", "จิ", "กา", "ยน"], โทรศัพท์: ["โท", "ร", "ศัพท์"],
+  ภูมิใจ: ["ภูมิ", "ใจ"], สกปรก: ["สก", "(ก)", "ปรก"], ภาษาอังกฤษ: ["ภา", "ษา", "อัง", "กฤษ"], กรุณา: ["ก", "รุ", "ณา"],
+  // TH_WORDS
+  ชาติ: ["ชาติ"], เหตุ: ["เหตุ"], ธาตุ: ["ธาตุ"], เกียรติ: ["เกียรติ"], ภูมิ: ["ภูมิ"], ประวัติ: ["ประ", "วัติ"], คุณภาพ: ["คุณ", "(ณ)", "ภาพ"],
+  ราชการ: ["ราช", "(ช)", "การ"], สุขภาพ: ["สุข", "(ข)", "ภาพ"], ปกติ: ["ปก", "(ก)", "ติ"], จักรยาน: ["จัก", "(ก)ร", "ยาน"], ตุ๊กตา: ["ตุ๊ก", "(ก)", "ตา"],
+  วิทยาลัย: ["วิท", "(ท)", "ยา", "ลัย"], โทรทัศน์: ["โท", "ร", "ทัศน์"], ประวัติศาสตร์: ["ประ", "วัต", "(ต)ิ", "ศาสตร์"],
+  มหาวิทยาลัย: ["ม", "หา", "วิท", "(ท)", "ยา", "ลัย"], อุบัติเหตุ: ["อุ", "บัต", "(ต)ิ", "เหตุ"], สมบัติ: ["สม", "บัติ"], แสดง: ["แส", "ดง"],
+  เสมอ: ["เส", "มอ"], เฉพาะ: ["เฉ", "พาะ"], เสด็จ: ["เส", "ด็จ"], แผนก: ["แผ", "นก"], อังกฤษ: ["อัง", "กฤษ"], ทฤษฎี: ["ทฤษ", "(ษ)", "ฎี"],
+  ประพฤติ: ["ประ", "พฤติ"], ธรรมดา: ["ธรรม", "(ม)", "ดา"], ธรรมชาติ: ["ธรรม", "(ม)", "ชาติ"], บริการ: ["บ", "ริ", "การ"], ไปรษณีย์: ["ไปร", "ษ", "ณีย์"],
+  จราจร: ["จ", "รา", "จร"],
+};
+/* Common words outside the course that the spelling rules read wrong (TONE-8, TONE-9), so the
+ * Decoder knows them. Their syllables are in TH_SPLITS. */
+const TH_WORDS = [
+  ["ชาติ", "châat", "nation", "falling"], ["เหตุ", "hèet", "cause, reason", "low"], ["ธาตุ", "thâat", "element", "falling"], ["เกียรติ", "kìat", "honour", "low"],
+  ["ภูมิ", "phuum", "land; level", "mid"], ["ประวัติ", "prà-wàt", "history (of a person or place)", "low low"], ["คุณภาพ", "khun-ná-phâap", "quality", "mid high falling"],
+  ["ราชการ", "râat-chá-kaan", "government service", "falling high mid"], ["สุขภาพ", "sùk-khà-phâap", "health", "low low falling"], ["ปกติ", "pòk-kà-tì", "normal, usual", "low low low"],
+  ["จักรยาน", "jàk-krà-yaan", "bicycle", "low low mid"], ["ตุ๊กตา", "túk-kà-taa", "doll", "high low mid"], ["วิทยาลัย", "wít-thá-yaa-lai", "college", "high high mid mid"],
+  ["โทรทัศน์", "thoo-rá-thát", "television", "mid high high"], ["ประวัติศาสตร์", "prà-wàt-tì-sàat", "history", "low low low low"],
+  ["มหาวิทยาลัย", "má-hǎa-wít-thá-yaa-lai", "university", "high rising high high mid mid"], ["อุบัติเหตุ", "ù-bàt-tì-hèet", "accident", "low low low low"],
+  ["สมบัติ", "sǒm-bàt", "property, treasure", "rising low"], ["แสดง", "sà-dɛɛng", "show, perform", "low mid"], ["เสมอ", "sà-mə̌ə", "always; equal", "low rising"],
+  ["เฉพาะ", "chà-phɔ́", "only, specific", "low high"], ["เสด็จ", "sà-dèt", "go (royal)", "low low"], ["แผนก", "phà-nɛ̀ɛk", "department", "low low"],
+  ["อังกฤษ", "ang-krìt", "English, England", "mid low"], ["ทฤษฎี", "thrít-sà-dii", "theory", "high low mid"], ["ประพฤติ", "prà-phrʉ́t", "behave", "low high"],
+  ["ธรรมดา", "tham-má-daa", "ordinary", "mid high mid"], ["ธรรมชาติ", "tham-má-châat", "nature", "mid high falling"], ["บริการ", "bɔɔ-rí-kaan", "service", "mid high mid"],
+  ["ไปรษณีย์", "prai-sà-nii", "post office", "mid low mid"], ["จราจร", "jà-raa-jɔɔn", "traffic", "low mid mid"],
+].map(([th, thRoman, meaning, tones]) => ({ th, thRoman, meaning, tone: tones.split(" ") }));
+/* Syllables spelt long but said short in Bangkok (TONE-10). The tone still follows the spelling. */
+const TH_SHORTENED = { เก่ง: "kèng", เล่น: "lên", เต้น: "tên", เช่น: "chên", เน้น: "nén", แต่ง: "tɛ̀ng", แข่ง: "khɛ̀ng", ห้อง: "hɔ̂ng", ต้อง: "tɔ̂ng", เพชร: "phét" };
 
 function thaiOnsets(s, i) {
   const c = s[i];
@@ -321,7 +356,8 @@ function thaiOnsets(s, i) {
   const pair = c + (s[i + 1] || "");
   if (c === "ห" && "งญนมยรลวฬ".includes(s[i + 1] || "")) out.push({ end: i + 2, letters: pair, cls: "high", sound: TH_INITIAL[s[i + 1]], lead: "ห นำ" });
   if (c === "อ" && s[i + 1] === "ย") out.push({ end: i + 2, letters: pair, cls: "mid", sound: "y", lead: "อ นำ" });
-  if (TH_CLUSTERS[pair]) out.push({ end: i + 2, letters: pair, cls: thaiClassOf(c), sound: TH_CLUSTERS[pair], cluster: true });
+  const only = TH_CLUSTER_ONLY_BEFORE[pair];
+  if (TH_CLUSTERS[pair] && (!only || s.slice(i + 2, i + 2 + only.length).join("") === only)) out.push({ end: i + 2, letters: pair, cls: thaiClassOf(c), sound: TH_CLUSTERS[pair], cluster: true });
   return out;
 }
 
@@ -333,10 +369,12 @@ function thaiCandidates(s, i, wordStart) {
     const pre = tpl[0] === "O" ? null : tpl[0];
     if (pre) { if (s[k] !== pre) return; k += 1; }
     const body = pre ? tpl.slice(1) : tpl;
-    const run = (onsetOpt) => {
+    // `open`: the same syllable without its optional final, so นา in มีนาคม can stay open (TONE-1).
+    const run = (onsetOpt, open = false) => {
       let p = onsetOpt.end;
       let fin = null;
       let mk = "none";
+      let tookOptional = false;
       for (let t = 1; t < body.length; t += 1) {
         const ch = body[t];
         if (ch === "T") { if (TH_TONE_MARKS[s[p]]) { mk = TH_TONE_MARKS[s[p]]; p += 1; } continue; }
@@ -345,12 +383,13 @@ function thaiCandidates(s, i, wordStart) {
           if (req) t += 1;
           const f = s[p];
           // a letter followed by its own vowel or mark starts the next syllable instead
-          if (isThaiCons(f) && TH_FINAL(f) && !(s[p + 1] && TH_DEPENDENT.includes(s[p + 1]))) { fin = f; p += 1; } else if (req) return;
+          if (!(open && !req) && isThaiCons(f) && TH_FINAL(f) && !(s[p + 1] && TH_DEPENDENT.includes(s[p + 1]))) { fin = f; p += 1; if (!req) tookOptional = true; } else if (req) return;
           continue;
         }
         if (s[p] !== ch) return;
         p += 1;
       }
+      if (tookOptional && !open) run(onsetOpt, true);
       // silent letters under ◌์ (จันทร์, ศาสตร์)
       let q = p;
       while (q < s.length && isThaiCons(s[q]) && q - p < 3) q += 1;
@@ -358,12 +397,26 @@ function thaiCandidates(s, i, wordStart) {
       let silent = "";
       if (s[q] === "์" && q > p) { silent = s.slice(p, q).join(""); p = q + 1; }
       else if (s[p] === "์" && fin) { p += 1; silent = fin; fin = null; }
+      // A ร after a final, at the end of a word or before a front vowel, is silent: บัตร, เพชร, มิตร (TONE-7).
+      // Only when a vowel is written: นคร is ná-khɔɔn, not nók.
+      else if (fin && tpl !== "OTF!" && s[p] === "ร" && (p + 1 >= s.length || "เแโใไ".includes(s[p + 1]) || !/[ก-๎]/.test(s[p + 1]))) { silent = "ร"; p += 1; }
       if ((vowel === "ai" || vowel === "ao") && fin) { if (fin === "ย" && pre === "ไ") fin = null; else return; } // ไทย
-      found.push({ start: i, end: p, onset: onsetOpt, vowel, long, mark: mk, final: fin, silent, hidden: extra > 0, cost: 1 + (extra === 2.5 && i === wordStart ? 2.3 : extra) + (onsetOpt.lead || onsetOpt.cluster ? -0.05 : 0) });
+      // A consonant + ร with no written vowel reads -ɔɔn: พร, ละคร, อักษร (TONE-7).
+      const orn = tpl === "OTF!" && fin === "ร";
+      found.push({ start: i, end: p, onset: onsetOpt, vowel: orn ? "ɔɔ" : vowel, long: orn ? true : long, mark: mk, final: fin, silent, hidden: extra > 0, cost: 1 + (extra === 2.5 && i === wordStart ? 2.3 : extra) + (onsetOpt.lead || onsetOpt.cluster ? -0.05 : 0) + (open ? 0.02 : 0) + (tpl === "OT" && i > wordStart && p >= s.length ? 3 : 0) });
     };
-    thaiOnsets(s, k).forEach(run);
+    thaiOnsets(s, k).forEach((o) => run(o));
   };
   TH_TEMPLATES.forEach(tryTemplate);
+  // ร หัน: รร reads "a" before a final (ธรรม tham, พรรค phák) and "an" on its own (บรรทัด ban) (TONE-7).
+  thaiOnsets(s, i).filter((o) => !o.cluster).forEach((o) => {
+    if (s[o.end] !== "ร" || s[o.end + 1] !== "ร") return;
+    const f = s[o.end + 2];
+    const closed = isThaiCons(f) && TH_FINAL(f) && !(s[o.end + 3] && TH_DEPENDENT.includes(s[o.end + 3]));
+    found.push({ start: i, end: o.end + (closed ? 3 : 2), onset: o, vowel: "a", long: false, mark: "none", final: closed ? f : "ร", silent: "", hidden: true, rorhan: true, cost: 0.9 });
+  });
+  // บริ- reads bɔɔ-rí (บริษัท, บริการ): บ takes ɔɔ before ริ (TONE-7).
+  if (s[i] === "บ" && s[i + 1] === "ร" && s[i + 2] === "ิ") found.push({ start: i, end: i + 1, onset: { letters: "บ", cls: "mid", sound: "b" }, vowel: "ɔɔ", long: true, mark: "none", final: null, silent: "", hidden: true, cost: 0.9 });
   // ก็ and the like: a consonant with only ◌็ reads a short ɔ
   if (isThaiCons(s[i]) && s[i + 1] === "\u0E47" && !isThaiCons(s[i + 2]) && !TH_TONE_MARKS[s[i + 2]]) found.push({ start: i, end: i + 2, onset: { letters: s[i], cls: thaiClassOf(s[i]), sound: TH_INITIAL[s[i]] }, vowel: "ɔ", long: false, mark: "none", final: null, silent: "", hidden: false, cost: 1 });
   if (s[i] === "ฤ") found.push({ start: i, end: i + 1, onset: { letters: "ฤ", cls: "low", sound: "r" }, vowel: "ʉ", long: false, mark: "none", final: null, silent: "", hidden: true, cost: 2 });
@@ -400,8 +453,15 @@ function addToneMark(roman, tone) {
   return at < 0 || !m ? roman : (roman.slice(0, at + 1) + m + roman.slice(at + 1)).normalize("NFC");
 }
 
-/** Read the syllables of a Thai word: class, live/dead, length, mark, tone, romanisation. */
-function readThai(word) {
+/**
+ * Read the syllables of a Thai word: class, live/dead, length, mark, tone, romanisation.
+ * `before` is the syllable just before the word (the Decoder reads unknown words piece by piece,
+ * and the leading-consonant rule needs it: ฉลาด, ตลก) (TONE-2). Words whose syllables don't follow
+ * from the spelling are read from TH_SPLITS with their known reading (TONE-3).
+ */
+function readThai(word, before = null, known = true) {
+  const split = known && TH_SPLITS[word];
+  if (split) { const known = readBySplit(word, split); if (known) return known; }
   const sylls = thaiSplit(word);
   const out = [];
   sylls.forEach((sy, n) => {
@@ -409,7 +469,7 @@ function readThai(word) {
     let cls = sy.onset.cls;
     const notes = [];
     if (sy.onset.lead) notes.push(`${sy.onset.lead}: the silent ${sy.onset.letters[0]} makes this syllable ${CLASSES[cls].name} class.`);
-    const prev = out[n - 1];
+    const prev = n ? out[n - 1] : before;
     // Leading-consonant rule: after a hidden-a syllable on a High or Middle letter, a lone sonorant follows that letter's class (ขนม, ตลาด).
     if (prev && !prev.raw && prev.hiddenA && prev.cls !== "low" && sy.onset.letters.length === 1 && TH_SONORANT.includes(sy.onset.letters) && cls === "low") {
       cls = prev.cls;
@@ -418,19 +478,54 @@ function readThai(word) {
     const finalSound = sy.final ? TH_FINAL(sy.final) : null;
     const inherentLive = ["ai", "ao", "am"].includes(sy.vowel);
     const live = finalSound ? !["k", "t", "p"].includes(finalSound) : inherentLive || sy.long;
-    const parts = { cls, live, long: sy.long, mark: sy.mark };
+    const short = TH_SHORTENED[sy.text];
+    // A shortened syllable takes the tone of its short vowel (เพชร is phét), so the rule still explains it.
+    const parts = { cls, live, long: short ? false : sy.long, mark: sy.mark };
     const ex = TH_EXCEPTIONS[sy.text];
     const tone = ex?.tone || computeTone(parts).tone;
-    let roman = sy.onset.sound + sy.vowel + (finalSound || "");
-    roman = roman.replace(/^(.*?)(ia|ʉa|ua)i$/, "$1$2i").replace("aaw", "aaw");
-    roman = ex?.roman || addToneMark(roman, tone);
-    if (sy.vowel === "a" && sy.hidden) notes.push("Hidden a: no vowel is written, so a short a is read.");
-    if (sy.vowel === "o" && sy.hidden) notes.push("Hidden o: a consonant with only a final reads a short o.");
+    // เ◌ย is əəi, not ee + i: เลย, เคย, เนย (TONE-6).
+    const vowel = sy.vowel === "ee" && sy.final === "ย" ? "əə" : sy.vowel;
+    let roman = sy.onset.sound + vowel + (finalSound || "");
+    roman = ex?.roman || short || addToneMark(roman, tone);
+    if (sy.rorhan) notes.push(sy.final === "ร" ? "รร (ร หัน) reads -an." : "รร (ร หัน) reads a short a before the final.");
+    else if (sy.vowel === "a" && sy.hidden) notes.push("Hidden a: no vowel is written, so a short a is read.");
+    if (vowel === "ɔɔ" && sy.final === "ร" && !sy.rorhan) notes.push("A consonant + ร with no vowel reads -ɔɔn.");
+    if (short) notes.push("Spelt long, said short.");
+    if (sy.vowel === "o" && sy.hidden && sy.final !== "ร") notes.push("Hidden o: a consonant with only a final reads a short o.");
     if (sy.silent) notes.push(`${sy.silent}์ is silent.`);
     if (ex) notes.push("Read against its spelling.");
-    out.push({ text: sy.text, cls, live, long: sy.long, mark: sy.mark, tone, roman, guess: sy.hidden, hiddenA: sy.hidden && sy.vowel === "a", onset: sy.onset.letters, final: sy.final, notes, parts });
+    out.push({ text: sy.text, cls, live, long: parts.long, mark: sy.mark, tone, roman, guess: sy.hidden && !sy.rorhan, hiddenA: sy.hidden && sy.vowel === "a" && !sy.rorhan, onset: sy.onset.letters, final: sy.final, notes, parts });
   });
   return out;
+}
+
+/**
+ * A word read chunk by chunk from TH_SPLITS, with the reading and tones the course (or TH_WORDS)
+ * gives it. Each chunk keeps its spelling facts; a chunk whose tone the rules don't give is
+ * "read against its spelling" and has no rule parts. Null when the word or its reading is unknown.
+ */
+function readBySplit(word, chunks) {
+  const e = thaiLexicon().get(word);
+  if (!e?.roman) return null;
+  const romans = e.roman.split(/[-\s]+/).filter(Boolean);
+  const own = (ch) => ch.replace(/^\(.\)/, ""); // the letters this syllable owns ("(ก)ร" owns ร)
+  if (romans.length !== chunks.length || chunks.map(own).join("") !== word) return null;
+  return chunks.map((ch, k) => {
+    const link = ch.startsWith("(");
+    const shown = link ? ch.replace(/[()]/g, "") : ch;
+    // A final ◌ิ or ◌ุ after a stop is silent (ญาติ, ธาตุ): read the chunk without it.
+    const base = thaiSplit(shown).length !== 1 && /[ก-ฮ][ิุ]$/.test(shown) ? shown.slice(0, -1) : shown;
+    const r = thaiSplit(base).length === 1 ? readThai(base, null, false) : [];
+    const one = r.length === 1 && !r[0].raw ? r[0] : null;
+    const tone = e.tone?.length === chunks.length ? e.tone[k] : one?.tone || toneOfRoman(romans[k]);
+    const ruled = !!one && one.tone === tone;
+    const notes = link ? [`Linking syllable: ${shown[0]} is read again with an unwritten a.`] : ruled ? one.notes : one ? ["Read against its spelling."] : ["Read as part of the whole word."];
+    return {
+      text: own(ch), shown, link, cls: one?.cls || thaiClassOf([...shown].find(isThaiCons) || "ก"), live: one?.live ?? true, long: one?.long ?? false, mark: one?.mark || "none",
+      tone, roman: romans[k], guess: false, hiddenA: false, onset: one?.onset || null, final: one?.final || null,
+      notes, parts: ruled ? one.parts : null, against: !!one && !ruled, whole: !one,
+    };
+  });
 }
 
 /* Words the app already knows, with the course's own reading. */
@@ -452,7 +547,7 @@ function thaiLexicon() {
 const extraLexicon = [];
 /* Words from the slicer sentences and street signs also count as known readings. */
 function EXTRA_LEXICON_SOURCES() {
-  const out = [...extraLexicon];
+  const out = [...extraLexicon, ...TH_WORDS];
   SENTENCES.filter((x) => x.script === "th").forEach((x) => x.words.forEach((w) => out.push({ th: w.w, thRoman: w.r, meaning: w.m, tone: w.tone })));
   STREET_PACKS.filter((p) => p.script === "th").forEach((p) => p.lines.flat().forEach((t) => { if (t.r && t.m && !t.price) out.push({ th: t.t, thRoman: t.r, meaning: t.m, tone: t.tone }); }));
   return out;
@@ -480,10 +575,14 @@ function segmentThai(text) {
         if (!best[j] || best[j].cost > c) best[j] = { cost: c, list: [...best[i].list, { kind: "other", start: i, end: j }] };
         continue;
       }
+      // After a lone High or Middle letter read with a hidden a, a sonorant leads on from it (ฉ+ลอง is
+      // chà-lɔ̌ɔng), so a known word starting there would read with the wrong class (TONE-2).
+      const last = best[i].list[best[i].list.length - 1];
+      const led = last?.kind === "syl" && last.end - last.start === 1 && ["high", "mid"].includes(thaiClassOf(s[last.start])) && TH_SONORANT.includes(s[i]);
       for (let L = Math.min(maxLen, s.length - i); L >= 1; L -= 1) {
         const w = s.slice(i, i + L).join("");
         if (lex.has(w)) {
-          const c = best[i].cost + 0.8;
+          const c = best[i].cost + 0.8 + (led ? 1 : 0);
           if (!best[i + L] || best[i + L].cost > c) best[i + L] = { cost: c, list: [...best[i].list, { kind: "word", start: i, end: i + L }] };
         }
       }
@@ -506,16 +605,19 @@ function segmentThai(text) {
         const e = lex.get(t);
         const syl = readThai(t);
         const romans = e.roman ? e.roman.split(/[-\s]+/).filter(Boolean) : [];
+        // When the course splits the word differently from the spelling rules (and TH_SPLITS has no
+        // entry), the per-syllable readings are the engine's guesses: say so (TONE-3).
+        const fits = romans.length === syl.length;
         const sylls = syl.map((x, k) => (x.raw ? x : {
           ...x,
-          tone: e.tone?.length === syl.length ? e.tone[k] : x.tone,
-          roman: romans.length === syl.length ? romans[k] : x.roman,
-          guess: false,
+          tone: fits && e.tone?.length === syl.length ? e.tone[k] : x.tone,
+          roman: fits ? romans[k] : x.roman,
+          guess: !fits,
         }));
         words.push({ text: t, known: true, meaning: e.meaning, id: e.id, roman: e.roman, syllables: sylls });
         return;
       }
-      const sy = readThai(t);
+      const sy = readThai(t, pending?.syllables[pending.syllables.length - 1] || null);
       if (!pending) pending = { text: "", known: false, syllables: [] };
       pending.text += t;
       pending.syllables.push(...sy);
@@ -540,18 +642,23 @@ function toneOfRoman(syl) {
 function romanize(learner, system = "learner") {
   if (!learner || system === "learner") return learner;
   return learner.split(/(\s*·\s*|\s*\/\s*|[\s,]+|-)/).map((part) => {
-    if (!/[a-zɛɔʉə]/i.test(part)) return part;
+    if (!/[a-zɛɔʉəŋ]/i.test(part)) return part;
     const tone = toneOfRoman(part);
-    let p = part.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    // One spelling in: ŋ is ng and a final y glide is i (dûay → duai, khəəy → khəəi) (TONE-11).
+    let p = part.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ŋ/g, "ng").replace(/y$/, "i");
     if (system === "rtgs") {
       p = p.replace(/ʉa/g, "uea").replace(/ʉ+/g, "ue").replace(/ɛ+/g, "ae").replace(/ɔ+/g, "o").replace(/ə+/g, "oe")
         .replace(/aa/g, "a").replace(/ii/g, "i").replace(/uu/g, "u").replace(/ee/g, "e").replace(/oo/g, "o")
-        .replace(/^j/, "ch").replace(/^g/, "k").replace(/^bp/, "p").replace(/^dt/, "t").replace(/w$/, "o").replace(/([aeiou])i$/, "$1i");
+        .replace(/^j/, "ch").replace(/^g/, "k").replace(/^bp/, "p").replace(/^dt/, "t").replace(/w$/, "o");
       return p;
     }
     p = p.replace(/^kh/, "kʰ").replace(/^ph/, "pʰ").replace(/^th/, "tʰ").replace(/^ch/, "tɕʰ").replace(/^j/, "tɕ").replace(/^g/, "k").replace(/ng/g, "ŋ").replace(/^y/, "j")
       .replace(/aa/g, "aː").replace(/ii/g, "iː").replace(/uu/g, "uː").replace(/ee/g, "eː").replace(/oo/g, "oː").replace(/ɛɛ/g, "ɛː").replace(/ɔɔ/g, "ɔː").replace(/ʉʉ/g, "ɯː").replace(/əə/g, "ɤː")
-      .replace(/ʉ/g, "ɯ").replace(/ə/g, "ɤ").replace(/([kpt])$/, "$1̚");
+      .replace(/ʉ/g, "ɯ").replace(/ə/g, "ɤ").replace(/([kpt])$/, "$1̚")
+      // glides after a vowel are consonants in IPA: ai → aj, ao → aw, hǐu → hiw
+      .replace(/([aeiouɛɔɯɤː])i$/, "$1j").replace(/([aeiɛɯɤː])[ouw]$/, "$1w")
+      // a short open syllable ends in a glottal stop: ná → naʔ
+      .replace(/(^|[^aeiouɛɔɯɤː])([aeiouɛɔɯɤ])$/, "$1$2ʔ");
     if (/^[aeiouɛɔɯɤ]/.test(p)) p = "ʔ" + p;
     return p + CHAO_LETTER[tone];
   }).join("");
@@ -597,7 +704,7 @@ const SCRIPT_SIGNS = [
     mnemonic: "A small hook hanging under the letter: a short u. ดุ (fierce).", trap: "◌ุ (short u, one hook) vs ◌ู (long uu, with a tail)." },
   { id: "vw-ae", level: 3, th: "แ◌", lo: "ແ◌", thRoman: "ɛɛ · sà-rà ɛɛ", loRoman: "ae · sa ae", meaning: "long ɛɛ vowel (as in 'bad')", long: true, spot: "front", accept: ["ae", "aae", "e", "eh", "saraae"], ttsTh: "สระแอ", ttsLo: "สระแอ",
     mnemonic: "Two เ side by side: the mouth opens twice as wide, ɛɛ as in 'bad'. แม่ (mother).", trap: "แ◌ (two hooks, ɛɛ) vs เ◌ (one hook, ee)." },
-  { id: "mk-karan", level: 3, thOnly: true, th: "◌์", lo: "", thRoman: "silent · thanthakhàat", loRoman: "", meaning: "silencer: the letter under it is not said", spot: "above", accept: ["silent", "karan", "thanthakhat", "mute", "kaaran"], ttsTh: "การันต์", ttsLo: "การันต์",
+  { id: "mk-karan", level: 3, thOnly: true, th: "◌์", lo: "", thRoman: "silent · than-thá-khâat", loRoman: "", meaning: "silencer: the letter under it is not said", spot: "above", accept: ["silent", "karan", "thanthakhat", "mute", "kaaran"], ttsTh: "การันต์", ttsLo: "การันต์",
     mnemonic: "A little cross-out on top: skip that letter. ไปรษณีย์ (post office) ends in ii, and the ย is silent.", trap: "◌์ is not a tone mark. It mostly appears in loanwords from Sanskrit and English." },
   // Level 4
   { id: "vw-uu", level: 4, th: "◌ู", lo: "◌ູ", thRoman: "uu · sà-rà uu", loRoman: "uu · sa uu", meaning: "long uu vowel", long: true, spot: "below", accept: ["uu", "u", "oo", "sarauu"], ttsTh: "สระอู", ttsLo: "สระอู",
@@ -620,7 +727,7 @@ const SCRIPT_SIGNS = [
   { id: "vw-aw", level: 5, th: "◌อ", lo: "◌ໍ", thRoman: "ɔɔ · sà-rà ɔɔ", loRoman: "o · sa o", meaning: "long ɔɔ vowel (as in 'saw')", long: true, spot: "after", accept: ["aw", "or", "o", "aaw", "oor"], ttsTh: "สระออ", ttsLo: "สระออ",
     mnemonic: "The silent อ, used as a vowel after another letter: a long ɔɔ as in 'saw'. ขอ (ask for).", trap: "อ is a consonant in front of a vowel and the vowel ɔɔ after a consonant. Lao writes it as ◌ໍ on top: ຂໍ." },
   { id: "vw-oe", level: 5, th: "เ◌อ", lo: "ເ◌ີ", thRoman: "əə · sà-rà əə", loRoman: "oe · sa oe", meaning: "long əə vowel (as in 'her')", long: true, spot: "around", accept: ["oe", "er", "ur", "uh", "eu"], ttsTh: "สระเออ", ttsLo: "สระเออ",
-    mnemonic: "เ in front, อ behind: the 'uh' vowel, əə as in 'her'. เจอ (meet).", trap: "With a final it changes shape to เ◌ิ◌: เงิน (money)." },
+    mnemonic: "เ in front, อ behind: the 'uh' vowel, əə as in 'her'. เจอ (meet).", trap: "With a final it changes shape to เ◌ิ◌: เงิน (money). Before a final ย the อ drops: เลย (ləəi), เคย (khəəi)." },
   { id: "vw-ia", level: 5, th: "เ◌ีย", lo: "ເ◌ຍ", thRoman: "ia · sà-rà ia", loRoman: "ia · sa ia", meaning: "ia vowel", long: true, spot: "around", accept: ["ia", "ie", "iya", "ea"], ttsTh: "สระเอีย", ttsLo: "สระเอีย",
     mnemonic: "เ in front, ◌ี on top, ย behind: the i slides into a: ia. เรียน (study).", trap: "เ◌ีย (ia) vs เ◌ือ (ʉa) vs ◌ัว (ua): the three gliding vowels. Lao folds this one into ◌ຽ before a final." },
   { id: "vw-uea", level: 5, th: "เ◌ือ", lo: "ເ◌ືອ", thRoman: "ʉa · sà-rà ʉa", loRoman: "uea · sa uea", meaning: "ʉa vowel", long: true, spot: "around", accept: ["uea", "ua", "eua", "uah", "uee"], ttsTh: "สระเอือ", ttsLo: "สระเอือ",
@@ -634,10 +741,10 @@ const SCRIPT_SIGNS = [
   { id: "vw-uue", level: 5, th: "◌ื", lo: "◌ື", thRoman: "ʉʉ · sà-rà ʉʉ", loRoman: "ue · sa ue", meaning: "long ʉʉ vowel", long: true, spot: "above", accept: ["ue", "uue", "eu", "u", "uu"], ttsTh: "สระอือ", ttsLo: "สระอือ",
     mnemonic: "Two poles on the roof: a long ʉʉ, 'oo' with a smile. ลืม (forget).", trap: "With no final, Thai adds a silent อ after it: มือ (hand)." },
   { id: "mk-taikhu", level: 5, thOnly: true, th: "◌็", lo: "", thRoman: "short · mái tài-khúu", loRoman: "", meaning: "shortener: makes the vowel short", spot: "above", accept: ["short", "taikhu", "maitaikhu", "shortener"], ttsTh: "ไม้ไต่คู้", ttsLo: "ไม้ไต่คู้",
-    mnemonic: "A tiny 8 on top that squeezes the vowel short: เด็ก (child) is dèk, not dèek.", trap: "◌็ is not a tone mark. ก็ (also) is read gɔ̂: a short ɔ with a falling tone." },
+    mnemonic: "A tiny 8 on top that squeezes the vowel short: เด็ก (child) is dèk, not dèek.", trap: "◌็ is not a tone mark. ก็ (also) is read kɔ̂: a short ɔ with a falling tone." },
   { id: "mk-tri", level: 5, mark: "tri", th: "◌๊", lo: "◌໊", thRoman: "mái trii · tone mark 3", loRoman: "mai tri · tone mark 3", meaning: "tone mark 3: High (Middle letters only)", loMeaning: "tone mark 3 (mai tri), rare", tone: ["high"], spot: "above", accept: ["maitri", "maitrii", "tri", "trii"], ttsTh: "ไม้ตรี", ttsLo: "ไม้ตรี",
     mnemonic: "A little squiggle like a 7, and ตรี means three: the third mark. Only on Middle letters, and it gives High: โต๊ะ (table).", loMnemonic: "The third mark, mai tri. Rare: mostly in loanwords and sounds.", trap: "◌๊ (mai tri, High) vs ◌้ (mai tho): tri has the extra wiggle." },
-  { id: "mk-jat", level: 5, mark: "jat", th: "◌๋", lo: "◌໋", thRoman: "mái jàt-ta-waa · tone mark 4", loRoman: "mai chattava · tone mark 4", meaning: "tone mark 4: Rising (Middle letters only)", loMeaning: "tone mark 4 (mai chattava), rare", tone: ["rising"], spot: "above", accept: ["maijattawa", "jattawa", "chattawa", "jattava", "jat"], ttsTh: "ไม้จัตวา", ttsLo: "ไม้จัตวา",
+  { id: "mk-jat", level: 5, mark: "jat", th: "◌๋", lo: "◌໋", thRoman: "mái jàt-tà-waa · tone mark 4", loRoman: "mai chattava · tone mark 4", meaning: "tone mark 4: Rising (Middle letters only)", loMeaning: "tone mark 4 (mai chattava), rare", tone: ["rising"], spot: "above", accept: ["maijattawa", "jattawa", "chattawa", "jattava", "jat"], ttsTh: "ไม้จัตวา", ttsLo: "ไม้จัตวา",
     mnemonic: "A little plus sign, and จัตวา means four: the fourth mark. Middle letters only, and it gives Rising: ก๋วยเตี๋ยว (noodle soup).", loMnemonic: "The fourth mark, mai chattava. Rare: mostly in loanwords and sounds.", trap: "◌๋ (a plus) vs ◌๊ (a squiggle): Rising vs High." },
 ].map((s) => ({ tier: "glyph", sign: true, tone: [], ...s }));
 /** Insert each sign card after the last letter card of its level (or first in a level with none). */
@@ -655,22 +762,22 @@ function withScriptSigns(list) {
 
 const CURRICULUM = withScriptSigns([
   // ---------------- Level 1: The Golden Monks ----------------
-  { id: "g-ko", level: 1, tier: "glyph", th: "ก", lo: "ກ", thRoman: "k / g · gaw gài", loRoman: "k · ko kai", meaning: "k sound · chicken (ไก่)", accept: ["k", "g", "ko", "gor", "gaw", "kokai", "gorgai", "chicken"], ttsTh: "กอ ไก่", ttsLo: "กอ ไก่", cls: "mid", tone: ["mid"],
+  { id: "g-ko", level: 1, tier: "glyph", th: "ก", lo: "ກ", thRoman: "k / g · kɔɔ kài", loRoman: "k · ko kai", meaning: "k sound · chicken (ไก่)", accept: ["k", "g", "ko", "gor", "gaw", "kokai", "gorgai", "chicken"], ttsTh: "กอ ไก่", ttsLo: "กอ ไก่", cls: "mid", tone: ["mid"],
     loop: "A loopless letter. Start at the little beak on the upper left, arch over the top, then drop the right leg.", mnemonic: "A Golden Monk bows to feed his chicken (ไก่). Calm and centred: the Mid tone.", street: "Street fonts keep the same silhouette, so ก is one of the easiest letters to read on signs.", trap: "ก vs ถ: ถ has a loop at its bottom-left foot. ก never does." },
-  { id: "g-cho", level: 1, tier: "glyph", th: "จ", lo: "ຈ", thRoman: "j (unaspirated ch) · jaw jaan", loRoman: "ch/j · cho chok", meaning: "j sound · plate (จาน)", accept: ["j", "ch", "jo", "jor", "jaw", "jaan", "plate", "cup"], ttsTh: "จอ จาน", ttsLo: "จอ จอก", cls: "mid", tone: ["mid"],
+  { id: "g-cho", level: 1, tier: "glyph", th: "จ", lo: "ຈ", thRoman: "j (unaspirated ch) · jɔɔ jaan", loRoman: "ch/j · cho chok", meaning: "j sound · plate (จาน)", accept: ["j", "ch", "jo", "jor", "jaw", "jaan", "plate", "cup"], ttsTh: "จอ จาน", ttsLo: "จอ จอก", cls: "mid", tone: ["mid"],
     loop: "Head loop sits low on the right inside the curl. Start there, sweep up and round to the left, and finish the tail.", mnemonic: "The monk carries his alms plate (จาน) in a curling arm.", street: "In loopless fonts the inner loop becomes a short hook.", trap: "จ is easy to confuse with ร or ว in fast handwriting; จ curls back on itself.",
     bridge: "Lao name word differs: ຈອກ (cup) instead of จาน (plate)." },
-  { id: "g-do", level: 1, tier: "glyph", th: "ด", lo: "ດ", thRoman: "d · daw dèk", loRoman: "d · do dek", meaning: "d sound · child (เด็ก)", accept: ["d", "do", "dor", "daw", "child", "kid"], ttsTh: "ดอ เด็ก", ttsLo: "ดอ เด็ก", cls: "mid", tone: ["mid"],
+  { id: "g-do", level: 1, tier: "glyph", th: "ด", lo: "ດ", thRoman: "d · dɔɔ dèk", loRoman: "d · do dek", meaning: "d sound · child (เด็ก)", accept: ["d", "do", "dor", "daw", "child", "kid"], ttsTh: "ดอ เด็ก", ttsLo: "ดอ เด็ก", cls: "mid", tone: ["mid"],
     loop: "The loop sits inside the bowl. Start at the loop, run down to the left foot, climb the left wall, arch over and come down on the right.", mnemonic: "A child (เด็ก) curled up asleep inside the temple bell.", street: "Loopless fonts turn it into an upside-down U with a slash; look for the smooth, un-notched roof.", trap: "ด vs ต: ต has a notch dipping into its roof. ด vs ค: ค's loop hangs off the straight left wall instead of a diagonal tail." },
-  { id: "g-to", level: 1, tier: "glyph", th: "ต", lo: "ຕ", thRoman: "t (unaspirated) · taw tào", loRoman: "t · to ta", meaning: "t sound · turtle (เต่า)", accept: ["t", "to", "tor", "taw", "turtle", "eye"], ttsTh: "ตอ เต่า", ttsLo: "ตอ ตา", cls: "mid", tone: ["mid"],
+  { id: "g-to", level: 1, tier: "glyph", th: "ต", lo: "ຕ", thRoman: "t (unaspirated) · tɔɔ tào", loRoman: "t · to ta", meaning: "t sound · turtle (เต่า)", accept: ["t", "to", "tor", "taw", "turtle", "eye"], ttsTh: "ตอ เต่า", ttsLo: "ตอ ตา", cls: "mid", tone: ["mid"],
     loop: "Same path as ด, plus a notch in the roof. Start at the inner loop.", mnemonic: "The turtle (เต่า) has a dent in its shell: that notch is ต.", street: "The roof notch survives in street fonts, so read the top edge.", trap: "ต = ด + notched roof.", bridge: "Lao name word: ຕາ (eye)." },
-  { id: "g-bo", level: 1, tier: "glyph", th: "บ", lo: "ບ", thRoman: "b · baw bai-mái", loRoman: "b · bo bae", meaning: "b sound · leaf (ใบไม้)", accept: ["b", "bo", "bor", "baw", "leaf", "goat"], ttsTh: "บอ ใบไม้", ttsLo: "บอ แบ้", cls: "mid", tone: ["mid"],
+  { id: "g-bo", level: 1, tier: "glyph", th: "บ", lo: "ບ", thRoman: "b · bɔɔ bai-mái", loRoman: "b · bo bae", meaning: "b sound · leaf (ใบไม้)", accept: ["b", "bo", "bor", "baw", "leaf", "goat"], ttsTh: "บอ ใบไม้", ttsLo: "บอ แบ้", cls: "mid", tone: ["mid"],
     loop: "Head loop at top-left. Drop the left wall, run along the flat floor, rise up the right wall.", mnemonic: "A leaf-shaped alms bowl (ใบไม้) with a flat bottom.", street: "Loopless: a plain U with a flat floor.", trap: "บ vs ป: ป's right wall shoots above the line. บ vs น: น ends in a curled tail.", bridge: "Lao name word: ແບ້ (goat)." },
-  { id: "g-po", level: 1, tier: "glyph", th: "ป", lo: "ປ", thRoman: "p (unaspirated) · paw plaa", loRoman: "p · po pa", meaning: "p sound · fish (ปลา)", accept: ["p", "po", "por", "paw", "fish"], ttsTh: "ปอ ปลา", ttsLo: "ปอ ปา", cls: "mid", tone: ["mid"],
+  { id: "g-po", level: 1, tier: "glyph", th: "ป", lo: "ປ", thRoman: "p (unaspirated) · pɔɔ plaa", loRoman: "p · po pa", meaning: "p sound · fish (ปลา)", accept: ["p", "po", "por", "paw", "fish"], ttsTh: "ปอ ปลา", ttsLo: "ปอ ปา", cls: "mid", tone: ["mid"],
     loop: "Like บ, but the right wall shoots up above the line like a fishing pole.", mnemonic: "A fishing pole (ปลา) sticking up from the bowl.", street: "The tall tail is the only clue in any font; ignore the loop.", trap: "ป vs บ (no tail) and ป vs ฝ (W-body with tail).", bridge: "Thai ปลา keeps the pl- cluster; Lao ປາ drops it." },
-  { id: "g-o", level: 1, tier: "glyph", th: "อ", lo: "ອ", thRoman: "silent / glottal · aw àang", loRoman: "o · o o", meaning: "silent carrier · basin (อ่าง)", accept: ["o", "or", "aw", "silent", "glottal", "basin", "bowl"], ttsTh: "ออ อ่าง", ttsLo: "ออ โอ", cls: "mid", tone: ["mid"],
+  { id: "g-o", level: 1, tier: "glyph", th: "อ", lo: "ອ", thRoman: "silent / glottal · ɔɔ àang", loRoman: "o · o o", meaning: "silent carrier · basin (อ่าง)", accept: ["o", "or", "aw", "silent", "glottal", "basin", "bowl"], ttsTh: "ออ อ่าง", ttsLo: "ออ โอ", cls: "mid", tone: ["mid"],
     loop: "Loop at top-right inside. Start at the loop, pull up and round counter-clockwise into a closed bowl.", mnemonic: "An empty basin (อ่าง): it carries a vowel but makes no sound of its own.", street: "Loopless fonts make it a plain 0 with a flick.", trap: "อ (glottal, middle) vs ฮ (h, low): ฮ has an extra notch.", bridge: "Lao name word: ໂອ (bowl)." },
-  { id: "s-kaa", level: 1, tier: "syllable", th: "กา", lo: "ກາ", thRoman: "gaa", loRoman: "kaa", meaning: "crow", accept: ["gaa", "kaa", "ga", "ka", "crow"], ttsTh: "กา", ttsLo: "กา", tone: ["mid"], parts: { cls: "mid", live: true, long: true, mark: "none" },
+  { id: "s-kaa", level: 1, tier: "syllable", th: "กา", lo: "ກາ", thRoman: "kaa", loRoman: "kaa", meaning: "crow", accept: ["gaa", "kaa", "ga", "ka", "crow"], ttsTh: "กา", ttsLo: "กา", tone: ["mid"], parts: { cls: "mid", live: true, long: true, mark: "none" },
     mnemonic: "Monk + long aa = a level Mid call: the crow's caw.", trap: "The vowel า always sits to the right, but it is spoken after the consonant." },
   { id: "s-dii", level: 1, tier: "syllable", th: "ดี", lo: "ດີ", thRoman: "dii", loRoman: "dii", meaning: "good", accept: ["dii", "di", "dee", "good"], ttsTh: "ดี", ttsLo: "ดี", tone: ["mid"], parts: { cls: "mid", live: true, long: true, mark: "none" },
     mnemonic: "The ี on the roof is a long ii: a good, long, level note.", trap: "ิ (short i) vs ี (long ii): the long one has an extra tick." },
@@ -678,7 +785,7 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "Grandpa's eye watches the turtle.", trap: "ตา (eye) vs ทา (to paint): different class, different breath." },
   { id: "s-plaa", level: 1, tier: "syllable", th: "ปลา", lo: "ປາ", thRoman: "plaa", loRoman: "paa", meaning: "fish", accept: ["plaa", "pla", "paa", "pa", "fish"], ttsTh: "ปลา", ttsLo: "ปา", tone: ["mid"], parts: { cls: "mid", live: true, long: true, mark: "none" },
     mnemonic: "The fish slips its l in the Mekong: Thai plaa, Lao paa.", trap: "In a cluster, the first consonant (ป) sets the class.", bridge: "Cluster simplification: Thai keeps pl-, Lao drops the l." },
-  { id: "v-kin", level: 1, tier: "vocab", th: "กิน", lo: "ກິນ", thRoman: "gin", loRoman: "kin", meaning: "eat", accept: ["gin", "kin", "eat"], ttsTh: "กิน", ttsLo: "กิน", tone: ["mid"], parts: { cls: "mid", live: true, long: false, mark: "none" },
+  { id: "v-kin", level: 1, tier: "vocab", th: "กิน", lo: "ກິນ", thRoman: "kin", loRoman: "kin", meaning: "eat", accept: ["gin", "kin", "eat"], ttsTh: "กิน", ttsLo: "กิน", tone: ["mid"], parts: { cls: "mid", live: true, long: false, mark: "none" },
     mnemonic: "Short i, but the final น keeps the syllable alive: Mid.", trap: "A short vowel is still live when it ends in m, n, ng, w or y." },
   { id: "v-baan", level: 1, tier: "vocab", th: "บ้าน", lo: "ບ້ານ", thRoman: "bâan", loRoman: "baan", meaning: "house / home", accept: ["baan", "ban", "house", "home"], ttsTh: "บ้าน", ttsLo: "บ้าน", tone: ["falling"], parts: { cls: "mid", live: true, long: true, mark: "tho" },
     mnemonic: "Mai Tho on a monk: the voice falls as you come home and drop your bag.", trap: "Tone marks sit above the consonant, even though they are pronounced over the whole syllable." },
@@ -688,19 +795,19 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "Good + heart = glad.", trap: "Thai writes no spaces between words, so ดีใจ looks like one block." },
 
   // ---------------- Level 2: Sky Nagas vs River Spirits ----------------
-  { id: "g-kho", level: 2, tier: "glyph", th: "ข", lo: "ຂ", thRoman: "kh · khǎw khài", loRoman: "kh · kho khai", meaning: "kh sound · egg (ไข่)", accept: ["kh", "k", "kho", "khor", "khaw", "egg"], ttsTh: "ขอ ไข่", ttsLo: "ขอ ไข่", cls: "high", tone: ["rising"],
-    loop: "Head loop at top-left. Drop the left wall, round the bottom, climb the right wall.", mnemonic: "A Sky Naga guards its egg (ไข่) high up. Its name rises: khǎw.", street: "Loopless: a U with a tiny notch on the left top.", trap: "ข vs ช: ช has a hook on the right shoulder. ข vs ฃ (obsolete) has a notch." },
-  { id: "g-so", level: 2, tier: "glyph", th: "ส", lo: "ສ", thRoman: "s · sǎw sʉ̌a", loRoman: "s · so suea", meaning: "s sound · tiger (เสือ)", accept: ["s", "so", "sor", "saw", "tiger"], ttsTh: "สอ เสือ", ttsLo: "สอ เสือ", cls: "high", tone: ["rising"],
+  { id: "g-kho", level: 2, tier: "glyph", th: "ข", lo: "ຂ", thRoman: "kh · khɔ̌ɔ khài", loRoman: "kh · kho khai", meaning: "kh sound · egg (ไข่)", accept: ["kh", "k", "kho", "khor", "khaw", "egg"], ttsTh: "ขอ ไข่", ttsLo: "ขอ ไข่", cls: "high", tone: ["rising"],
+    loop: "Head loop at top-left. Drop the left wall, round the bottom, climb the right wall.", mnemonic: "A Sky Naga guards its egg (ไข่) high up. Its name rises: khɔ̌ɔ.", street: "Loopless: a U with a tiny notch on the left top.", trap: "ข vs ช: ช has a hook on the right shoulder. ข vs ฃ (obsolete) has a notch." },
+  { id: "g-so", level: 2, tier: "glyph", th: "ส", lo: "ສ", thRoman: "s · sɔ̌ɔ sʉ̌a", loRoman: "s · so suea", meaning: "s sound · tiger (เสือ)", accept: ["s", "so", "sor", "saw", "tiger"], ttsTh: "สอ เสือ", ttsLo: "สอ เสือ", cls: "high", tone: ["rising"],
     loop: "Loop low on the left, curve up and over, with a flick on top-right.", mnemonic: "The tiger (เสือ) prowls in the sky with the Nagas: a high, hissing s.", street: "In street fonts ส can look like ล; check the top-right flick.", trap: "ส vs ล: ล has no flick on top; ส vs ศ/ษ (also high-class s, used in Sanskrit loans)." },
-  { id: "g-ho", level: 2, tier: "glyph", th: "ห", lo: "ຫ", thRoman: "h · hǎw hìip", loRoman: "h · ho han", meaning: "h sound · chest (หีบ)", accept: ["h", "ho", "hor", "haw", "chest", "goose"], ttsTh: "หอ หีบ", ttsLo: "หอ ห่าน", cls: "high", tone: ["rising"],
+  { id: "g-ho", level: 2, tier: "glyph", th: "ห", lo: "ຫ", thRoman: "h · hɔ̌ɔ hìip", loRoman: "h · ho han", meaning: "h sound · chest (หีบ)", accept: ["h", "ho", "hor", "haw", "chest", "goose"], ttsTh: "หอ หีบ", ttsLo: "หอ ห่าน", cls: "high", tone: ["rising"],
     loop: "Loop at bottom-left; zig up, down and up again.", mnemonic: "The Naga hides treasure in a chest (หีบ). It can also go silent and lift its neighbour into the sky (ห นำ).", street: "Loopless ห looks like a W with a hook.", trap: "ห (high h) vs ฮ (low h): different tone behaviour, same sound.", bridge: "Lao name word: ຫ່ານ (goose)." },
-  { id: "g-kho2", level: 2, tier: "glyph", th: "ค", lo: "ຄ", thRoman: "kh · khaw khwaai", loRoman: "kh · kho khwai", meaning: "kh sound · water buffalo (ควาย)", accept: ["kh", "k", "kho", "khor", "khaw", "buffalo", "waterbuffalo"], ttsTh: "คอ ควาย", ttsLo: "คอ ควาย", cls: "low", tone: ["mid"],
+  { id: "g-kho2", level: 2, tier: "glyph", th: "ค", lo: "ຄ", thRoman: "kh · khɔɔ khwaai", loRoman: "kh · kho khwai", meaning: "kh sound · water buffalo (ควาย)", accept: ["kh", "k", "kho", "khor", "khaw", "buffalo", "waterbuffalo"], ttsTh: "คอ ควาย", ttsLo: "คอ ควาย", cls: "low", tone: ["mid"],
     loop: "The loop hangs off the inside of the straight left wall. Start at the loop and follow the body round.", mnemonic: "A River Spirit rides the water buffalo (ควาย) along the bank. Same kh as ข, but a low-class tone.", street: "Loopless ค is easy to misread as ด; check for the straight left wall.", trap: "ข (high) and ค (low) are both kh: the letter you see decides the tone, not the sound." },
-  { id: "g-cho2", level: 2, tier: "glyph", th: "ช", lo: "ຊ", thRoman: "ch · chaw cháang", loRoman: "x/s · xo xang", meaning: "ch sound · elephant (ช้าง)", accept: ["ch", "x", "s", "cho", "chor", "chaw", "elephant"], ttsTh: "ชอ ช้าง", ttsLo: "ซอ ซ้าง", cls: "low", tone: ["mid"],
+  { id: "g-cho2", level: 2, tier: "glyph", th: "ช", lo: "ຊ", thRoman: "ch · chɔɔ cháang", loRoman: "x/s · xo xang", meaning: "ch sound · elephant (ช้าง)", accept: ["ch", "x", "s", "cho", "chor", "chaw", "elephant"], ttsTh: "ชอ ช้าง", ttsLo: "ซอ ซ้าง", cls: "low", tone: ["mid"],
     loop: "Like ข with a hooked right shoulder (the elephant's trunk).", mnemonic: "The elephant (ช้าง) curls its trunk on the right shoulder.", street: "The hook is the giveaway in any font.", trap: "ช vs ซ: ซ has the hook plus a notch on the left.", bridge: "Thai ช (ch) corresponds to Lao ຊ (x / s): ช้าง ↔ ຊ້າງ." },
-  { id: "g-no", level: 2, tier: "glyph", th: "น", lo: "ນ", thRoman: "n · naw nǔu", loRoman: "n · no nok", meaning: "n sound · mouse (หนู)", accept: ["n", "no", "nor", "naw", "mouse", "bird"], ttsTh: "นอ หนู", ttsLo: "นอ นก", cls: "low", tone: ["mid"],
+  { id: "g-no", level: 2, tier: "glyph", th: "น", lo: "ນ", thRoman: "n · nɔɔ nǔu", loRoman: "n · no nok", meaning: "n sound · mouse (หนู)", accept: ["n", "no", "nor", "naw", "mouse", "bird"], ttsTh: "นอ หนู", ttsLo: "นอ นก", cls: "low", tone: ["mid"],
     loop: "Head loop top-left. Down the left wall, up the diagonal, finish with a curled tail at bottom-right.", mnemonic: "The mouse (หนู) curls its tail.", street: "Loopless น looks like a Latin u with a kick.", trap: "น vs บ: บ has a flat floor and no tail. น vs ม: ม has a second loop at its bottom-left.", bridge: "Lao name word: ນົກ (bird)." },
-  { id: "g-mo", level: 2, tier: "glyph", th: "ม", lo: "ມ", thRoman: "m · maw máa", loRoman: "m · mo maeo", meaning: "m sound · horse (ม้า)", accept: ["m", "mo", "mor", "maw", "horse", "cat"], ttsTh: "มอ ม้า", ttsLo: "มอ แมว", cls: "low", tone: ["mid"],
+  { id: "g-mo", level: 2, tier: "glyph", th: "ม", lo: "ມ", thRoman: "m · mɔɔ máa", loRoman: "m · mo maeo", meaning: "m sound · horse (ม้า)", accept: ["m", "mo", "mor", "maw", "horse", "cat"], ttsTh: "มอ ม้า", ttsLo: "มอ แมว", cls: "low", tone: ["mid"],
     loop: "Two loops: one at top-left, one tucked in at bottom-left.", mnemonic: "A horse (ม้า) with a saddle loop and a stirrup loop.", street: "Loopless ม is a sharp-cornered u with a small notch.", trap: "ม vs น vs บ: count the loops and check the tail.", bridge: "Lao name word: ແມວ (cat)." },
   { id: "s-khaa", level: 2, tier: "syllable", th: "ขา", lo: "ຂາ", thRoman: "khǎa", loRoman: "khaa", meaning: "leg", accept: ["khaa", "kha", "leg"], ttsTh: "ขา", ttsLo: "ขา", tone: ["rising"], parts: { cls: "high", live: true, long: true, mark: "none" },
     mnemonic: "A Sky Naga lifts its leg: no mark, live syllable, so the voice rises.", trap: "Same sound as คา but High class: it rises." },
@@ -718,13 +825,13 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "Come along at a calm Mid tone.", trap: "Part of the minimal triplet มา (come) · ม้า (horse) · หมา (dog)." },
 
   // ---------------- Level 3: The Mekong Bridge ----------------
-  { id: "g-pho", level: 3, tier: "glyph", th: "ผ", lo: "ຜ", thRoman: "ph · phǎw phʉ̂ng", loRoman: "ph · pho pheung", meaning: "ph sound · bee (ผึ้ง)", accept: ["ph", "p", "pho", "phor", "phaw", "bee"], ttsTh: "ผอ ผึ้ง", ttsLo: "ผอ เผิ้ง", cls: "high", tone: ["rising"],
+  { id: "g-pho", level: 3, tier: "glyph", th: "ผ", lo: "ຜ", thRoman: "ph · phɔ̌ɔ phʉ̂ng", loRoman: "ph · pho pheung", meaning: "ph sound · bee (ผึ้ง)", accept: ["ph", "p", "pho", "phor", "phaw", "bee"], ttsTh: "ผอ ผึ้ง", ttsLo: "ผอ เผิ้ง", cls: "high", tone: ["rising"],
     loop: "Head loop top-left. Down the left wall, up to a LOW inner peak, down, then up the right wall.", mnemonic: "A bee (ผึ้ง) buzzing low over the flowers: the inner peak stays low.", street: "Loopless ผ looks like a W whose middle stops halfway.", trap: "ผ vs พ: พ's inner peak climbs all the way to the top. Add a tall tail and you get ฝ / ฟ." },
-  { id: "g-pho2", level: 3, tier: "glyph", th: "พ", lo: "ພ", thRoman: "ph · phaw phaan", loRoman: "ph · pho phu", meaning: "ph sound · offering tray (พาน)", accept: ["ph", "p", "pho", "phor", "phaw", "tray", "mountain"], ttsTh: "พอ พาน", ttsLo: "พอ พู", cls: "low", tone: ["mid"],
+  { id: "g-pho2", level: 3, tier: "glyph", th: "พ", lo: "ພ", thRoman: "ph · phɔɔ phaan", loRoman: "ph · pho phu", meaning: "ph sound · offering tray (พาน)", accept: ["ph", "p", "pho", "phor", "phaw", "tray", "mountain"], ttsTh: "พอ พาน", ttsLo: "พอ พู", cls: "low", tone: ["mid"],
     loop: "Head loop top-left. Same path as ผ, but the inner peak reaches the full height, like a W.", mnemonic: "The offering tray (พาน) is stacked tall to the top.", street: "Loopless พ is a clean W.", trap: "ผ (high, low peak) vs พ (low class, tall peak).", bridge: "Lao name word: ພູ (mountain)." },
-  { id: "g-ro", level: 3, tier: "glyph", th: "ร", lo: "ຮ", thRoman: "r · raw rʉa", loRoman: "h · ho heuan", meaning: "Thai r ↔ Lao h", accept: ["r", "h", "ro", "ror", "raw", "boat", "house"], ttsTh: "รอ เรือ", ttsLo: "ฮอ เฮือน", cls: "low", tone: ["mid"],
+  { id: "g-ro", level: 3, tier: "glyph", th: "ร", lo: "ຮ", thRoman: "r · rɔɔ rʉa", loRoman: "h · ho heuan", meaning: "Thai r ↔ Lao h", accept: ["r", "h", "ro", "ror", "raw", "boat", "house"], ttsTh: "รอ เรือ", ttsLo: "ฮอ เฮือน", cls: "low", tone: ["mid"],
     loop: "Thai ร: loop top-right, then down the hook. Lao ຮ: loop and an open belly.", mnemonic: "The boat (เรือ) crosses the Mekong and becomes a house (ເຮືອນ): r turns into h.", street: "Loopless ร looks like a 5 without its top bar.", trap: "Thai ร vs ธ vs ว.", bridge: "Native Thai ร usually becomes Lao ຮ (รัก ↔ ຮັກ), but often ລ in other words (รถ ↔ ລົດ). Lao has ຣ too, used mostly for names and loans." },
-  { id: "g-lo", level: 3, tier: "glyph", th: "ล", lo: "ລ", thRoman: "l · law ling", loRoman: "l · lo ling", meaning: "l sound · monkey (ลิง)", accept: ["l", "lo", "lor", "law", "monkey"], ttsTh: "ลอ ลิง", ttsLo: "ลอ ลีง", cls: "low", tone: ["mid"],
+  { id: "g-lo", level: 3, tier: "glyph", th: "ล", lo: "ລ", thRoman: "l · lɔɔ ling", loRoman: "l · lo ling", meaning: "l sound · monkey (ลิง)", accept: ["l", "lo", "lor", "law", "monkey"], ttsTh: "ลอ ลิง", ttsLo: "ลอ ลีง", cls: "low", tone: ["mid"],
     loop: "Loop low on the left, round over the top, and a short drop on the right.", mnemonic: "The monkey (ลิง) swings round the branch.", street: "Loopless ล and ส can blur; ส keeps a top-right flick.", trap: "ล vs ส vs ศ.", bridge: "Lao name word: ລີງ (monkey), same word." },
   { id: "s-maa-r", level: 3, tier: "syllable", th: "หมา", lo: "ໝາ", thRoman: "mǎa", loRoman: "maa", meaning: "dog", accept: ["maa", "ma", "dog"], ttsTh: "หมา", ttsLo: "หมา", tone: ["rising"], parts: { cls: "low", live: true, long: true, mark: "none", hn: true },
     mnemonic: "The silent Naga ห lifts ม into the sky: the dog's howl rises.", trap: "Completes the triplet: มา (Mid, come) · ม้า (High, horse) · หมา (Rising, dog).", bridge: "Lao writes ຫ + ມ as the single letter ໝ." },
@@ -732,7 +839,7 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "Shivering, your voice rises: nǎaw.", trap: "ห is silent; it only changes the tone.", bridge: "Lao writes ຫ + ນ as the single letter ໜ." },
   { id: "v-hello", level: 3, tier: "vocab", th: "สวัสดี", lo: "ສະບາຍດີ", thRoman: "sà-wàt-dii", loRoman: "sabaidee", meaning: "hello", accept: ["sawatdee", "sawasdee", "sawatdii", "sabaidee", "sabaidii", "hello", "hi"], ttsTh: "สวัสดี", ttsLo: "สะบายดี", tone: ["low", "low", "mid"],
     mnemonic: "Thai greets with สวัสดี; Lao greets with ສະບາຍດີ.", trap: "Thai สบายดี means 'I'm fine', not 'hello'.", bridge: "Different greeting words across the river; ສະບາຍດີ is spelled phonetically (ສະ for Thai ส-)." },
-  { id: "v-thanks", level: 3, tier: "vocab", th: "ขอบคุณ", lo: "ຂອບໃຈ", thRoman: "khàawp-khun", loRoman: "khop jai", meaning: "thank you", accept: ["khopkhun", "khobkhun", "kopkun", "khawpkhun", "khopjai", "khobjai", "khopchai", "thankyou", "thanks"], ttsTh: "ขอบคุณ", ttsLo: "ขอบใจ", tone: ["low", "mid"],
+  { id: "v-thanks", level: 3, tier: "vocab", th: "ขอบคุณ", lo: "ຂອບໃຈ", thRoman: "khɔ̀ɔp-khun", loRoman: "khop jai", meaning: "thank you", accept: ["khopkhun", "khobkhun", "kopkun", "khawpkhun", "khopjai", "khobjai", "khopchai", "thankyou", "thanks"], ttsTh: "ขอบคุณ", ttsLo: "ขอบใจ", tone: ["low", "mid"],
     mnemonic: "Thai thanks with ขอบคุณ; Lao uses ຂອບໃຈ.", trap: "In Thai, ขอบใจ is casual, said to someone younger. In Lao, ຂອບໃຈ is the normal polite thanks.", bridge: "Same root ขอบ / ຂອບ, different second word." },
   { id: "v-saep", level: 3, tier: "vocab", th: "แซ่บ", lo: "ແຊບ", thRoman: "sɛ̂ɛp", loRoman: "xaep", meaning: "delicious (spicy-tasty)", accept: ["saep", "saeb", "zaep", "sep", "xaep", "xep", "delicious", "tasty", "yummy"], ttsTh: "แซ่บ", ttsLo: "แซบ", tone: ["falling"], parts: { cls: "low", live: false, long: true, mark: "ek" },
     mnemonic: "An Isan/Lao word that Bangkok borrowed: Low + Mai Ek falls.", trap: "Thai adds Mai Ek to match its tone rules; Lao ແຊບ needs no mark.", bridge: "Lao ແຊບ uses no tone mark; the Thai borrowing adds one." },
@@ -847,8 +954,8 @@ const CURRICULUM = withScriptSigns([
   { id: "v-forbid", level: 7, tier: "vocab", th: "ห้าม", lo: "ຫ້າມ", thRoman: "hâam", loRoman: "ham", meaning: "forbidden / do not", accept: ["haam", "ham", "forbidden", "donot", "no", "prohibited"], ttsTh: "ห้าม", ttsLo: "ห้าม", tone: ["falling"], parts: { cls: "high", live: true, long: true, mark: "tho" },
     mnemonic: "High + Mai Tho falls like a barrier: ห้าม!", trap: "ห้าม + verb = no ...ing: ห้ามสูบบุหรี่, no smoking.", bridge: "Same in Lao: ຫ້າມ." },
   // Level 8: Particles and Politeness.
-  { id: "p-khrap", level: 8, tier: "vocab", th: "ครับ", lo: "ເຈົ້າ", thRoman: "kráp", loRoman: "jao", meaning: "polite particle (male speaker)", accept: ["khrap", "krap", "khap", "kap", "polite", "politemale", "yes"], ttsTh: "ครับ", ttsLo: "เจ้า", tone: ["high"], parts: { cls: "low", live: false, long: false, mark: "none" },
-    mnemonic: "Low class + short dead syllable = High: the River Spirit bows with a bright, clipped kráp.", trap: "Said by men at the end of a sentence; in speech the r often drops: kháp.", bridge: "Lao uses ເຈົ້າ (jao) for both men and women, as a polite yes and at the end of sentences." },
+  { id: "p-khrap", level: 8, tier: "vocab", th: "ครับ", lo: "ເຈົ້າ", thRoman: "khráp", loRoman: "jao", meaning: "polite particle (male speaker)", accept: ["khrap", "krap", "khap", "kap", "polite", "politemale", "yes"], ttsTh: "ครับ", ttsLo: "เจ้า", tone: ["high"], parts: { cls: "low", live: false, long: false, mark: "none" },
+    mnemonic: "Low class + short dead syllable = High: the River Spirit bows with a bright, clipped khráp.", trap: "Said by men at the end of a sentence; in speech the r often drops: kháp.", bridge: "Lao uses ເຈົ້າ (jao) for both men and women, as a polite yes and at the end of sentences." },
   { id: "p-kha", level: 8, tier: "vocab", th: "ค่ะ", lo: "ເຈົ້າ", thRoman: "khâ", loRoman: "jao", meaning: "polite particle (female speaker, statements)", accept: ["kha", "ka", "polite", "politefemale", "yes"], ttsTh: "ค่ะ", ttsLo: "เจ้า", tone: ["falling"], parts: { cls: "low", live: false, long: false, mark: "ek" },
     mnemonic: "Low class + Mai Ek = Falling: ค่ะ settles the sentence down.", trap: "ค่ะ (falling) closes statements; คะ (high) asks questions. One small mark changes the job.", bridge: "Lao: ເຈົ້າ for everyone." },
   { id: "p-kha-q", level: 8, tier: "vocab", th: "คะ", lo: "ເຈົ້າ", thRoman: "khá", loRoman: "jao", meaning: "polite particle (female speaker, questions)", accept: ["kha", "ka", "polite", "question", "politequestion"], ttsTh: "คะ", ttsLo: "เจ้า", tone: ["high"], parts: { cls: "low", live: false, long: false, mark: "none" },
@@ -873,48 +980,48 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "Low class + live = Mid: neutral and polite.", trap: "Also a title before first names: คุณจอช.", bridge: "Lao uses ທ່ານ (than) formally and ເຈົ້າ (jao) everyday." },
   // ---------------- Missing letters, added to the levels they belong in ----------------
   // Level 2: the high/low partners not covered yet.
-  { id: "g-tho-thung", level: 2, tier: "glyph", th: "ถ", lo: "ຖ", thRoman: "th · thǎw thǔng", loRoman: "th · tho thong", meaning: "th sound · bag (ถุง)", accept: ["th", "t", "tho", "thor", "thaw", "bag"], ttsTh: "ถอ ถุง", ttsLo: "ถอ ถง", cls: "high", tone: ["rising"],
+  { id: "g-tho-thung", level: 2, tier: "glyph", th: "ถ", lo: "ຖ", thRoman: "th · thɔ̌ɔ thǔng", loRoman: "th · tho thong", meaning: "th sound · bag (ถุง)", accept: ["th", "t", "tho", "thor", "thaw", "bag"], ttsTh: "ถอ ถุง", ttsLo: "ถอ ถง", cls: "high", tone: ["rising"],
     loop: "Like ก with a loop at its bottom-left foot. Start at the foot loop, climb the left wall, arch over and drop the right leg.", mnemonic: "A Sky Naga with a bag (ถุง) tied to its foot. High class, so its name rises.", street: "Street fonts shrink the foot loop to a hook, but it is still what separates ถ from ก.", trap: "ถ vs ก: only ถ has the foot loop. ถ (high) and ท (low) both say th.", bridge: "Lao ຖ, also high class." },
-  { id: "g-fo-fa", level: 2, tier: "glyph", th: "ฝ", lo: "ຝ", thRoman: "f · fǎw fǎa", loRoman: "f · fo fon", meaning: "f sound · lid (ฝา)", accept: ["f", "fo", "for", "faw", "lid"], ttsTh: "ฝอ ฝา", ttsLo: "ฝอ ฝน", cls: "high", tone: ["rising"],
+  { id: "g-fo-fa", level: 2, tier: "glyph", th: "ฝ", lo: "ຝ", thRoman: "f · fɔ̌ɔ fǎa", loRoman: "f · fo fon", meaning: "f sound · lid (ฝา)", accept: ["f", "fo", "for", "faw", "lid"], ttsTh: "ฝอ ฝา", ttsLo: "ฝอ ฝน", cls: "high", tone: ["rising"],
     loop: "The body of ผ plus a tall tail on the right. Start at the head loop.", mnemonic: "ผ grows a tall antenna to hold up the lid (ฝา).", street: "The tall right tail survives in every street font.", trap: "ฝ vs ฟ: both have the tall tail. ฝ has the low inner peak of ผ, ฟ the full-height peak of พ.", bridge: "Lao ຝ, high class: ຝົນ (rain)." },
-  { id: "g-so-so", level: 2, tier: "glyph", th: "ซ", lo: "ຊ", thRoman: "s · saw sôo", loRoman: "s · so sang", meaning: "s sound · chain (โซ่)", accept: ["s", "so", "sor", "saw", "chain"], ttsTh: "ซอ โซ่", ttsLo: "ซอ ซ้าง", cls: "low", tone: ["mid"],
+  { id: "g-so-so", level: 2, tier: "glyph", th: "ซ", lo: "ຊ", thRoman: "s · sɔɔ sôo", loRoman: "s · so sang", meaning: "s sound · chain (โซ่)", accept: ["s", "so", "sor", "saw", "chain"], ttsTh: "ซอ โซ่", ttsLo: "ซอ ซ้าง", cls: "low", tone: ["mid"],
     loop: "ช with a second notch on the left shoulder. Start at the head loop.", mnemonic: "A River Spirit drags a chain (โซ่): the low-class s, partner of high ส.", street: "Notches on both shoulders mark ซ.", trap: "ซ vs ช: ซ has notches on both shoulders. ซ (low) and ส (high) share the s sound but not the tone rules.", bridge: "Lao ຊ covers both Thai ช and ซ, and is said s in Vientiane." },
-  { id: "g-ho-nokhuuk", level: 2, tier: "glyph", th: "ฮ", lo: "ຮ", thRoman: "h · haw nók-hûuk", loRoman: "h · ho huean", meaning: "h sound · owl (นกฮูก)", accept: ["h", "ho", "hor", "haw", "owl"], ttsTh: "ฮอ นกฮูก", ttsLo: "ฮอ เฮือน", cls: "low", tone: ["mid"],
+  { id: "g-ho-nokhuuk", level: 2, tier: "glyph", th: "ฮ", lo: "ຮ", thRoman: "h · hɔɔ nók-hûuk", loRoman: "h · ho huean", meaning: "h sound · owl (นกฮูก)", accept: ["h", "ho", "hor", "haw", "owl"], ttsTh: "ฮอ นกฮูก", ttsLo: "ฮอ เฮือน", cls: "low", tone: ["mid"],
     loop: "Like อ with a notch in the top right. Start at the head loop inside.", mnemonic: "The owl (นกฮูก) is the River Spirits' h: low class, partner of high ห.", street: "The notch at the top is what separates ฮ from อ.", trap: "ฮ vs อ: look for the notch. ห (high) also leads other letters; ฮ never does.", bridge: "Lao ຮ is far more common: native Thai ร often becomes ຮ (รัก → ຮັກ)." },
-  { id: "g-tho-thahaan", level: 2, tier: "glyph", th: "ท", lo: "ທ", thRoman: "th · thaw thá-hǎan", loRoman: "th · tho thung", meaning: "th sound · soldier (ทหาร)", accept: ["th", "t", "tho", "thor", "thaw", "soldier"], ttsTh: "ทอ ทหาร", ttsLo: "ทอ ทุง", cls: "low", tone: ["mid"],
+  { id: "g-tho-thahaan", level: 2, tier: "glyph", th: "ท", lo: "ທ", thRoman: "th · thɔɔ thá-hǎan", loRoman: "th · tho thung", meaning: "th sound · soldier (ทหาร)", accept: ["th", "t", "tho", "thor", "thaw", "soldier"], ttsTh: "ทอ ทหาร", ttsLo: "ทอ ทุง", cls: "low", tone: ["mid"],
     loop: "Head loop top-left, down the left wall, up to a notch in the middle, down again and up the right wall.", mnemonic: "A soldier (ทหาร) of the River Spirits: the low-class th, partner of high ถ.", street: "The middle notch is the key; without it the letter reads as ห.", trap: "ท vs ห: ห's right side flicks out at the bottom; ท's middle dips. ท (low) and ถ (high) both say th.", bridge: "Lao ທ: ທາງ (way)." },
-  { id: "g-fo-fan", level: 2, tier: "glyph", th: "ฟ", lo: "ຟ", thRoman: "f · faw fan", loRoman: "f · fo fai", meaning: "f sound · tooth (ฟัน)", accept: ["f", "fo", "for", "faw", "tooth", "teeth"], ttsTh: "ฟอ ฟัน", ttsLo: "ฟอ ไฟ", cls: "low", tone: ["mid"],
+  { id: "g-fo-fan", level: 2, tier: "glyph", th: "ฟ", lo: "ຟ", thRoman: "f · fɔɔ fan", loRoman: "f · fo fai", meaning: "f sound · tooth (ฟัน)", accept: ["f", "fo", "for", "faw", "tooth", "teeth"], ttsTh: "ฟอ ฟัน", ttsLo: "ฟอ ไฟ", cls: "low", tone: ["mid"],
     loop: "The body of พ plus a tall tail on the right. Start at the head loop.", mnemonic: "พ grows a tall tooth (ฟัน): the low-class f.", street: "The tall right tail survives in street fonts.", trap: "ฟ vs ฝ: ฟ has the full-height inner peak of พ; ฝ has the low peak of ผ.", bridge: "Lao ຟ: ໄຟ (fire)." },
   // Level 3: the sonorants, nearly identical across the Mekong.
-  { id: "g-ngo", level: 3, tier: "glyph", th: "ง", lo: "ງ", thRoman: "ng · ngaw nguu", loRoman: "ng · ngo ngua", meaning: "ng sound · snake (งู)", accept: ["ng", "ngo", "ngor", "ngaw", "snake"], ttsTh: "งอ งู", ttsLo: "งอ งัว", cls: "low", tone: ["mid"],
+  { id: "g-ngo", level: 3, tier: "glyph", th: "ง", lo: "ງ", thRoman: "ng · ngɔɔ nguu", loRoman: "ng · ngo ngua", meaning: "ng sound · snake (งู)", accept: ["ng", "ngo", "ngor", "ngaw", "snake"], ttsTh: "งอ งู", ttsLo: "งอ งัว", cls: "low", tone: ["mid"],
     loop: "Start at the small head loop at the bottom left and sweep up and round to the right.", mnemonic: "A coiled snake (งู) ready to strike.", street: "Street fonts reduce it to a single hook.", trap: "ง vs จ: จ curls back over its own body; ง does not. ng can start a word: งู (nguu).", bridge: "Lao ງ looks almost the same: ງູ (snake), ງົວ (cow)." },
-  { id: "g-yo", level: 3, tier: "glyph", th: "ย", lo: "ຍ", thRoman: "y · yaw yák", loRoman: "ny · nyo nyung", meaning: "y sound · giant (ยักษ์)", accept: ["y", "yo", "yor", "yaw", "giant"], ttsTh: "ยอ ยักษ์", ttsLo: "ยอ ยุง", cls: "low", tone: ["mid"],
+  { id: "g-yo", level: 3, tier: "glyph", th: "ย", lo: "ຍ", thRoman: "y · yɔɔ yák", loRoman: "ny · nyo nyung", meaning: "y sound · giant (ยักษ์)", accept: ["y", "yo", "yor", "yaw", "giant"], ttsTh: "ยอ ยักษ์", ttsLo: "ยอ ยุง", cls: "low", tone: ["mid"],
     loop: "Head loop top-left, down the left wall, round the bottom and up the right wall, finishing with a small curl on top.", mnemonic: "A giant (ยักษ์) guarding the temple gate.", street: "Look for the little curl at the top right.", trap: "ย vs บ: บ's right wall goes straight up with no curl. ย also writes vowels: เ◌ีย, ◌ัย.", bridge: "Lao ຍ is nasal ny (ຍຸງ, mosquito) and stands for both Thai ย and ญ; plain y in Lao is ຢ." },
-  { id: "g-wo", level: 3, tier: "glyph", th: "ว", lo: "ວ", thRoman: "w · waw wɛ̌ɛn", loRoman: "w · wo wi", meaning: "w sound · ring (แหวน)", accept: ["w", "wo", "wor", "waw", "ring"], ttsTh: "วอ แหวน", ttsLo: "วอ วี", cls: "low", tone: ["mid"],
+  { id: "g-wo", level: 3, tier: "glyph", th: "ว", lo: "ວ", thRoman: "w · wɔɔ wɛ̌ɛn", loRoman: "w · wo wi", meaning: "w sound · ring (แหวน)", accept: ["w", "wo", "wor", "waw", "ring"], ttsTh: "วอ แหวน", ttsLo: "วอ วี", cls: "low", tone: ["mid"],
     loop: "One hooked stroke: start at the head loop at the lower right and curve up and over to the left.", mnemonic: "A ring (แหวน) slipping off a finger.", street: "Loopless ว is a plain hook, easy to misread as ร.", trap: "ว vs ร: ร has a notch on its top left; ว is smooth. ว also writes the vowel ◌ัว and the final -w (ขาว).", bridge: "Lao ວ does the same three jobs: consonant, vowel ◌ົວ, final -w." },
-  { id: "g-yo-ying", level: 3, tier: "glyph", th: "ญ", lo: "ຍ", thRoman: "y · yaw yǐng", loRoman: "ny · nyo nyung", meaning: "y sound · woman (หญิง)", accept: ["y", "yo", "yor", "yaw", "woman"], ttsTh: "ญอ หญิง", ttsLo: "ยอ ยุง", cls: "low", tone: ["mid"],
+  { id: "g-yo-ying", level: 3, tier: "glyph", th: "ญ", lo: "ຍ", thRoman: "y · yɔɔ yǐng", loRoman: "ny · nyo nyung", meaning: "y sound · woman (หญิง)", accept: ["y", "yo", "yor", "yaw", "woman"], ttsTh: "ญอ หญิง", ttsLo: "ยอ ยุง", cls: "low", tone: ["mid"],
     loop: "Like ย with an extra tail tucked underneath. Start at the head loop.", mnemonic: "A woman (หญิง) with a long skirt trailing below.", street: "Seen in ใหญ่ (big) and ผู้หญิง (women) on every toilet door.", trap: "ญ vs ย: only ญ has the tail underneath. As a final it says -n.", bridge: "Lao ຍ (ny) covers both ย and ญ: ໃຫຍ່ (big)." },
   // Level 4: Sanskrit letters that end so many words in -t or -s.
-  { id: "g-so-sala", level: 4, tier: "glyph", th: "ศ", lo: "ສ", thRoman: "s · sǎw sǎa-laa", loRoman: "s · so suea", meaning: "s sound · pavilion (ศาลา)", accept: ["s", "so", "sor", "saw", "pavilion"], ttsTh: "ศอ ศาลา", ttsLo: "สอ เสือ", cls: "high", tone: ["rising"],
+  { id: "g-so-sala", level: 4, tier: "glyph", th: "ศ", lo: "ສ", thRoman: "s · sɔ̌ɔ sǎa-laa", loRoman: "s · so suea", meaning: "s sound · pavilion (ศาลา)", accept: ["s", "so", "sor", "saw", "pavilion"], ttsTh: "ศอ ศาลา", ttsLo: "สอ เสือ", cls: "high", tone: ["rising"],
     loop: "Start at the head loop and finish with the small flag on the right shoulder.", mnemonic: "A pavilion (ศาลา) flying a little flag.", street: "The flag on the right shoulder is the tell.", trap: "ศ, ษ and ส all say s and are all high class. As finals ศ and ษ say -t: ประเทศ (prà-thêet).", bridge: "Lao merged all three into ສ: ປະເທດ." },
-  { id: "g-so-ruesi", level: 4, tier: "glyph", th: "ษ", lo: "ສ", thRoman: "s · sǎw rʉʉ-sǐi", loRoman: "s · so suea", meaning: "s sound · hermit (ฤๅษี)", accept: ["s", "so", "sor", "saw", "hermit"], ttsTh: "สอ ฤๅษี", ttsLo: "สอ เสือ", cls: "high", tone: ["rising"],
+  { id: "g-so-ruesi", level: 4, tier: "glyph", th: "ษ", lo: "ສ", thRoman: "s · sɔ̌ɔ rʉʉ-sǐi", loRoman: "s · so suea", meaning: "s sound · hermit (ฤๅษี)", accept: ["s", "so", "sor", "saw", "hermit"], ttsTh: "สอ ฤๅษี", ttsLo: "สอ เสือ", cls: "high", tone: ["rising"],
     loop: "Start at the head loop; learn it by its silhouette beside ศ and ส.", mnemonic: "A hermit (ฤๅษี) meditating in Sanskrit words such as ภาษา (language).", street: "Mostly met in formal words: ภาษา, ษ in กษัตริย์ (king).", trap: "Final ษ says -t: โทษ (thôot).", bridge: "Lao writes ສ: ພາສາ." },
-  { id: "g-tho-thong", level: 4, tier: "glyph", th: "ธ", lo: "ທ", thRoman: "th · thaw thoŋ", loRoman: "th · tho thung", meaning: "th sound · flag (ธง)", accept: ["th", "t", "tho", "thor", "thaw", "flag"], ttsTh: "ธอ ธง", ttsLo: "ทอ ทุง", cls: "low", tone: ["mid"],
+  { id: "g-tho-thong", level: 4, tier: "glyph", th: "ธ", lo: "ທ", thRoman: "th · thɔɔ thong", loRoman: "th · tho thung", meaning: "th sound · flag (ธง)", accept: ["th", "t", "tho", "thor", "thaw", "flag"], ttsTh: "ธอ ธง", ttsLo: "ทอ ทุง", cls: "low", tone: ["mid"],
     loop: "Start at the head loop; the small bump at the top left is the flag on its pole.", mnemonic: "A flag (ธง) on a pole.", street: "Keep an eye on the top-left bump; without it the letter reads like ร.", trap: "Final ธ says -t: พุทธ (phút). ธ, ท and ฑ, ฒ are all low-class th.", bridge: "Lao writes ທ: ທຸງ (flag)." },
-  { id: "g-cho-ching", level: 4, tier: "glyph", th: "ฉ", lo: "ສ", thRoman: "ch · chǎw chìng", loRoman: "s · so suea", meaning: "ch sound · cymbals (ฉิ่ง)", accept: ["ch", "cho", "chor", "chaw", "cymbals"], ttsTh: "ฉอ ฉิ่ง", ttsLo: "สอ เสือ", cls: "high", tone: ["rising"],
+  { id: "g-cho-ching", level: 4, tier: "glyph", th: "ฉ", lo: "ສ", thRoman: "ch · chɔ̌ɔ chìng", loRoman: "s · so suea", meaning: "ch sound · cymbals (ฉิ่ง)", accept: ["ch", "cho", "chor", "chaw", "cymbals"], ttsTh: "ฉอ ฉิ่ง", ttsLo: "สอ เสือ", cls: "high", tone: ["rising"],
     loop: "Curl like จ from the head loop, then add the small tail at the bottom right.", mnemonic: "Cymbals (ฉิ่ง) crash high: the high-class ch, partner of low ช.", street: "The extra tail is what separates ฉ from จ.", trap: "ฉ vs จ: ฉ has the tail. ฉ (high) and ช (low) both say ch.", bridge: "Lao has no ฉ; those Thai words use ສ or ຊ in Lao." },
-  { id: "g-pho-samphao", level: 4, tier: "glyph", th: "ภ", lo: "ພ", thRoman: "ph · phaw sǎm-phao", loRoman: "ph · pho phu", meaning: "ph sound · junk boat (สำเภา)", accept: ["ph", "p", "pho", "phor", "phaw", "boat", "junk"], ttsTh: "ภอ สำเภา", ttsLo: "พอ พู", cls: "low", tone: ["mid"],
+  { id: "g-pho-samphao", level: 4, tier: "glyph", th: "ภ", lo: "ພ", thRoman: "ph · phɔɔ sǎm-phao", loRoman: "ph · pho phu", meaning: "ph sound · junk boat (สำเภา)", accept: ["ph", "p", "pho", "phor", "phaw", "boat", "junk"], ttsTh: "ภอ สำเภา", ttsLo: "พอ พู", cls: "low", tone: ["mid"],
     loop: "Like ถ but with the foot loop on the right. Start at the head loop.", mnemonic: "A junk boat (สำเภา) with its anchor hanging on the right.", street: "In ภาษา (language) and ภาพ (picture).", trap: "ภ vs ถ: the loop at the foot is on opposite sides. As a final ภ says -p.", bridge: "Lao writes ພ: ພາສາ." },
-  { id: "g-no-nen", level: 4, tier: "glyph", th: "ณ", lo: "ນ", thRoman: "n · naw neen", loRoman: "n · no nok", meaning: "n sound · novice monk (เณร)", accept: ["n", "no", "nor", "naw", "novice"], ttsTh: "ณอ เณร", ttsLo: "นอ นก", cls: "low", tone: ["mid"],
+  { id: "g-no-nen", level: 4, tier: "glyph", th: "ณ", lo: "ນ", thRoman: "n · nɔɔ neen", loRoman: "n · no nok", meaning: "n sound · novice monk (เณร)", accept: ["n", "no", "nor", "naw", "novice"], ttsTh: "ณอ เณร", ttsLo: "นอ นก", cls: "low", tone: ["mid"],
     loop: "Start at the head loop; the extra loop on the right is the novice's robe.", mnemonic: "A novice monk (เณร), as in คุณ.", street: "Mostly in Sanskrit loans and in คุณ.", trap: "Final ณ says -n: คุณ (khun).", bridge: "Lao writes ນ: ຄຸນ." },
   // Level 5: the vowel patterns that were missing.
-  { id: "s-lung", level: 5, tier: "syllable", th: "ลุง", lo: "ລຸງ", thRoman: "luŋ", loRoman: "lung", meaning: "uncle (parent's older brother)", accept: ["lung", "loong", "uncle"], ttsTh: "ลุง", ttsLo: "ลุง", tone: ["mid"], parts: { cls: "low", live: true, long: false, mark: "none" },
+  { id: "s-lung", level: 5, tier: "syllable", th: "ลุง", lo: "ລຸງ", thRoman: "lung", loRoman: "lung", meaning: "uncle (parent's older brother)", accept: ["lung", "loong", "uncle"], ttsTh: "ลุง", ttsLo: "ลุง", tone: ["mid"], parts: { cls: "low", live: true, long: false, mark: "none" },
     mnemonic: "◌ุ hangs below the letter: a short u.", trap: "◌ุ (short u) vs ◌ู (long uu): ◌ู has the extra tail." },
-  { id: "s-thueng", level: 5, tier: "syllable", th: "ถึง", lo: "ເຖິງ", thRoman: "thʉ̌ŋ", loRoman: "thueng", meaning: "arrive / reach", accept: ["thueng", "thung", "tueng", "teung", "arrive", "reach"], ttsTh: "ถึง", ttsLo: "ถึง", tone: ["rising"], parts: { cls: "high", live: true, long: false, mark: "none" },
+  { id: "s-thueng", level: 5, tier: "syllable", th: "ถึง", lo: "ເຖິງ", thRoman: "thʉ̌ng", loRoman: "thueng", meaning: "arrive / reach", accept: ["thueng", "thung", "tueng", "teung", "arrive", "reach"], ttsTh: "ถึง", ttsLo: "ถึง", tone: ["rising"], parts: { cls: "high", live: true, long: false, mark: "none" },
     mnemonic: "◌ึ is ◌ิ with a tail: short ue, an unrounded u.", trap: "◌ึ (short) vs ◌ื (long, with two ticks).", bridge: "Lao writes this vowel ເ◌ິ: ເຖິງ." },
   { id: "s-rian", level: 5, tier: "syllable", th: "เรียน", lo: "ຮຽນ", thRoman: "rian", loRoman: "hian", meaning: "study / learn", accept: ["rian", "rien", "lian", "study", "learn"], ttsTh: "เรียน", ttsLo: "เฮียน", tone: ["mid"], parts: { cls: "low", live: true, long: true, mark: "none" },
     mnemonic: "เ◌ีย wraps three ways: in front, on top and behind.", trap: "The ย here belongs to the vowel; there is no y sound.", bridge: "Lao squeezes เ◌ีย into ◌ຽ, and Thai ร becomes ຮ: ຮຽນ." },
-  { id: "s-khao", level: 5, tier: "syllable", th: "เขา", lo: "ເຂົາ", thRoman: "khǎw", loRoman: "khao", meaning: "he / she / they (also: horn)", accept: ["khao", "kao", "khaw", "he", "she", "they", "horn"], ttsTh: "เขา", ttsLo: "เขา", tone: ["rising"], parts: { cls: "high", live: true, long: false, mark: "none" },
+  { id: "s-khao", level: 5, tier: "syllable", th: "เขา", lo: "ເຂົາ", thRoman: "khǎo", loRoman: "khao", meaning: "he / she / they (also: horn)", accept: ["khao", "kao", "khaw", "he", "she", "they", "horn"], ttsTh: "เขา", ttsLo: "เขา", tone: ["rising"], parts: { cls: "high", live: true, long: false, mark: "none" },
     mnemonic: "เ◌า: front and behind together make -ao.", trap: "เขา (he, rising) vs เข้า (enter, falling): one mark apart.", bridge: "Lao ເຂົາ adds ◌ົ inside the frame." },
   { id: "s-kho", level: 5, tier: "syllable", th: "ขอ", lo: "ຂໍ", thRoman: "khɔ̌ɔ", loRoman: "kho", meaning: "ask for / may I", accept: ["kho", "khaw", "kor", "ko", "askfor", "please", "mayi"], ttsTh: "ขอ", ttsLo: "ขอ", tone: ["rising"], parts: { cls: "high", live: true, long: true, mark: "none" },
     mnemonic: "The open long ɔɔ vowel is written with อ after the consonant.", trap: "Here อ is a vowel, not a consonant.", bridge: "Lao writes this vowel as ◌ໍ on top: ຂໍ." },
@@ -931,24 +1038,24 @@ const CURRICULUM = withScriptSigns([
     mnemonic: "๑ with a tall stem: 7 stands up.", trap: "๗ (7) vs ๑ (1): only 7 has the tall stem." },
   { id: "n-8", level: 7, tier: "glyph", th: "๘", lo: "໘", thRoman: "pɛ̀ɛt · 8", loRoman: "paet · 8", meaning: "8 (eight)", accept: ["8", "eight", "paet", "pet"], ttsTh: "แปด", ttsLo: "แปด", tone: ["low"],
     mnemonic: "A loop with a raised flag, like a fancy 8.", trap: "๘ (8) vs ๙ (9): 9's tail swings over the top.", street: "On menus: ๘๐ บาท." },
-  { id: "n-9", level: 7, tier: "glyph", th: "๙", lo: "໙", thRoman: "kâw · 9", loRoman: "kao · 9", meaning: "9 (nine)", accept: ["9", "nine", "kao", "gao"], ttsTh: "เก้า", ttsLo: "เก้า", tone: ["falling"],
+  { id: "n-9", level: 7, tier: "glyph", th: "๙", lo: "໙", thRoman: "kâo · 9", loRoman: "kao · 9", meaning: "9 (nine)", accept: ["9", "nine", "kao", "gao"], ttsTh: "เก้า", ttsLo: "เก้า", tone: ["falling"],
     mnemonic: "Nine is the lucky number (เก้า sounds like ก้าว, step forward).", trap: "๙ (9) vs ๘ (8): watch the tail over the top." },
   // Level 9: Royal and Rare Letters.
-  { id: "g-kho-rakhang", level: 9, tier: "glyph", th: "ฆ", lo: "ຄ", thRoman: "kh · khaw rá-khaŋ", loRoman: "kh · kho khuai", meaning: "kh sound · temple bell (ระฆัง)", accept: ["kh", "k", "kho", "khor", "khaw", "bell"], ttsTh: "ฆอ ระฆัง", ttsLo: "คอ ควาย", cls: "low", tone: ["mid"],
+  { id: "g-kho-rakhang", level: 9, tier: "glyph", th: "ฆ", lo: "ຄ", thRoman: "kh · khɔɔ rá-khang", loRoman: "kh · kho khuai", meaning: "kh sound · temple bell (ระฆัง)", accept: ["kh", "k", "kho", "khor", "khaw", "bell"], ttsTh: "ฆอ ระฆัง", ttsLo: "คอ ควาย", cls: "low", tone: ["mid"],
     loop: "Start at the head loop; the notched top sets it apart from ม and ฃ.", mnemonic: "A temple bell (ระฆัง) for royal and religious words.", street: "Rare on shop signs, common in temple names.", trap: "Same kh sound and low class as ค; only the spelling differs.", bridge: "Lao writes ຄ." },
-  { id: "g-tho-than", level: 9, tier: "glyph", th: "ฐ", lo: "ຖ", thRoman: "th · thǎw thǎan", loRoman: "th · tho thong", meaning: "th sound · pedestal (ฐาน)", accept: ["th", "t", "tho", "thor", "thaw", "pedestal", "base"], ttsTh: "ฐอ ฐาน", ttsLo: "ถอ ถง", cls: "high", tone: ["rising"],
+  { id: "g-tho-than", level: 9, tier: "glyph", th: "ฐ", lo: "ຖ", thRoman: "th · thɔ̌ɔ thǎan", loRoman: "th · tho thong", meaning: "th sound · pedestal (ฐาน)", accept: ["th", "t", "tho", "thor", "thaw", "pedestal", "base"], ttsTh: "ฐอ ฐาน", ttsLo: "ถอ ถง", cls: "high", tone: ["rising"],
     loop: "Start at the head loop; the separate tail underneath is its pedestal.", mnemonic: "A statue on its pedestal (ฐาน).", street: "Look for the detached tail below the body.", trap: "Same th sound and high class as ถ.", bridge: "Lao writes ຖ." },
-  { id: "g-tho-montho", level: 9, tier: "glyph", th: "ฑ", lo: "ທ", thRoman: "th / d · thaw mon-thoo", loRoman: "th · tho thung", meaning: "th (sometimes d) · Montho, a queen in the Ramakien", accept: ["th", "d", "tho", "thor", "thaw", "montho"], ttsTh: "ฑอ มณโฑ", ttsLo: "ทอ ทุง", cls: "low", tone: ["mid"],
+  { id: "g-tho-montho", level: 9, tier: "glyph", th: "ฑ", lo: "ທ", thRoman: "th / d · thɔɔ mon-thoo", loRoman: "th · tho thung", meaning: "th (sometimes d) · Montho, a queen in the Ramakien", accept: ["th", "d", "tho", "thor", "thaw", "montho"], ttsTh: "ฑอ มณโฑ", ttsLo: "ทอ ทุง", cls: "low", tone: ["mid"],
     loop: "Start at the head loop; its double-humped top is the queen's crown.", mnemonic: "Queen Montho of the Ramakien.", street: "Mostly in learned words: บัณฑิต (graduate).", trap: "In some words it says d: บัณฑิต (ban-dìt).", bridge: "Lao writes ທ or ດ." },
-  { id: "g-tho-phuthao", level: 9, tier: "glyph", th: "ฒ", lo: "ທ", thRoman: "th · thaw phûu-thâw", loRoman: "th · tho thung", meaning: "th sound · elder (ผู้เฒ่า)", accept: ["th", "t", "tho", "thor", "thaw", "elder", "oldman"], ttsTh: "ฒอ ผู้เฒ่า", ttsLo: "ทอ ทุง", cls: "low", tone: ["mid"],
+  { id: "g-tho-phuthao", level: 9, tier: "glyph", th: "ฒ", lo: "ທ", thRoman: "th · thɔɔ phûu-thâo", loRoman: "th · tho thung", meaning: "th sound · elder (ผู้เฒ่า)", accept: ["th", "t", "tho", "thor", "thaw", "elder", "oldman"], ttsTh: "ฒอ ผู้เฒ่า", ttsLo: "ทอ ทุง", cls: "low", tone: ["mid"],
     loop: "Start at the head loop; the wide, bent body is the old man's back.", mnemonic: "An old man (ผู้เฒ่า) with a bent back.", street: "Seen in เฒ่า and วัฒนธรรม (culture).", trap: "Low-class th, like ท and ธ.", bridge: "Lao writes ທ: ວັດທະນະທຳ." },
-  { id: "g-do-chada", level: 9, tier: "glyph", th: "ฎ", lo: "ດ", thRoman: "d · daw chá-daa", loRoman: "d · do dek", meaning: "d sound · headdress (ชฎา)", accept: ["d", "do", "dor", "daw", "headdress"], ttsTh: "ฎอ ชฎา", ttsLo: "ดอ เด็ก", cls: "mid", tone: ["mid"],
+  { id: "g-do-chada", level: 9, tier: "glyph", th: "ฎ", lo: "ດ", thRoman: "d · dɔɔ chá-daa", loRoman: "d · do dek", meaning: "d sound · headdress (ชฎา)", accept: ["d", "do", "dor", "daw", "headdress"], ttsTh: "ฎอ ชฎา", ttsLo: "ดอ เด็ก", cls: "mid", tone: ["mid"],
     loop: "Start at the head loop; finish with the curled tail under the body.", mnemonic: "A dancer's tall headdress (ชฎา).", street: "Found in กฎ (rule) and กฎหมาย (law).", trap: "ฎ (d) and ฏ (t) differ only in the tail underneath.", bridge: "Lao writes ດ." },
-  { id: "g-to-patak", level: 9, tier: "glyph", th: "ฏ", lo: "ຕ", thRoman: "t · taw pà-tàk", loRoman: "t · to ta", meaning: "t sound · goad (ปฏัก)", accept: ["t", "to", "tor", "taw", "goad"], ttsTh: "ฏอ ปฏัก", ttsLo: "ตอ ตา", cls: "mid", tone: ["mid"],
+  { id: "g-to-patak", level: 9, tier: "glyph", th: "ฏ", lo: "ຕ", thRoman: "t · tɔɔ pà-tàk", loRoman: "t · to ta", meaning: "t sound · goad (ปฏัก)", accept: ["t", "to", "tor", "taw", "goad"], ttsTh: "ฏอ ปฏัก", ttsLo: "ตอ ตา", cls: "mid", tone: ["mid"],
     loop: "Start at the head loop; the tail underneath cuts back like a goad.", mnemonic: "A cattle goad (ปฏัก) with a hooked point.", street: "Found in ปฏิทิน (calendar).", trap: "ฏ (t) and ฎ (d) differ only in the tail underneath.", bridge: "Lao writes ຕ." },
-  { id: "g-cho-choe", level: 9, tier: "glyph", th: "ฌ", lo: "ຊ", thRoman: "ch · chaw chəə", loRoman: "s · so sang", meaning: "ch sound · tree (เฌอ)", accept: ["ch", "cho", "chor", "chaw", "tree"], ttsTh: "ฌอ เฌอ", ttsLo: "ซอ ซ้าง", cls: "low", tone: ["mid"],
+  { id: "g-cho-choe", level: 9, tier: "glyph", th: "ฌ", lo: "ຊ", thRoman: "ch · chɔɔ chəə", loRoman: "s · so sang", meaning: "ch sound · tree (เฌอ)", accept: ["ch", "cho", "chor", "chaw", "tree"], ttsTh: "ฌอ เฌอ", ttsLo: "ซอ ซ้าง", cls: "low", tone: ["mid"],
     loop: "Start at the head loop; the long, branching body is the tree.", mnemonic: "A tree (เฌอ). The rarest letter you will still meet, in ฌาน (meditation).", street: "Almost never on signs.", trap: "Same ch sound and low class as ช.", bridge: "Lao writes ຊ." },
-  { id: "g-lo-chula", level: 9, tier: "glyph", th: "ฬ", lo: "ລ", thRoman: "l · law chù-laa", loRoman: "l · lo ling", meaning: "l sound · star-shaped kite (จุฬา)", accept: ["l", "lo", "lor", "law", "kite"], ttsTh: "ฬอ จุฬา", ttsLo: "ลอ ลิง", cls: "low", tone: ["mid"],
+  { id: "g-lo-chula", level: 9, tier: "glyph", th: "ฬ", lo: "ລ", thRoman: "l · lɔɔ chù-laa", loRoman: "l · lo ling", meaning: "l sound · star-shaped kite (จุฬา)", accept: ["l", "lo", "lor", "law", "kite"], ttsTh: "ฬอ จุฬา", ttsLo: "ลอ ลิง", cls: "low", tone: ["mid"],
     loop: "Start at the head loop; the extra flourish on the right is the kite's tail.", mnemonic: "A star kite (จุฬา) over Sanam Luang.", street: "In กีฬา (sport), on every stadium.", trap: "As a final it says -n: วาฬ (whale) is waan.", bridge: "Lao writes ລ: ກິລາ." },
   { id: "sym-yamok", level: 9, tier: "glyph", th: "ๆ", lo: "ໆ", thRoman: "repeat · mái yá-mók", loRoman: "repeat · mai ya mok", meaning: "repeat the word before (ไม้ยมก)", accept: ["repeat", "yamok", "maiyamok", "again", "twice", "double"], ttsTh: "เด็กเด็ก", ttsLo: "เด็กเด็ก", tone: [],
     mnemonic: "Say the word twice: เด็ก ๆ = dèk-dèk (children).", trap: "Repeats the whole word, not just the last letter.", bridge: "Lao uses the same mark: ໆ." },
@@ -989,7 +1096,7 @@ const GARDEN_SRC = `#food
 นม|ນົມ|nom|milk|ชานม|milk tea
 เบียร์|ເບຍ|bia|beer|เบียร์เย็น|cold beer
 ข้าวเหนียว|ເຂົ້າໜຽວ|khâaw-nǐaw|sticky rice|ข้าวเหนียวมะม่วง|mango sticky rice
-ก๋วยเตี๋ยว|ເຝີ|kǔay-tǐaw|noodle soup|ก๋วยเตี๋ยวหมู|pork noodle soup
+ก๋วยเตี๋ยว|ເຝີ|kǔai-tǐaw|noodle soup|ก๋วยเตี๋ยวหมู|pork noodle soup
 ทอด|ທອດ|thɔ̂ɔt|deep-fry|ไก่ทอด|fried chicken
 ต้ม|ຕົ້ມ|tôm|boil / soup|ต้มไข่|boil an egg
 ย่าง|ປີ້ງ|yâang|grill|หมูย่าง|grilled pork
@@ -1017,7 +1124,7 @@ const GARDEN_SRC = `#food
 เกลือ|ເກືອ|klʉa|salt|ใส่เกลือ|add salt
 พริก|ໝາກເຜັດ|phrík|chili|ไม่ใส่พริก|no chili
 มะม่วง|ໝາກມ່ວງ|má-mûang|mango|มะม่วงสุก|ripe mango
-กล้วย|ໝາກກ້ວຍ|klûay|banana|กล้วยทอด|fried banana
+กล้วย|ໝາກກ້ວຍ|klûai|banana|กล้วยทอด|fried banana
 มะพร้าว|ໝາກພ້າວ|má-phráaw|coconut|น้ำมะพร้าว|coconut water
 ส้มตำ|ຕຳໝາກຫຸ່ງ|sôm-tam|papaya salad|ส้มตำไม่เผ็ด|papaya salad, not spicy
 ลาบ|ລາບ|lâap|minced meat salad|ลาบหมู|pork larb
@@ -1123,7 +1230,7 @@ const GARDEN_SRC = `#food
 เมษายน|ເມສາ|mee-sǎa-yon|April|สงกรานต์เดือนเมษายน|Songkran is in April
 พฤษภาคม|ພຶດສະພາ|phrʉ́t-sà-phaa-khom|May|ฝนตกเดือนพฤษภาคม|it rains in May
 มิถุนายน|ມິຖຸນາ|mí-thù-naa-yon|June|มิถุนายนนี้|this June
-กรกฎาคม|ກໍລະກົດ|ka-rá-kà-daa-khom|July|ปลายกรกฎาคม|late July
+กรกฎาคม|ກໍລະກົດ|kà-rá-kà-daa-khom|July|ปลายกรกฎาคม|late July
 สิงหาคม|ສິງຫາ|sǐng-hǎa-khom|August|วันแม่เดือนสิงหาคม|Mother's Day is in August
 กันยายน|ກັນຍາ|kan-yaa-yon|September|กันยายนปีหน้า|September next year
 ตุลาคม|ຕຸລາ|tù-laa-khom|October|ตุลาคมนี้|this October
@@ -1161,7 +1268,7 @@ const GARDEN_SRC = `#food
 แต่งงาน|ແຕ່ງງານ|tɛ̀ng-ngaan|marry|แต่งงานแล้ว|married
 คิดถึง|ຄິດຮອດ|khít-thʉ̌ng|miss (someone)|คิดถึงนะ|I miss you
 ชอบ|ມັກ|chɔ̂ɔp|like|ชอบมาก|like it a lot
-สวย|ງາມ|sǔay|beautiful|สวยมาก|very beautiful
+สวย|ງາມ|sǔai|beautiful|สวยมาก|very beautiful
 หล่อ|ຫຼໍ່|lɔ̀ɔ|handsome|หล่อมาก|very handsome
 ใจดี|ໃຈດີ|jai-dii|kind|คนใจดี|a kind person
 ภรรยา|ເມຍ|phan-rá-yaa|wife|ภรรยาของผม|my wife
@@ -1187,7 +1294,7 @@ const GARDEN_SRC = `#food
 ท้อง|ທ້ອງ|thɔ́ɔng|stomach|ปวดท้อง|stomachache
 เลือด|ເລືອດ|lʉ̂at|blood|เลือดออก|bleeding
 หัวใจ|ຫົວໃຈ|hǔa-jai|heart|หัวใจดี|a good heart
-ป่วย|ບໍ່ສະບາຍ|pùay|sick|ป่วยหนัก|very sick
+ป่วย|ບໍ່ສະບາຍ|pùai|sick|ป่วยหนัก|very sick
 เจ็บ|ເຈັບ|jèp|hurt|เจ็บมาก|it hurts a lot
 ปวด|ປວດ|pùat|ache|ปวดหลัง|backache
 ไข้|ໄຂ້|khâi|fever|เป็นไข้|have a fever
@@ -1195,7 +1302,7 @@ const GARDEN_SRC = `#food
 ยา|ຢາ|yaa|medicine|กินยา|take medicine
 ร้านขายยา|ຮ້ານຂາຍຢາ|ráan-khǎai-yaa|pharmacy|ร้านขายยาอยู่ไหน|where's the pharmacy?
 สบาย|ສະບາຍ|sà-baai|well / comfortable|สบายดีไหม|how are you?
-เหนื่อย|ເມື່ອຍ|nʉ̀ay|tired|เหนื่อยมาก|very tired
+เหนื่อย|ເມື່ອຍ|nʉ̀ai|tired|เหนื่อยมาก|very tired
 ง่วง|ງ່ວງ|ngûang|sleepy|ง่วงนอน|sleepy
 นอน|ນອນ|nɔɔn|sleep / lie down|ไปนอน|go to bed
 ตื่น|ຕື່ນ|tʉ̀ʉn|wake up|ตื่นเช้า|wake up early
@@ -1210,7 +1317,7 @@ const GARDEN_SRC = `#food
 สูง|ສູງ|sǔung|tall / high|สูงมาก|very tall
 เตี้ย|ເຕ້ຍ|tîa|short (height)|เตี้ยกว่า|shorter
 แข็งแรง|ແຂງແຮງ|khɛ̌ng-rɛɛng|strong / healthy|แข็งแรงดี|in good health
-ช่วย|ຊ່ວຍ|chûay|help|ช่วยด้วย|help!
+ช่วย|ຊ່ວຍ|chûai|help|ช่วยด้วย|help!
 ระวัง|ລະວັງ|rá-wang|be careful|ระวังนะ|be careful!
 ตัว|ໂຕ|tua|body|ตัวร้อน|feverish
 หน้า|ໜ້າ|nâa|face / front|ล้างหน้า|wash your face
@@ -1321,7 +1428,7 @@ const GARDEN_SRC = `#food
 แล้ว|ແລ້ວ|lɛ́ɛw|already / then|กินแล้ว|I've eaten already
 ยัง|ຍັງ|yang|still / not yet|ยังไม่กิน|I haven't eaten yet
 กำลัง|ກຳລັງ|kam-lang|in the middle of (-ing)|กำลังกิน|eating right now
-เคย|ເຄີຍ|khəəy|have ever|เคยไปไหม|have you ever been?
+เคย|ເຄີຍ|khəəi|have ever|เคยไปไหม|have you ever been?
 ต้อง|ຕ້ອງ|tɔ̂ng|must / have to|ต้องไปแล้ว|I have to go now
 อาจจะ|ອາດຈະ|àat-jà|maybe / might|อาจจะฝนตก|it might rain
 ควร|ຄວນ|khuan|should|ควรพัก|you should rest
@@ -1340,8 +1447,8 @@ const GARDEN_SRC = `#food
 หรือ|ຫຼື|rʉ̌ʉ|or|ชาหรือกาแฟ|tea or coffee?
 ของ|ຂອງ|khɔ̌ɔng|of / belonging to / thing|ของฉัน|mine
 ที่|ທີ່|thîi|at / that (which)|ที่บ้าน|at home
-ก็|ກໍ|kɔ̂ɔ|also / so / then|ฉันก็ไป|I'm going too
-ด้วย|ນຳ|dûay|too / along / please|ไปด้วย|come along too
+ก็|ກໍ|kɔ̂|also / so / then|ฉันก็ไป|I'm going too
+ด้วย|ນຳ|dûai|too / along / please|ไปด้วย|come along too
 จาก|ຈາກ|jàak|from|มาจากไหน|where are you from?
 ใน|ໃນ|nai|in|ในห้อง|in the room
 บน|ເທິງ|bon|on|บนโต๊ะ|on the table
@@ -1466,7 +1573,7 @@ const GARDEN_SRC = `#food
 อีก|ອີກ|ìik|again / more|ขออีกหนึ่ง|one more, please
 ไว้|ໄວ້|wái|put aside / keep|เก็บไว้|keep it
 เพื่อ|ເພື່ອ|phʉ̂a|in order to / for|เรียนเพื่องาน|study for work
-เลย|ເລີຍ|ləəy|at all / go ahead|ไม่ชอบเลย|I don't like it at all
+เลย|ເລີຍ|ləəi|at all / go ahead|ไม่ชอบเลย|I don't like it at all
 กว่า|ກວ່າ|kwàa|more than|ดีกว่า|better
 ทุก|ທຸກ|thúk|every|ทุกวัน|every day
 เช่น|ເຊັ່ນ|chên|such as|ผลไม้เช่นมะม่วง|fruit such as mango
@@ -2276,11 +2383,11 @@ function normalizeAnswer(s) {
 
 /*
  * Forgiving romanisation: aspiration, vowel length, g/k, j/ch, r/l and final b/d are not marked
- * down when typing a reading (khob khun is khàawp-khun, rod is rót), and "or" is a vowel
+ * down when typing a reading (khob khun is khɔ̀ɔp-khun, rod is rót), and "or" is a vowel
  * spelling (por for phɔ̂ɔ), as Thai has no final r sound.
  */
 function looseRoman(s) {
-  return normalizeAnswer(s).replace(/[0-9]/g, "").replace(/(oe)+/g, "oe").replace(/ue/g, "u").replace(/ae/g, "e").replace(/([kpt])h/g, "$1").replace(/ch|j/g, "c").replace(/^g|(?<=[^n])g/g, "k").replace(/(?<=o)r(?![aeiou])/g, "").replace(/r/g, "l").replace(/b(?![aeiouwyl])/g, "p").replace(/d(?![aeiouwyl])/g, "t").replace(/([a-z])\1+/g, "$1").replace(/w$/, "o").replace(/y$/, "i");
+  return normalizeAnswer(s).replace(/[0-9]/g, "").replace(/(oe)+/g, "oe").replace(/ue/g, "u").replace(/ae/g, "e").replace(/([kpt])h/g, "$1").replace(/ch|j/g, "c").replace(/^g|(?<=[^n])g/g, "k").replace(/(?<=o)r(?![aeiou])/g, "").replace(/r/g, "l").replace(/b(?![aeiouwyl])/g, "p").replace(/d(?![aeiouwyl])/g, "t").replace(/([a-z])\1+/g, "$1").replace(/w$/, "o").replace(/y(?![aeiou])/g, "i");
 }
 /**
  * The Thai course takes only Thai readings. Items share one `accept` list with
@@ -3247,6 +3354,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.51.0", title: "The reader gets real words right", points: [
+    "The Decoder reads months and long words correctly: มีนาคม is mii-naa-khom, ผลไม้ is phǒn-lá-mái with the linking ล shown, and สามารถ, ภรรยา, โทรศัพท์ and มหาวิทยาลัย match the course.",
+    "Leading letters work outside the course too, so ฉลาด and ฉลอง take the low and rising tones they should.",
+    "The ร rules: พร and ละคร read -ɔɔn, ธรรม and บรรทัด read ร หัน, the ร of บัตร and เพชร is silent, and บริษัท is bɔɔ-rí-sàt. The final ◌ิ of ญาติ and ชาติ is silent.",
+    "Words spelt long but said short (เก่ง, เล่น, ห้อง) are shown short, and Sound it out no longer serves them as practice syllables.",
+    "When a word is said against its spelling, its card says so instead of showing a rule that gives another tone.",
+    "One spelling everywhere: letter names are kɔɔ kài and khɔ̌ɔ khài, ครับ is khráp, glides end in -i (dûai, ləəi). RTGS and IPA in Settings now give real RTGS and IPA.",
+  ] },
   { v: "0.50.0", title: "Speed numbers you can trust", points: [
     "Sprints keep separate speeds for See it, Hear it and Say it, for each deck, so a Hear it or Say it run no longer makes letters look slow in See it. Old letter timings are no longer pushed out by syllables and words.",
     "Hear it times you from when the sound starts, not from when the phone was asked to speak. It says the bare letter name (กอ), and pulses the play button if no sound comes.",
@@ -9592,7 +9707,7 @@ const SENTENCES = [
     id: "eat", script: "th", gloss: "I eat delicious rice and drink water.",
     words: [
       { w: "ฉัน", r: "chǎn", m: "I", tts: "ฉัน", tone: ["rising"] },
-      { w: "กิน", r: "gin", m: "eat", tts: "กิน", tone: ["mid"] },
+      { w: "กิน", r: "kin", m: "eat", tts: "กิน", tone: ["mid"] },
       { w: "ข้าว", r: "khâaw", m: "rice", tts: "ข้าว", tone: ["falling"] },
       { w: "แซ่บ", r: "sɛ̂ɛp", m: "delicious", tts: "แซ่บ", tone: ["falling"] },
       { w: "และ", r: "lɛ́", m: "and", tts: "และ", tone: ["high"] },
@@ -12004,6 +12119,7 @@ function makeDecodeItem(kit, rnd = Math.random) {
   const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
   if (kit.words.length && rnd() < 0.4) {
     const w = pick(kit.words);
+    if (TH_EXCEPTIONS[w.th] || TH_SHORTENED[w.th]) return null;
     const r = readThai(w.th)[0];
     return { text: w.th, real: w, roman: w.thRoman.split(" ·")[0], tone: w.tone[0], parse: r };
   }
@@ -12018,6 +12134,8 @@ function makeDecodeItem(kit, rnd = Math.random) {
   const marks = kit.marks.filter((m) => cls === "mid" || !MID_ONLY_MARKS.has(m));
   const mark = marks.length && rnd() < 0.45 ? pick(marks) : "none";
   const text = composeSyllable(vowel, onset, MARKS[mark].th, final);
+  // Syllables said against their spelling (ก็, เก่ง said short) would teach the wrong rule (TONE-10).
+  if (TH_EXCEPTIONS[text] || TH_SHORTENED[text]) return null;
   const read = readThai(text);
   if (read.length !== 1 || read[0].raw || read[0].guess || read[0].onset !== onset || (read[0].final || "") !== final || read[0].mark !== mark) return null;
   const real = thaiLexicon().get(text) || null;
@@ -12167,7 +12285,7 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
   };
   const stepOptions = {
     cls: [["high", "High", "Sky Naga", CLASSES.high.color], ["mid", "Middle", "Golden Monk", CLASSES.mid.color], ["low", "Low", "River Spirit", CLASSES.low.color]],
-    live: [["live", "Live", "long vowel or m n ng w y"], ["dead", "Dead", "short open, or k t p"]],
+    live: [["live", "Live", "long open vowel, ◌ำ ใ ไ เ◌า, or m n ng w y"], ["dead", "Dead", "short open, or k t p"]],
     mark: Object.keys(MARKS).map((k) => [k, k === "none" ? "None" : MARKS[k].th ? `◌${MARKS[k].th}` : k, MARKS[k].plain]),
   };
   const stepQ = { cls: "Which class does it follow?", live: "Live or dead ending?", mark: "Which tone mark?" };
@@ -12242,7 +12360,7 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
               {phase === "done" && (
                 <div className="space-y-1 rounded-2xl bg-white/[0.04] p-3 text-sm" data-decode-result>
                   <div className="text-slate-200"><b className="text-white">{R(item.roman)}</b> · {TONES[item.tone].name}{pitchTag(item.tone)}</div>
-                  <div className="text-slate-300">{computeTone(p.parts).formula}</div>
+                  <div className="text-slate-300">{thaiFormula(p)}</div>
                   {p.notes?.map((n) => <div key={n} className="text-xs text-slate-400">{n}</div>)}
                   <div className="flex gap-2 pt-2">
                     <button type="button" onClick={() => say(item.text)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>
@@ -13781,14 +13899,27 @@ function decodeLao(text) {
   });
 }
 
+/**
+ * The tone formula for a read syllable. When the word is said with another tone than its spelling
+ * gives (ก็, ประโยค, or a word read from TH_SPLITS), the formula says so instead of contradicting
+ * the badge (TONE-10).
+ */
+function thaiFormula(sy) {
+  const said = TONES[sy.tone]?.name || sy.tone;
+  if (!sy.parts) return sy.whole ? `Read as part of the whole word: said with a ${said} tone.` : `Read against its spelling: said with a ${said} tone.`;
+  const rule = computeTone(sy.parts);
+  if (rule.tone === sy.tone) return rule.formula;
+  return `Rule gives ${TONES[rule.tone].name} (${rule.formula.split(" → ")[0]}); this word is said ${said}, against its spelling.`;
+}
+
 function SyllableCard({ sy, roman }) {
   if (sy.raw) return <div className="rounded-xl bg-white/[0.03] px-3 py-2 text-sm text-slate-400"><span className="mr-2 text-2xl text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>{sy.text}</span>not a syllable (digit, repeat mark or symbol)</div>;
   const t = TONES[sy.tone];
   const kind = sy.live ? "live" : `dead, ${sy.long ? "long" : "short"}`;
-  const formula = sy.lao ? explainLaoTone(sy) : computeTone(sy.parts).formula;
+  const formula = sy.lao ? explainLaoTone(sy) : thaiFormula(sy);
   return (
     <div className="grid grid-cols-[64px_1fr] items-center gap-3 rounded-xl bg-white/[0.03] px-3 py-2">
-      <div className="text-center text-3xl leading-[1.6]" lang={sy.lao ? "lo" : "th"} style={{ fontFamily: sy.lao ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th, color: t?.ink }}>{sy.text}</div>
+      <div className="text-center text-3xl leading-[1.6]" lang={sy.lao ? "lo" : "th"} style={{ fontFamily: sy.lao ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th, color: t?.ink, opacity: sy.link ? 0.6 : 1 }}>{sy.shown || sy.text}</div>
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
           {t && <ToneBadge tone={sy.tone} small />}
@@ -14983,4 +15114,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
