@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.52.0";
+const APP_VERSION = "0.53.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -2547,6 +2547,8 @@ function meaningTexts(item) {
   }
   return [...new Set(forms.flatMap((f) => f.split(/[/·,…?]/)).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean))];
 }
+/* Everyday synonyms a card's meaning text leaves out (ANS-13). */
+const MEANING_ALSO = { โทรศัพท์: ["phone"], ยาย: ["grandma", "granny", "grandmother"], ย่า: ["grandma", "granny", "grandmother"], ปู่: ["grandpa", "grandfather"], ตา: ["grandfather"], สวัสดี: ["bye", "goodbye"], ใหญ่: ["large"], เล็ก: ["little"], สวย: ["pretty"], พูด: ["talk", "say"] };
 const answerSplitCache = new Map();
 /** { readings, meanings } for an item, from its romanisations, meaning text and `accept` list. */
 function answerSplit(item) {
@@ -2555,7 +2557,7 @@ function answerSplit(item) {
   const readings = readingForms(item);
   const outlines = readings.flatMap((r) => { const o = consonantOutline(r); const c = o.replace(/([kpt])l/g, "$1"); return c === o ? [o] : [o, c]; });
   const loose = readings.map(looseRoman);
-  const meanings = meaningTexts(item);
+  const meanings = [...meaningTexts(item), ...(item.tier !== "glyph" && MEANING_ALSO[item.th] || [])];
   const num = numberOf(item);
   if (num != null) meanings.push(String(num));
   courseAccept(item).forEach((a) => {
@@ -2619,12 +2621,28 @@ function meaningTextHit(item, input) {
  * but never a real word that another card means (house for ม้า horse) and never with a different
  * first letter (night for แปด eight): ANS-3.
  */
+/* UK and US words for the same thing (ANS-13). */
+const MEANING_SAME = { gray: "grey", mom: "mum", mommy: "mum", pants: "trousers", airplane: "aeroplane", plane: "aeroplane", motorcycle: "motorbike", store: "shop", pharmacy: "chemist", drugstore: "chemist", cab: "taxi", color: "colour", favorite: "favourite", center: "centre", theater: "theatre", apartment: "flat", vacation: "holiday", candy: "sweets", cookie: "biscuit", fall: "autumn", sidewalk: "pavement", subway: "underground", check: "bill", restroom: "toilet", bathroom: "toilet" };
+/** A meaning in one spelling and number: dogs → dog, gray → grey, buses → bus. */
+const NO_SINGULAR = new Set(["news", "clothes", "glasses", "jeans", "scissors", "series", "yes", "bus", "gas", "this", "always"]);
+function meaningCanon(n) {
+  let w = MEANING_SAME[n] || n;
+  if (w.length > 3 && !NO_SINGULAR.has(w) && !/(ss|us|is)$/.test(w)) {
+    if (/ies$/.test(w)) w = `${w.slice(0, -3)}y`;
+    else if (/(ches|shes|xes|sses)$/.test(w)) w = w.slice(0, -2);
+    else if (/s$/.test(w)) w = w.slice(0, -1);
+  }
+  return MEANING_SAME[w] || w;
+}
 function meaningMatch(item, input) {
   const n = stripArticle(input);
   if (!n) return false;
   const mine = answerSplit(item).meanings.map(stripArticle).filter(Boolean);
   if (mine.includes(n)) return true;
   if ([...(meaningOwners(n) || [])].some((id) => id !== item.id)) return false;
+  // Plurals and UK / US spellings, once no other card owns the word (ANS-13).
+  const c = meaningCanon(n);
+  if (mine.some((t) => meaningCanon(t) === c)) return true;
   return mine.some((t) => {
     if (t[0] !== n[0] || /\d/.test(t) || /\d/.test(n)) return false;
     const slack = t.length >= 9 ? 2 : t.length >= 5 ? 1 : 0;
@@ -2656,7 +2674,8 @@ function glyphInfo(item) {
   const reads = readingForms(item);
   const meaningWords = new Set((item.meaning || "").toLowerCase().match(/[a-z]+/g) || []);
   const raw = [...courseAccept(item), ...reads, ...(item.meaning || "").split(/[/·,()]/)];
-  const variants = lao || group === "sign" ? [] : reads.flatMap((r) => romanVariants(r, item.th));
+  // The bare sound takes its variants too: dt for ต, bp for ป (ONB-10).
+  const variants = lao || group === "sign" ? [] : reads.flatMap((r) => [...romanVariants(r, item.th), ...romanVariants(r.split("(")[0].trim(), item.th)]);
   // A vowel's name takes the spellings its sound does (sara aw, sara or for ◌อ), unless that is another vowel's name.
   if (group === "sign" && /sà-rà/.test(item.thRoman || "")) courseAccept(item).filter((a) => a.length >= 2).forEach((a) => variants.push(`sara ${a}`));
   const first = romanParts(lao ? item.loRoman || item.thRoman : item.thRoman)[0] || "";
@@ -2736,7 +2755,9 @@ function soundSlip(item, input) {
   if (!n) return null;
   // Compare with each common spelling of the reading too (phaw / phor for phɔ̂ɔ), so a slip is found there as well.
   const forms = romanVariants(r, item.th).map((v) => normalizeAnswer(v));
-  if (forms.some((v) => canonRoman(n) === canonRoman(v))) return null;
+  // A final glide written -y or -w is the same sound (jay for ใจ, raw for เรา): no chip (ANS-12).
+  const glide = (x) => canonRoman(x).replace(/y$/, "i").replace(/w$/, "o");
+  if (forms.some((v) => canonRoman(n) === canonRoman(v) || glide(n) === glide(v))) return null;
   if (forms.some((v) => noLength(n) === noLength(v))) return "length";
   if (forms.some((v) => noAspiration(n) === noAspiration(v))) return "aspiration";
   if (forms.some((v) => noAspiration(noLength(n)) === noAspiration(noLength(v)))) return "length";
@@ -3368,6 +3389,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.53.0", title: "Your spelling, your words", points: [
+    "Letter cards take dt for ต and bp for ป, as many teachers write them.",
+    "jay for ใจ, may for ไม่ and raw for เรา no longer trigger a \"long or short?\" question: a final y or w is the same sound.",
+    "Meanings take plurals (dogs, eyes), UK and US words (gray, pants, store, cab) and everyday synonyms: phone, grandma, grandpa, bye, large, little, pretty, talk.",
+    "A wrong answer now names what you typed: \"khao is เข้า (enter)\", \"cat is แมว\", or the one sound that differs: \"it ends in -ng (ง), not -n\". Letter cards compare only with letters, and the Lao course answers in Lao.",
+    "Tone misses explain the rule for every word the reading engine can read, not only the ones with a written rule: พ่อ picked Mid says the Mai Ek mark decides the tone.",
+    "The lesson quiz shows the same hint as reviews and explains a miss too.",
+  ] },
   { v: "0.52.0", title: "Thai the way Thais say it", points: [
     "Market Clock says times with minutes the natural way: เจ็ดโมงครึ่ง, not เจ็ดโมงเช้าครึ่ง. Years no longer show a thousands comma.",
     "Garden lines give each word its meaning in that line: ใส่ is \"put in\" in ไม่ใส่น้ำแข็ง, ไหน is \"where\" in ไปไหน, ด้วย is \"please\" in ช่วยด้วย. Their Lao lines are written as Lao says it (ໄປໃສ, ມາແຕ່ໃສ, ຊ່ວຍແດ່).",
@@ -6009,10 +6038,11 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish }) {
           <div className="sk-on-color mt-4 rounded-3xl p-8 text-center" style={{ background: `linear-gradient(160deg, ${TIER[qItem.tier].color}, ${TIER[qItem.tier].color}88)` }}>
             <DualText th={qItem.th} lo={qItem.lo} mode={mode} font={font} stack={heroFit(qItem, mode).stack} className={`${heroFit(qItem, mode).size} leading-[1.35] text-white`} />
           </div>
-          <label htmlFor="lesson-quiz-input" className="mt-4 block text-center text-xs font-bold uppercase tracking-widest text-slate-400">Type the reading or the meaning</label>
+          <label htmlFor="lesson-quiz-input" className="mt-4 block text-center text-xs font-bold uppercase tracking-widest text-slate-400">{qItem.tier === "glyph" ? "Type the sound or the letter's name word" : "Type the reading or the meaning"}</label>
           <input
             id="lesson-quiz-input"
             ref={quizInput}
+            placeholder={qItem.tier === "glyph" ? "e.g. k / chicken" : "e.g. maa / come"}
             value={quiz.input}
             onChange={(e) => setQuiz({ ...quiz, input: e.target.value })}
             readOnly={!!quiz.result}
@@ -6027,6 +6057,7 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish }) {
             <div className="mt-3 rounded-2xl bg-white/[0.04] p-3 text-sm">
               <div className={`font-bold ${quiz.result === "ok" ? "text-emerald-300" : "text-rose-300"}`}>{quiz.result === "ok" ? "Got it" : "Not yet: it comes back at the end of this quiz"}</div>
               <div className="mt-1 text-slate-200"><span className="text-slate-400">Reading:</span> {mode === "lo" ? <span className="text-purple-200">{qItem.loRoman}</span> : <>{R(qItem.thRoman)}{mode !== "th" && <> · <span className="text-purple-200">{qItem.loRoman}</span></>}</>} · <span className="text-slate-400">Meaning:</span> {qItem.meaning}</div>
+              {quiz.result === "miss" && (() => { const why = diagnoseTyped(qItem, quiz.input, "reading", mode) || diagnoseTyped(qItem, quiz.input, "meaning", mode); return why ? <p className="mt-1 text-rose-200">{why}</p> : null; })()}
               {quiz.result === "miss" && <p className="mt-1 text-slate-400">{qItem.mnemonic}</p>}
             </div>
           )}
@@ -7306,22 +7337,74 @@ function shuffle(arr) {
 /* ---------------------------------------------------------------------------
  * Error diagnosis: name the rule that was broken, not just "wrong".
  * ------------------------------------------------------------------------- */
-function diagnoseReading(item, input) {
-  const other = CURRICULUM.find((o) => o.id !== item.id && isCorrect(o, input));
-  if (other) return `"${input.trim()}" is ${other.th} (${other.meaning}). ${item.trap || ""}`.trim();
+/**
+ * What a wrong typed answer was (ANS-10). An exact reading or meaning of another card of the same
+ * kind (words with words, letters with letters), written in the course's script. Otherwise, for
+ * Thai words, the one sound that differs: the final, the vowel or the first consonant.
+ */
+function diagnoseTyped(item, input, field = "reading", mode = "th") {
+  const typed = String(input || "").trim();
+  if (!typed) return null;
+  const lo = item.toneSet === "lo" || mode === "lo";
+  const word = (it) => (lo ? it.lo : it.th);
+  const reading = (it) => (lo ? it.loRoman : romanParts(it.thRoman)[0]);
+  const glyph = item.tier === "glyph";
+  const kind = (o) => (o.tier === "glyph" ? glyphGroup(o) : "word");
+  const pool = courseItems(lo ? "lo" : "th").filter((o) => o.id !== item.id && word(o) && word(o) !== word(item) && kind(o) === kind(item));
+  if (field === "meaning") {
+    const owners = meaningOwners(stripArticle(typed));
+    const other = owners && pool.find((o) => owners.has(o.id));
+    return other ? `"${typed}" is ${word(other)} (${reading(other)}). ${word(item)} means ${item.meaning}.` : null;
+  }
+  const n = normalizeAnswer(typed);
+  const other = pool.find((o) => {
+    if (glyph) { const g = glyphInfo(o); return g.strong.has(g.N(typed)); }
+    const k = readingKeys(o);
+    return k.exact.has(n) || k.variants.has(n.replace(/[0-9]/g, ""));
+  });
+  if (other) {
+    // The card's own trap only when it is about that other word.
+    const trap = item.trap && item.trap.includes(word(other)) ? ` ${item.trap}` : "";
+    return glyph ? `"${typed}" is ${word(other)} (${other.meaning}).${trap}` : `"${typed}" is ${word(other)} (${other.meaning}). ${word(item)} is ${reading(item)}.${trap}`;
+  }
+  return lo || glyph ? null : soundDiff(item, typed);
+}
+/** The one sound a typed Thai reading got wrong, syllable by syllable: "ends in -ng (ง), not -n". */
+function soundDiff(item, typed) {
+  const right = plainLearner(item.thRoman).split(/[-\s]+/).filter(Boolean);
+  const mine = typed.toLowerCase().split(/[-\s]+/).filter(Boolean);
+  if (right.length !== mine.length) return null;
+  const read = readThai(item.th);
+  const sylls = read.length === right.length ? read : [];
+  const split = (x) => { const m = normalizeAnswer(x).replace(/[0-9]/g, "").match(/^([^aeiou]*)([aeiou]+)([^aeiou]*)$/); return m && { on: m[1], vo: m[2], fi: m[3] }; };
+  const fold = (x) => x.replace(/y$/, "i").replace(/w$/, "o");
+  const onKey = (x) => noAspiration(x).replace(/^bp/, "p").replace(/^dt/, "t");
+  const voKey = (x) => x.replace(/(.)\1+/g, "$1");
+  for (let k = 0; k < right.length; k += 1) {
+    if (looseRoman(right[k]) === looseRoman(mine[k])) continue;
+    const r = split(fold(right[k]));
+    const t = split(fold(mine[k]));
+    if (!r || !t) return null;
+    const sy = sylls[k];
+    const at = right.length > 1 ? `${sy?.text || right[k]}: ` : "";
+    const sameOn = onKey(r.on) === onKey(t.on);
+    const sameVo = voKey(r.vo) === voKey(t.vo);
+    const sameFi = looseRoman(`a${r.fi}`) === looseRoman(`a${t.fi}`);
+    if (sameOn && sameVo && !sameFi) return `${at}it ends in ${r.fi ? `-${r.fi}${sy?.final ? ` (${sy.final})` : ""}` : "an open vowel"}, not ${t.fi ? `-${t.fi}` : "an open vowel"}.`;
+    if (sameOn && sameFi && !sameVo) return `${at}the vowel is ${right[k].match(/[aeiouɛɔəʉ]+/)?.[0] || r.vo}, not ${t.vo}.`;
+    if (!sameOn && sameVo && sameFi) return `${at}it starts with ${right[k].match(/^[^aeiouɛɔəʉ]*/)[0] || "a vowel"}${sy?.onset ? ` (${sy.onset})` : ""}, not ${t.on || "a vowel"}.`;
+    return null;
+  }
   return null;
 }
+function diagnoseReading(item, input, mode = "th") {
+  return diagnoseTyped(item, input, "reading", mode);
+}
 
-function diagnoseTone(item, picked) {
-  const right = item.tone[0];
-  if (picked === right) return null;
-  if (item.mark) return `On a Middle-class letter ${MARKS[item.mark].plain} gives ${TONES[right].name}: ก${MARKS[item.mark].th} is ${TONES[right].name}. ${item.trap || ""}`.trim();
-  if (item.toneSet === "lo") return item.loParts ? `${item.loSyl[0]}: ${explainLaoTone(item.loParts[0])}` : `This word is ${TONES[right].name}${pitchTag(right)}.`;
-  const p = item.parts;
-  if (!p) return `This word is ${TONES[right].name}${pitchTag(right)}. Listen and compare with ${TONES[picked].name}.`;
+/** Why a syllable has its tone, aimed at the tone that was picked. `first` is the letter that sets the class. */
+function toneWhy(p, right, picked, first) {
   const res = computeTone(p);
   const P = TONES[picked].name;
-  const first = item.th.replace(/^[เแโใไ]/, "")[0];
   const tail = ` Rule: ${res.formula}.`;
   if (p.mark !== "none" && computeTone({ ...p, mark: "none" }).tone === picked) {
     return `You read it as ${P}, which is what it would be with no mark. The ${MARKS[p.mark].plain} mark decides the tone.${tail}`;
@@ -7330,16 +7413,42 @@ function diagnoseTone(item, picked) {
     return `You forgot the Low-class shift: on a Low consonant Mai Ek reads Falling and Mai Tho reads High.${tail}`;
   }
   if (p.hn && computeTone({ ...p, hn: false }).tone === picked) {
-    return `The silent ห in front lifts ${first === "ห" ? item.th[1] : first} into High class.${tail}`;
+    return `The silent ห in front lifts ${first} into High class.${tail}`;
   }
   const wrongCls = Object.keys(CLASSES).find((c) => c !== res.eff && computeTone({ ...p, cls: c, hn: false }).tone === picked);
   if (wrongCls) {
-    return `You treated ${first} as ${CLASSES[wrongCls].name} class. It's ${CLASSES[res.eff].name} class (${CLASSES[res.eff].persona}).${tail}`;
+    return `You treated ${p.hn ? `ห${first}` : first} as ${CLASSES[wrongCls].name} class. It's ${CLASSES[res.eff].name} class (${CLASSES[res.eff].persona}).${tail}`;
   }
   if (computeTone({ ...p, live: !p.live }).tone === picked) {
-    return `Check the ending: this syllable is ${p.live ? "live (long vowel or m/n/ng/w/y final)" : "dead (short open vowel or p/t/k final)"}.${tail}`;
+    return `Check the ending: this syllable is ${p.live ? "live (long open vowel, ◌ำ ใ ไ เ◌า, or m/n/ng/w/y final)" : "dead (short open vowel or p/t/k final)"}.${tail}`;
   }
   return `It's ${TONES[right].name}, not ${P}.${tail}`;
+}
+/**
+ * The reading engine's parts for each syllable of a Thai word, when its tones agree with the card
+ * (ANS-11): most garden words carry no hand-written parts. A ห นำ syllable gets `hn` and names the
+ * lifted letter.
+ */
+function engineParts(item) {
+  if (item.toneSet === "lo" || !item.th || !item.tone) return null;
+  const rd = readThai(item.th);
+  if (rd.length !== item.tone.length || rd.some((x, i) => x.raw || !x.parts || x.tone !== item.tone[i])) return null;
+  return rd.map((x) => {
+    const lead = x.onset && x.onset.length === 2 && x.onset[0] === "ห";
+    return { parts: lead ? { ...x.parts, cls: "low", hn: true } : x.parts, first: lead ? x.onset[1] : (x.onset || x.text)[0] };
+  });
+}
+
+function diagnoseTone(item, picked) {
+  const right = item.tone[0];
+  if (picked === right) return null;
+  if (item.mark) return `On a Middle-class letter ${MARKS[item.mark].plain} gives ${TONES[right].name}: ก${MARKS[item.mark].th} is ${TONES[right].name}. ${item.trap || ""}`.trim();
+  if (item.toneSet === "lo") return item.loParts ? `${item.loSyl[0]}: ${explainLaoTone(item.loParts[0])}` : `This word is ${TONES[right].name}${pitchTag(right)}.`;
+  const eng = item.parts ? null : engineParts(item);
+  const p = item.parts || eng?.[0]?.parts;
+  if (!p) return `This word is ${TONES[right].name}${pitchTag(right)}. Listen and compare with ${TONES[picked].name}.`;
+  const first = item.parts ? (p.hn ? item.th.replace(/^[เแโใไ]/, "")[1] : item.th.replace(/^[เแโใไ]/, "")[0]) : eng[0].first;
+  return toneWhy(p, right, picked, first);
 }
 
 function diagnoseLength(item, picked) {
@@ -7684,14 +7793,19 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     haptic(o.right ? "ok" : "miss");
     setPhase("meaning");
   };
-  const slipNote = phase === "result" && slip?.pick && slip.options.find((o) => o.label === slip.pick && !o.right)
-    ? `Close, but ${slip.kind === "length" ? "vowel length" : "a puffed or plain sound"} changes the word: it's ${slip.options.find((o) => o.right).label} (${slip.options.find((o) => o.right).note}).`
+  const slipWrongOpt = phase === "result" && slip?.pick ? slip.options.find((o) => o.label === slip.pick && !o.right) : null;
+  // The wrong chip is often a real word: khao would be เข้า (ANS-12).
+  const slipOther = slipWrongOpt ? diagnoseTyped(item, slipWrongOpt.label, "reading", mode) : null;
+  const slipNote = slipWrongOpt
+    ? `Close, but ${slip.kind === "length" ? "vowel length" : "a puffed or plain sound"} changes the word: it's ${slip.options.find((o) => o.right).label} (${slip.options.find((o) => o.right).note}).${slipOther && slipOther.startsWith('"') ? ` ${slipOther.split(". ")[0]}.` : ""}`
     : null;
-  const readingNote = phase === "result" && !readOk ? slipNote || diagnoseReading(item, input) : null;
+  const readingNote = phase === "result" && !readOk ? slipNote || diagnoseReading(item, input, mode) : null;
   const meaningMissed = two && phase === "result" && meaningOk === false;
+  const meaningNote = meaningMissed ? diagnoseTyped(item, meaningInput, "meaning", mode) : null;
+  const engine = multi && !item.loParts ? engineParts(item) : null;
   const secondNote = phase === "result" && secondOk === false
     ? multi
-      ? sylTones.map((t, i) => (tonePicks[i] === t ? null : `${sylLabels[i]} is ${TONES[t].name}${pitchTag(t)}, not ${TONES[tonePicks[i]].name}.${item.loParts ? ` ${explainLaoTone(item.loParts[i])}` : ""}`)).filter(Boolean).join(" ")
+      ? sylTones.map((t, i) => (tonePicks[i] === t ? null : `${sylLabels[i]} is ${TONES[t].name}${pitchTag(t)}, not ${TONES[tonePicks[i]].name}.${item.loParts ? ` ${explainLaoTone(item.loParts[i])}` : engine?.[i] ? ` ${toneWhy(engine[i].parts, t, tonePicks[i], engine[i].first)}` : ""}`)).filter(Boolean).join(" ")
       : kind === "tone" ? diagnoseTone(item, pick) : kind === "length" ? diagnoseLength(item, pick) : diagnoseClass(item, pick)
     : null;
   const allOk = phase === "result" && readOk && (!two || meaningOk) && secondOk !== false;
@@ -7893,6 +8007,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
                 {missLabel}
               </div>
               {readingNote && <p className="text-rose-200">{readingNote}</p>}
+              {meaningNote && <p className="text-rose-200">{meaningNote}</p>}
               {secondNote && <p className="text-rose-200">{secondNote}</p>}
               <div className="text-slate-200">
                 <span className="text-slate-400">Reading:</span> {mode === "lo" ? <span className="text-purple-200">{item.loRoman}</span> : <>{R(item.thRoman)}{mode !== "th" && <> · <span className="text-purple-200">{item.loRoman}</span></>}</>}
@@ -15186,4 +15301,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };

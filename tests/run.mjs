@@ -296,6 +296,35 @@ eq(T.laoToThai("ມື້ນີ້"), "มื้อนี้", "Lao → Thai let
 eq(T.laoToThai("ບໍ່"), "บ่อ", "Lao → Thai letters: ◌ໍ");
 eq(T.laoToThai("ເບຍ"), "เบีย", "Lao → Thai letters: open ເ◌ຍ");
 
+// L13 (0.53): the ways people romanise, meanings in other words, and notes that name the real mix-up.
+{
+  const th = T.courseItems("th");
+  const lo = T.courseItems("lo");
+  const w = (x, c = th) => c.find((i) => i.th === x && i.tier !== "glyph");
+  const g = (x) => th.find((i) => i.th === x && i.tier === "glyph");
+  check(T.isCorrect(g("ต"), "dt") && T.isCorrect(g("ป"), "bp"), "dt is ต and bp is ป (ONB-10)");
+  check(!T.isCorrect(g("บ"), "bp") && !T.isCorrect(g("ด"), "dt"), "bp is not บ, dt is not ด");
+  check(T.isCorrect(g("ต"), "dtor dtao") && T.isCorrect(g("ป"), "bpor bplaa"), "dtor dtao and bpor bplaa");
+  for (const [x, typed] of [["ใจ", "jay"], ["ไม่", "may"], ["ได้", "day"], ["เรา", "raw"]]) eq(T.soundSlip(w(x), typed), null, `${typed} for ${x} is no length slip (ANS-12)`);
+  eq(T.soundSlip(w("ข้าว"), "khao"), "length", "khao for ข้าว still asks long or short");
+  for (const [x, m] of [["หมา", "dogs"], ["ตา", "eyes"], ["เทา", "gray"], ["กางเกง", "pants"], ["เครื่องบิน", "aeroplane"], ["มอเตอร์ไซค์", "motorcycle"], ["ร้าน", "store"], ["ร้านขายยา", "chemist"], ["แท็กซี่", "cab"],
+    ["โทรศัพท์", "phone"], ["ยาย", "grandma"], ["ย่า", "grandma"], ["ปู่", "grandpa"], ["สวัสดี", "bye"], ["สวัสดี", "goodbye"], ["ใหญ่", "large"], ["เล็ก", "little"], ["สวย", "pretty"], ["พูด", "talk"]]) check(T.meaningMatch(w(x), m), `${m} for ${x} (ANS-13)`);
+  check(!T.meaningMatch(w("แก้ว"), "glasses"), "glasses is not แก้ว");
+  check(!T.meaningMatch(w("หมา"), "cats"), "cats is still not หมา");
+  eq(T.meaningCanon("buses"), "buse", "plural folding is plain (only used when no card owns the word)");
+  // ANS-10: notes name another card of the same kind, in the course's script, or the sound that differs.
+  check(/^"khao" is เข/.test(T.diagnoseTyped(w("ข้าว"), "khao")), "khao for ข้าว names a word");
+  eq(T.diagnoseTyped(g("ก"), "hok"), null, "a letter card never names a digit");
+  check(/is ข/.test(T.diagnoseTyped(g("ก"), "kh") || ""), "kh for ก names ข");
+  check(/is แมว/.test(T.diagnoseTyped(w("หมา"), "cat", "meaning") || ""), "a meaning miss names the word that means it");
+  check(/^"kai" is ໄກ່/.test(T.diagnoseTyped(w("หมา", lo), "kai", "reading", "lo") || ""), "the Lao course names the Lao word");
+  eq(T.diagnoseTyped(w("ช้าง"), "chaan"), "it ends in -ng (ง), not -n.", "a final slip is named");
+  eq(T.diagnoseTyped(w("กิน"), "pin"), "it starts with k (ก), not p.", "an onset slip is named");
+  // ANS-11: a tone miss on a word without hand-written parts still gets the rule.
+  const pho = w("พ่อ");
+  check(!pho.parts && /Mai Ek mark decides/.test(T.diagnoseTone(pho, "mid")), "พ่อ explains the mark from the reading engine");
+  check(/silent ห in front lifts น/.test(T.diagnoseTone(w("หน้า"), "high")), "หน้า names the lifted น");
+}
 // 10. Forgiving romanisation (D5) and numbers.
 const naam = T.CURRICULUM.find((i) => i.id === "v-naam");
 check(T.isCorrect(naam, "nam") && T.isCorrect(naam, "náam"), "náam accepts nam");
