@@ -351,7 +351,8 @@ for (const mode of ["th", "lo", "dual"]) {
   for (const it of T.corralFor(sc, g3).items) check(g3.ready(it[1], it[3]), `${mode}: corral noun ${it[1]} uses met letters`);
   for (let d = 0; d < 8; d += 1) {
     const tp = T.todayPractice({ srs: {}, mode, bridgeSched: {}, log: {}, now: Date.UTC(2026, 10, 2 + d, 12) });
-    check(tp.kind !== "mekong" && tp.kind !== "sign", `${mode}: Today Path skips Mekong and signs before their letters (day ${d} got ${tp.kind})`);
+    check(tp?.kind !== "mekong" && tp?.kind !== "sign", `${mode}: Today Path skips Mekong and signs before their letters (day ${d} got ${tp?.kind})`);
+    check(tp?.kind !== "shadow", `${mode}: Today Path never plans shadowing before a tone is open (day ${d})`);
   }
   const kinds = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((d) => T.todayPractice({ srs: upTo(99), mode, bridgeSched: {}, log: {}, now: Date.UTC(2026, 10, 2 + d, 12) }).kind));
   check(kinds.size >= 1, `${mode}: Today Path still picks a practice late in the course`);
@@ -1059,6 +1060,93 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq(ids(plan(20, 15)), ["reviews", "leech", "lessons", "decode", "sprint", "ear"], "20 min fits everything in screen order");
   const paused = plan(12, 40);
   check(ids(paused).includes("lessons") && paused.total <= 12, "paused lessons are shown but don't use up the day");
+  // X2: once the session opens, the day's steps stay put while misses come back (IA-1).
+  const morning = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: lq, leeches: [], log: {}, dailyMinutes: 12, decode: true, sprint: true });
+  const pin = T.planPinFor(morning, "th", 12);
+  const later = T.planToday({ srs: {}, reviewCount: 11, lessonQueue: lq, leeches: [], log: {}, dailyMinutes: 12, decode: true, sprint: true, pinned: pin });
+  eq(ids(later), ids(morning), "11 missed cards coming back don't push a step out of a pinned plan");
+  eq(later.planned[0].label, "11 reviews", "the reviews step still shows the new count");
+  const unpinned = T.planToday({ srs: {}, reviewCount: 11, lessonQueue: lq, leeches: [], log: {}, dailyMinutes: 12, decode: true, sprint: true });
+  check(ids(unpinned).length < ids(morning).length, "without the pin the same change would drop a step (the old behaviour)");
+  const withTrial = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: lq, leeches: [], log: {}, dailyMinutes: 12, decode: true, sprint: true, pinned: pin, trial: { label: "Guardian Trial · Level 1", onClick() {} } });
+  eq(ids(withTrial)[1], "trial", "a trial that becomes ready still joins, straight after reviews");
+  const today = T.todayKey();
+  const leechPin = T.planPinFor(T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [{ th: "ก" }], log: {}, dailyMinutes: 20 }), "th", 20);
+  const cleared = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: { [today]: { drills: 1, leech: 1 } }, dailyMinutes: 20, pinned: leechPin });
+  check(cleared.planned.find((st) => st.id === "leech")?.done, "a leech step whose leeches were cleared today stays, ticked");
+  // BUGR-5: only the leech drill ticks the leech step.
+  const sprinted = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [{ th: "ก" }], log: { [today]: { sprint: 1, drills: 1 } }, dailyMinutes: 20 });
+  check(!sprinted.planned.find((st) => st.id === "leech").done, "a sprint doesn't tick the leech step");
+  // ONB-8: after today's lessons the step keeps their number.
+  const learned = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: lq.slice(0, 2), leeches: [], log: { [today]: { lessons: 5 } }, dailyMinutes: 20 });
+  const ls = learned.planned.find((st) => st.id === "lessons");
+  check(ls.done && ls.label === "5 new items", `the lessons step says what was learned (got ${ls.label})`);
+}
+
+// X11: one rule for a study day, calendar-day streaks, a log that keeps old study days, fair vacations.
+{
+  const DAY = 86400000, now = new Date(2026, 10, 17, 12).getTime();
+  const k = (n) => T.todayKey(T.calendarDay(now, -n));
+  eq(T.computeStreak({ [k(0)]: { prod: 3 }, [k(1)]: { decode: 4 }, [k(2)]: { sprint: 1 }, [k(3)]: { reads: 1 } }, now, null), 4, "build-and-say, sound-it-out, sprint and story days all count");
+  eq(T.computeStreak({ [k(0)]: { secs: 600 } }, now, null), 0, "time in the app alone isn't a study day");
+  check(T.isStudyDay({ prod: 1 }) && T.dayActivity({ decode: 2, reviews: 3 }) === 5, "the Ledger counts the same keys");
+  // Every key the app logs is a study key or a known sub-count.
+  const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
+  const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial"]);
+  for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
+  // 400 days in a row: the log compacts old days, and the streak keeps counting.
+  let log = {};
+  for (let n = 0; n < 400; n += 1) log[k(n)] = { reviews: 2, secs: 300 };
+  log = T.pruneLog(log);
+  eq(Object.keys(log).length, 400, "old study days are kept");
+  eq(log[k(399)], { a: 1 }, "days older than a year shrink to { a: 1 }");
+  eq(log[k(0)], { reviews: 2, secs: 300 }, "the last year keeps its full record");
+  eq(T.computeStreak(log, now, null), 400, "the streak runs past 365");
+  eq(T.pruneLog({ [k(0)]: { reviews: 1 } }), { [k(0)]: { reviews: 1 } }, "a short log is untouched");
+  // Daylight saving: walk calendar days, not 24-hour steps.
+  const tz = process.env.TZ;
+  process.env.TZ = "Europe/Stockholm";
+  const spring = new Date(2027, 2, 29, 0, 30).getTime();
+  const sLog = {}; for (let n = 0; n < 12; n += 1) sLog[T.todayKey(T.calendarDay(spring, -n))] = { reviews: 1 };
+  eq(T.computeStreak(sLog, spring, null), 12, "spring forward doesn't skip a day");
+  const autumn = new Date(2027, 9, 31, 23, 30).getTime();
+  const aLog = {}; for (let n = 0; n < 7; n += 1) aLog[T.todayKey(T.calendarDay(autumn, -n))] = { reviews: 1 };
+  eq(T.computeStreak(aLog, autumn, null), 7, "falling back doesn't count a day twice");
+  eq(new Set(Array.from({ length: 7 }, (_, n) => T.todayKey(T.calendarDay(autumn, n)))).size, 7, "the forecast's days are 7 different dates");
+  process.env.TZ = tz;
+  if (tz === undefined) delete process.env.TZ;
+  // BUGR-6: coming back from a vacation shifts only cards not studied while away.
+  const since = now - 10 * DAY;
+  const deck = {
+    away: { stage: 2, next: now - 5 * DAY, fsrs: { read: { S: 5, D: 5, last: since - 3 * DAY } } },
+    studied: { stage: 1, ladder: 1, next: now + 8 * 3600e3, fsrs: { read: { S: 1, D: 5, last: now - 9 * DAY } } },
+    learned: { stage: 1, ladder: 0, next: now + 4 * 3600e3, learnedAt: now - DAY },
+    __new: { n: 1 },
+  };
+  const back = T.vacationShift(deck, since, now);
+  eq(back.away.next, deck.away.next + 10 * DAY, "a card left alone moves by the time away");
+  eq(back.studied.next, deck.studied.next, "a card reviewed during the vacation keeps its date");
+  eq(back.learned.next, deck.learned.next, "a card learned during the vacation keeps its date");
+  eq(back.__new, deck.__new, "deck counters are untouched");
+}
+
+// X4: Script first keeps the Guardian Trials; the garden opens with Level 5.
+for (const mode of ["th", "lo"]) {
+  let srs = {};
+  for (let wave = 0; wave < 8; wave += 1) {
+    T.scriptFirstLessons(srs, mode).forEach((i) => { srs[i.id] = { stage: 1, ladder: 2, next: 0 }; });
+    srs = Object.fromEntries(Object.entries(srs).map(([id, v]) => [id, { ...v, ladder: 2 }]));
+  }
+  check(Object.keys(srs).length >= 30, `${mode}: script first started ${Object.keys(srs).length} letters`);
+  eq([...T.openLevels(srs, mode)], [1], `${mode}: letters learned ahead open no level without its trial`);
+  const course = T.courseItems(mode);
+  const lvl5word = course.find((i) => i.level === 5 && i.tier !== "glyph" && !i.garden);
+  const bed = T.GARDEN_BEDS[0];
+  const trials = Object.fromEntries([1, 2, 3].map((n) => [T.trialKey(mode, n), { passed: 1 }]));
+  check(!T.openLevels(srs, mode, false, trials, [bed.id]).has(bed.level), `${mode}: the garden waits while Level 5 is closed`);
+  const open5 = T.openLevels({ ...srs, [lvl5word.id]: { stage: 2 } }, mode, false, trials, [bed.id]);
+  check(open5.has(5) && open5.has(bed.level), `${mode}: a planted bed opens once Level 5 is open by any route`);
 }
 
 // Native recordings off by default (0.44.4), also for saves that had them on.
