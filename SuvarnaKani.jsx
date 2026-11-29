@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.67.0";
+const APP_VERSION = "0.68.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -4118,6 +4118,13 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.68.0", title: "Scan like a local", points: [
+    "Ride the line has real trains: the BTS Sukhumvit line and the MRT Blue line. Each stop announces สถานีต่อไป (next station) and you tap that station's sign before the doors close. A mission card names your stop, often a place to change lines.",
+    "The sign walk is now Bangkok on foot, and its wrong answers are close calls: the same sign's other lines, or the right line with one detail changed (8 or 6 o'clock, left or right, open or closed).",
+    "Street Reader has Find it: three timed questions per sign, like the cheapest dish or the word for exit, answered by tapping. A clean run sets your best time.",
+    "Today's menu prints real dishes, like ข้าวมันไก่ and ผัดกะเพรา, under a เมนูแนะนำ header, with Thai digits some days.",
+    "The Slicer has every line you can read, from the sentence cards and the stories, shortest first. It remembers which lines you cut right first time.",
+  ] },
   { v: "0.67.0", title: "Keep what you read", points: [
     "Decoder: Keep this line. Give a line up to 80 characters a meaning, and a note on where you saw it if you like, and it becomes a card in your Sentence deck. The gap goes on the newest word you saved from it.",
     "A word you save in the Decoder keeps the line you found it in, so its card asks for it in that line.",
@@ -12846,7 +12853,7 @@ const SENTENCE_GAPS = [];
   });
 })();
 
-function SliceSentence({ sentence, font, mode }) {
+function SliceSentence({ sentence, font, mode, onFirstTry, done = false }) {
   const prefsS = usePrefs();
   const text = sentence.words.map((w) => w.w).join("");
   const cl = useMemo(() => clusters(text), [text]);
@@ -12862,6 +12869,15 @@ function SliceSentence({ sentence, font, mode }) {
   const [cuts, setCuts] = useState(new Set());
   const [checked, setChecked] = useState(false);
   const [open, setOpen] = useState(null);
+  // Only the first check counts, and not after Reveal (RDG-7).
+  const tries = useRef(0);
+  const revealed = useRef(false);
+  const check = () => {
+    setChecked(true);
+    tries.current += 1;
+    const ok = [...cuts].every((c) => truth.has(c)) && [...truth].every((c) => cuts.has(c));
+    if (ok && tries.current === 1 && !revealed.current) onFirstTry?.();
+  };
 
   const toggle = (i) => {
     setChecked(false);
@@ -12909,9 +12925,10 @@ function SliceSentence({ sentence, font, mode }) {
         ))}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button onClick={() => setChecked(true)} className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black"><Scissors size={15} className="mr-1 inline" />Check cuts</button>
+        <button onClick={check} data-slice-check className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black"><Scissors size={15} className="mr-1 inline" />Check cuts</button>
         <button onClick={() => { setCuts(new Set()); setChecked(false); }} className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-300"><RotateCcw size={14} className="mr-1 inline" />Reset</button>
-        <button onClick={() => { setCuts(new Set(truth)); setChecked(true); }} className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-300"><Eye size={14} className="mr-1 inline" />Reveal</button>
+        <button onClick={() => { revealed.current = true; setCuts(new Set(truth)); setChecked(true); }} className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-300"><Eye size={14} className="mr-1 inline" />Reveal</button>
+        {done && !checked && <span className="text-xs text-emerald-300" data-slice-was-done><Check size={12} className="mr-1 inline" />Sliced right before</span>}
         {checked && (
           <span className={`text-sm font-semibold ${perfect ? "text-emerald-300" : "text-slate-300"}`}>
             {perfect ? "Perfect segmentation." : `${correct}/${truth.size} boundaries found${wrong ? `, ${wrong} extra cut${wrong > 1 ? "s" : ""}` : ""}.`}
@@ -12950,32 +12967,60 @@ function SliceSentence({ sentence, font, mode }) {
   );
 }
 
-const SLICE_TOPICS = [
-  ["eat", "Eating"], ["meet", "Greeting"], ["toilet", "Toilet"], ["price", "Price"], ["coffee", "Coffee"], ["name", "Names"], ["hungry", "Hungry"],
-  ["understand", "Not understanding"], ["spicy", "Not spicy"], ["market", "Market hours"], ["weather", "Weather"], ["taxi", "Taxi"], ["family", "Family"], ["speak", "Speaking"], ["trip", "A trip"],
-];
-function Slicer({ mode, font, srs = {}, sandbox = false }) {
-  const gate = useMemo(() => letterGate(srs, mode, sandbox), [srs, mode, sandbox]);
-  // A line opens once you have met every letter in it.
-  const lines = SENTENCES.filter((s) => (mode === "dual" || s.script === mode) && gate.ready(s.words.map((w) => w.w).join("")));
-  const openTopics = SLICE_TOPICS.filter(([k]) => lines.some((s) => s.id === k));
-  const [sid, setSid] = useState(() => openTopics[0]?.[0] || "eat");
+/**
+ * The Slicer's lines (RDG-7): every sentence and story line whose letters you have met and whose
+ * course words you have started, shortest first, so Next really climbs. Machine-swapped Lao and
+ * the Lao drafts of level stories stay out.
+ */
+function sliceLines(mode, srs = {}, sandbox = false) {
+  const gate = letterGate(srs, mode, sandbox);
+  const scripts = mode === "dual" ? ["th", "lo"] : [mode === "lo" ? "lo" : "th"];
+  const started = (w) => sandbox || !w.id || (srs[w.id]?.stage || 0) >= 1;
+  const out = [];
+  const seen = new Set();
+  const add = (line) => {
+    const text = line.words.map((w) => w.w).join("");
+    const key = `${line.script}:${textKey(text)}`;
+    if (line.words.length < 2 || seen.has(key)) return;
+    seen.add(key);
+    if (gate.ready(text) && line.words.every(started)) out.push({ ...line, key, size: clusters(text).length });
+  };
+  SENTENCES.filter((x) => scripts.includes(x.script) && !x.swapped).forEach(add);
+  LIBRARY.forEach((st) => scripts.forEach((sc) => {
+    if (sc === "lo" && st.autoLao) return;
+    storyText(st, sc).forEach((l, i) => add({ id: `${st.id}:${i}`, script: sc, gloss: l.en, words: l.tokens.map((tk) => ({ w: tk.t, id: tk.item?.id, r: tk.r || "", m: tk.m || "", tts: tk.tts || tk.t, tone: tk.tone })) }));
+  }));
+  return out.sort((x, y) => x.size - y.size || x.key.localeCompare(y.key));
+}
+/** A line sliced right on the first check is kept in drills.slice as the day it was done. */
+const slicedFirstTry = (slice = {}, line) => !!slice[line.key];
+
+function Slicer({ mode, font, srs = {}, sandbox = false, drills = {}, setDrills }) {
+  const lines = useMemo(() => sliceLines(mode, srs, sandbox), [mode, srs, sandbox]);
+  const done = drills.slice || {};
+  const [at, setAt] = useState(() => { const k = lines.findIndex((l) => !done[l.key]); return k < 0 ? 0 : k; });
   const title = "Zero-Space Script Slicer";
-  if (!openTopics.length) return <LetterLock icon={Scissors} title={title} sub="Thai and Lao write words with no spaces. Find the word boundaries with golden laser cuts." color={COLORS.gold} why="Every line still has letters you haven't had lessons on. The first lines open around Level 3." progress={`0 of ${SLICE_TOPICS.length} topics open`} />;
-  const cur = openTopics.some(([k]) => k === sid) ? sid : openTopics[0][0];
-  const list = lines.filter((s) => s.id === cur);
-  const idx = openTopics.findIndex(([k]) => k === cur);
+  if (!lines.length) return <LetterLock icon={Scissors} title={title} sub="Thai and Lao write words with no spaces. Find the word boundaries with golden laser cuts." color={COLORS.gold} why="Every line still has letters you haven't had lessons on. The first lines open around Level 3." progress="0 lines open" />;
+  const i = Math.min(at, lines.length - 1);
+  const line = lines[i];
+  const doneCount = lines.filter((l) => done[l.key]).length;
+  const nextNew = lines.findIndex((l, k) => k > i && !done[l.key]);
+  const onFirstTry = () => { if (!done[line.key]) setDrills?.((d) => ({ ...d, slice: { ...(d.slice || {}), [line.key]: todayKey() } })); };
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-slicer={lines.length}>
       <SectionTitle icon={Scissors} title={title} sub="Thai and Lao write words with no spaces. Find the word boundaries with golden laser cuts. Lines get longer as you go." color={COLORS.gold} />
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-        {/* Open topics first, then the locked ones. */}
-        {[...openTopics, ...SLICE_TOPICS.filter((t) => !openTopics.includes(t))].map(([k, l]) => openTopics.some(([o]) => o === k)
-          ? <Chip key={k} active={cur === k} onClick={() => setSid(k)}>{SLICE_TOPICS.findIndex(([x]) => x === k) + 1} · {l}</Chip>
-          : <span key={k} data-topic-locked title="Has letters you haven't studied yet" className="shrink-0 whitespace-nowrap rounded-full border border-white/10 px-3 py-1.5 text-sm text-slate-500"><Lock size={11} className="mr-1 inline" />{SLICE_TOPICS.findIndex(([x]) => x === k) + 1} · {l}</span>)}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-300">
+        <span data-slice-pos>Line {i + 1} of {lines.length}</span>
+        <span className="text-xs text-slate-400" data-slice-done>{doneCount} sliced right first time</span>
       </div>
-      {list.map((s) => <SliceSentence key={`${s.id}-${s.script}`} sentence={s} font={font} mode={mode} />)}
-      {idx < openTopics.length - 1 && <button onClick={() => setSid(openTopics[idx + 1][0])} className="rounded-xl bg-white/10 px-4 py-2 text-sm font-semibold text-white">Next line <ChevronRight size={14} className="inline" /></button>}
+      <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400" style={{ width: `${((i + 1) / lines.length) * 100}%` }} /></div>
+      <SliceSentence key={line.key} sentence={line} font={font} mode={mode} onFirstTry={onFirstTry} done={!!done[line.key]} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={i === 0} onClick={() => setAt(i - 1)} className="rounded-xl border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200 disabled:opacity-30"><ChevronLeft size={14} className="inline" /> Back</button>
+        <button type="button" disabled={i >= lines.length - 1} onClick={() => setAt(i + 1)} data-slice-next className="rounded-xl bg-white/10 px-4 py-2 text-sm font-semibold text-white disabled:opacity-30">Next line <ChevronRight size={14} className="inline" /></button>
+        {nextNew > i + 1 && <button type="button" onClick={() => setAt(nextNew)} className="rounded-xl border border-amber-400/40 px-4 py-2 text-sm font-semibold text-amber-200">Next unsliced</button>}
+      </div>
+      <p className="text-xs text-slate-400">Lines come from the sentence cards and the stories, once you've met their letters and started their words. New lessons open more.</p>
     </div>
   );
 }
@@ -13583,20 +13628,37 @@ function mulberry(seed) {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let x = a; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
 }
-const MENU_PARTS = { meat: ["หมู", "ไก่", "กุ้ง", "เนื้อ"], how: ["ทอด", "ย่าง", "ผัด=phàt=stir-fried", "ต้ม"], drink: ["ชา เย็น", "กาแฟ", "น้ำ มะพร้าว", "ชา นม"], extra: ["ข้าว", "ข้าวเหนียว", "ไข่"] };
-function dailyMenu(seed) {
+/*
+ * Today's menu (RWB-7): real dishes a stall prints, as words with prices, mostly in Arabic
+ * digits (one day in four in Thai digits), under a "recommended" header. With a letter gate it
+ * picks dishes whose letters you have met, when there are enough.
+ */
+const MENU_DISHES = [
+  ["ข้าว ผัด กุ้ง", "Shrimp fried rice", 60], ["ข้าว ผัด หมู", "Pork fried rice", 50], ["ผัด กะเพรา หมู", "Holy basil stir-fry with pork", 50],
+  ["ผัด กะเพรา ไก่", "Holy basil stir-fry with chicken", 50], ["ข้าวมันไก่=khâao-man-kài=chicken rice", "Chicken rice", 50], ["ข้าว ขา หมู", "Stewed pork leg on rice", 50],
+  ["ไข่เจียว=khài-jiao=omelette", "Thai omelette", 30], ["ต้มยำ กุ้ง", "Tom yum with shrimp", 120], ["ผัดไทย=phàt-thai=pad thai", "Pad thai", 60],
+  ["ส้มตำ", "Papaya salad", 40], ["ไก่ ย่าง", "Grilled chicken", 80], ["หมู ปิ้ง=pîng=grilled", "Grilled pork on a stick", 10],
+  ["ก๋วยเตี๋ยว เรือ", "Boat noodles", 50], ["ข้าว หมู แดง", "Red roast pork on rice", 50], ["ข้าว หมู กรอบ=krɔ̀ɔp=crispy", "Crispy pork on rice", 60],
+  ["แกง เขียวหวาน=khǐao-wǎan=green (curry) ไก่", "Green curry with chicken", 60], ["ต้ม ข่า=khàa=galangal ไก่", "Chicken and galangal soup", 80], ["ลาบ หมู", "Spicy minced pork salad", 60],
+  ["ผัด ซีอิ๊ว=sii-íu=soy sauce", "Noodles stir-fried in soy sauce", 50], ["ข้าว ต้ม กุ้ง", "Rice soup with shrimp", 60], ["ปลา ทอด", "Fried fish", 120],
+].map(([src, en, price]) => ({ src, en, price, kind: "food" }));
+const MENU_DRINKS = [
+  ["ชา เย็น", "Thai iced tea", 30], ["ชา ไทย", "Thai tea", 35], ["กาแฟ เย็น", "Iced coffee", 40], ["ชา มะนาว", "Iced lime tea", 30],
+  ["น้ำ มะพร้าว", "Coconut water", 40], ["น้ำเปล่า", "Water", 10], ["โอเลี้ยง=oo-líang=iced black coffee", "Iced black coffee", 25], ["น้ำ ส้ม", "Orange juice", 30],
+].map(([src, en, price]) => ({ src, en, price, kind: "drink" }));
+/** The Thai letters of a pack line, without glosses or digits. */
+const thaiOnly = (src) => src.replace(/[^\u0E01-\u0E4E]/g, "");
+function dailyMenu(seed, gate = null) {
   const rnd = mulberry(seed);
-  const pick = (a) => a[Math.floor(rnd() * a.length)];
-  const used = new Set();
-  const lines = [];
-  while (lines.length < 4) {
-    const dish = `${pick(MENU_PARTS.meat)} ${pick(MENU_PARTS.how)}`;
-    if (used.has(dish)) continue;
-    used.add(dish);
-    lines.push(`${dish} $${5 * Math.round((40 + rnd() * 80) / 5)} $บาท`);
-  }
-  lines.push(`${pick(MENU_PARTS.extra)} $${5 * Math.round((10 + rnd() * 15) / 5)} $บาท`);
-  lines.push(`${pick(MENU_PARTS.drink)} $${5 * Math.round((20 + rnd() * 40) / 5)} $บาท`);
+  const ready = (list, n) => { const r = gate ? list.filter((d) => gate.ready(thaiOnly(d.src))) : list; return r.length >= n ? r : list; };
+  const foods = shuffleWith(ready(MENU_DISHES, 4), rnd).slice(0, 4);
+  const drinks = shuffleWith(ready(MENU_DRINKS, 2), rnd).slice(0, 2);
+  const thaiDigits = rnd() < 0.25;
+  const lines = ["เมนู แนะนำ :: Recommended"];
+  [...foods, ...drinks].forEach((d) => {
+    const price = Math.max(10, d.price + 5 * (Math.floor(rnd() * 3) - 1));
+    lines.push(`${d.src} ${thaiDigits ? "$$" : "$"}${price} $บาท :: ${d.en}, ${price} baht`);
+  });
   return parseSign({ id: "menu-today", script: "th", title: "Today's menu", place: "Your street", style: "cafe", src: lines.join("\n") });
 }
 let signPacksCache = null;
@@ -13660,8 +13722,8 @@ function resolveToken(tok, script) {
 }
 
 /** Every sign and exchange for this mode, with today's café menu. */
-function streetPacks(mode, seed = Math.floor(Date.now() / DAY)) {
-  return [...STREET_PACKS, dailyMenu(seed), ...SIGN_PACKS()].filter((p) => mode === "dual" || p.script === mode);
+function streetPacks(mode, seed = Math.floor(Date.now() / DAY), gate = null) {
+  return [...STREET_PACKS, dailyMenu(seed, gate), ...SIGN_PACKS()].filter((p) => mode === "dual" || p.script === mode);
 }
 const tokensText = (line, script) => line.map((t) => resolveToken(t, script).t).join("");
 /** A sign opens once you have met every letter on it (unknown words are fine: tap them). */
@@ -13673,6 +13735,36 @@ const readFloorSecs = (letters) => Math.max(3, (letters / READ_MAX_CPM) * 60);
 /** Story reads that could be real: older saves may hold a double-tap record. */
 const realReads = (reads = []) => reads.filter((r) => r && r.cpm > 0 && r.cpm <= READ_MAX_CPM);
 const STREET_MIN_SECS = 1.5;
+/*
+ * Find it (RWB-7): real reading is scanning. Three timed questions per sign, answered by tapping
+ * a word or a price: the cheapest or dearest price, and words by meaning. Nothing goes to reviews.
+ */
+const FIND_SIZE = 3;
+const priceValue = (t) => Number(String(t.m || "").replace(/[^\d.]/g, ""));
+const shortMeaning = (m) => String(m || "").split(/ \/ |; |, /)[0].replace(/\s*\(.*?\)\s*/g, " ").trim();
+function findQuestions(pack, rnd = Math.random) {
+  const toks = pack.lines.flat().map((t, i) => ({ ...resolveToken(t, pack.script), i }));
+  const qs = [];
+  const prices = toks.filter((t) => t.price && t.num && priceValue(t) > 0);
+  const vals = prices.map(priceValue);
+  if (prices.length >= 2 && Math.min(...vals) !== Math.max(...vals)) {
+    const low = rnd() < 0.5;
+    const want = low ? Math.min(...vals) : Math.max(...vals);
+    qs.push({ q: low ? "Tap the cheapest price" : "Tap the highest price", answer: prices.filter((t) => priceValue(t) === want).map((t) => t.i) });
+  }
+  const words = toks.filter((t) => !t.price && !t.num && t.m && [...t.t].length >= 2 && shortMeaning(t.m).length >= 2 && !/^\(|particle|classifier/i.test(t.m));
+  const seen = new Set();
+  shuffleWith(words, rnd).forEach((t) => {
+    const m = shortMeaning(t.m);
+    if (qs.length >= FIND_SIZE || seen.has(t.t) || seen.has(m)) return;
+    seen.add(t.t);
+    seen.add(m);
+    // A meaning two different words share would have two right answers: skip it.
+    if (words.some((o) => o.t !== t.t && shortMeaning(o.m) === m)) return;
+    qs.push({ q: `Tap the word for “${m}”`, answer: toks.filter((o) => o.t === t.t).map((o) => o.i) });
+  });
+  return qs.slice(0, FIND_SIZE);
+}
 const REAL_SPACING_AT = 70;
 const streetBestOf = (b) => (Number.isFinite(b) && b >= STREET_MIN_SECS ? b : null);
 
@@ -13681,7 +13773,7 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
   const gate = useMemo(() => letterGate(srs, mode, sandbox), [srs, mode, sandbox]);
   // My signs (RWB-4): lines kept in the Decoder come first, and are always open: you met them.
   const mine = useMemo(() => keptPacks(kept, mode), [kept, mode]);
-  const packs = useMemo(() => [...mine, ...streetPacks(mode, menuSeed)], [mine, mode, menuSeed]);
+  const packs = useMemo(() => [...mine, ...streetPacks(mode, menuSeed, gate)], [mine, mode, menuSeed, gate]);
   const readyIds = useMemo(() => new Set(packs.filter((p) => p.mine || packReady(p, gate)).map((p) => p.id)), [packs, gate]);
   // Opens on the sign picked in the album, else the first open sign not yet stamped (G7).
   const [pid, setPid] = useState(() => (startId && readyIds.has(startId) ? startId : (packs.find((p) => readyIds.has(p.id) && !p.mine && p.id !== "menu-today" && !album[`sign:${p.id}`]) || packs.find((p) => readyIds.has(p.id)))?.id));
@@ -13693,12 +13785,20 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
   const [, tick] = useState(0);
   // Real spacing (L5): the sign as printed, one run of Thai. It turns on by itself at 70% known; the chip overrides.
   const [spacingPick, setSpacingPick] = useState(null);
-  useEffect(() => { setSel(null); setTimer({ start: null, last: null }); setSpacingPick(null); }, [pid]);
+  // Find it (RWB-7): { qs, k, start, misses, flash, done }
+  const [find, setFind] = useState(null);
+  useEffect(() => { setSel(null); setTimer({ start: null, last: null }); setSpacingPick(null); setFind(null); }, [pid]);
   useEffect(() => {
     if (!timer.start) return undefined;
     const id = setInterval(() => tick((n) => n + 1), 200);
     return () => clearInterval(id);
   }, [timer.start]);
+  const finding = !!find && !find.done;
+  useEffect(() => {
+    if (!finding) return undefined;
+    const id = setInterval(() => tick((n) => n + 1), 200);
+    return () => clearInterval(id);
+  }, [finding]);
   if (!readyIds.size) {
     return <LetterLock icon={BookOpen} title="Street Reader" sub="Real signs and short exchanges in the loopless type you meet on the street." color="#FFB86B" why="Every sign here still has letters you haven't had lessons on. The first signs open around Level 4." progress={`0 of ${packs.length} signs open`} />;
   }
@@ -13713,6 +13813,25 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
   const selTok = sel != null ? tokens[sel] : null;
   const audio = getAudio();
 
+  const findKey = `find:${pack.id}`;
+  const startFind = () => {
+    const qs = findQuestions(pack);
+    if (!qs.length) return;
+    setSel(null);
+    setTimer({ start: null, last: null });
+    setFind({ qs, k: 0, start: Date.now(), misses: 0, flash: null, done: false });
+  };
+  const tapFind = (i) => {
+    const q = find.qs[find.k];
+    if (!q.answer.includes(i)) { haptic("bad"); setFind({ ...find, misses: find.misses + 1, flash: { i, ok: false } }); return; }
+    haptic("ok");
+    if (find.k + 1 < find.qs.length) { setFind({ ...find, k: find.k + 1, flash: { i, ok: true } }); return; }
+    const secs = (Date.now() - find.start) / 1000;
+    setFind({ ...find, done: true, secs, flash: { i, ok: true } });
+    logActivity?.({ signs: 1 });
+    // The best time counts only a clean run, and stays out of reviews.
+    if (!find.misses && (!Number.isFinite(best[findKey]) || secs < best[findKey])) setBest({ ...best, [findKey]: Math.round(secs * 10) / 10 });
+  };
   const toggleTimer = () => {
     if (!timer.start) return setTimer({ start: Date.now(), last: null });
     const secs = (Date.now() - timer.start) / 1000;
@@ -13751,6 +13870,25 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
             {pack.script === "th" && <button type="button" data-real-spacing={realSpacing ? "1" : "0"} aria-pressed={realSpacing} onClick={() => setSpacingPick(!realSpacing)} className={`min-h-[36px] shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${realSpacing ? "border-amber-400 bg-amber-500/20 text-amber-100" : "border-white/15 text-slate-300"}`}>Real spacing</button>}
           </div>
           {realSpacing && spacingPick == null && <p className="-mt-1 text-xs text-slate-400">You know most of this sign, so it's shown as printed: no spaces between words. Tap where you think a word starts.</p>}
+          {/* The question sits above the sign, so it stays in view while you scan. */}
+          {find && (
+            <div className="rounded-2xl border border-cyan-400/40 bg-cyan-500/10 p-3" data-find={find.done ? "done" : find.k}>
+              {find.done ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-white" data-find-result>Found {find.qs.length} in {find.secs.toFixed(1)} s{find.misses ? ` · ${find.misses} wrong tap${find.misses === 1 ? "" : "s"}` : " · no wrong taps"}</span>
+                  <span className="flex gap-2">
+                    <button type="button" onClick={startFind} className="rounded-xl bg-cyan-500 px-3 py-1.5 text-xs font-bold text-black">Again</button>
+                    <button type="button" onClick={() => setFind(null)} className="rounded-xl border border-white/15 px-3 py-1.5 text-xs text-slate-200">Done</button>
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-white" data-find-q>{find.k + 1} of {find.qs.length}: {find.qs[find.k].q}</span>
+                  <span className="shrink-0 text-xs tabular-nums text-cyan-200">{((Date.now() - find.start) / 1000).toFixed(1)} s</span>
+                </div>
+              )}
+            </div>
+          )}
           <div className="rounded-3xl p-5 shadow-2xl sm:p-7" style={{ background: style.card, border: `1px solid ${style.border}`, fontFamily: font }}>
             <div className="mb-3 text-xs uppercase tracking-[0.2em]" style={{ color: style.accent, fontFamily: UI_FONT }}>{pack.place}</div>
             <div className="space-y-2">
@@ -13765,14 +13903,15 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
                     return (
                       <button
                         key={i}
-                        onClick={() => { setSel(i); audio.speakHumanVoice(t.tts || t.t, pack.script === "lo" ? t.t : undefined); }}
+                        onClick={() => { if (find && !find.done) { tapFind(i); return; } setSel(i); audio.speakHumanVoice(t.tts || t.t, pack.script === "lo" ? t.t : undefined); }}
+                        data-find-tok={find && !find.done ? (find.qs[find.k].answer.includes(i) ? "right" : "wrong") : undefined}
                         className={`rounded-md ${realSpacing ? "px-0" : "px-0.5"} text-3xl leading-[1.6] transition sm:text-4xl ${t.price ? "text-2xl sm:text-3xl" : ""} ${t.price && ri === line.findIndex((x) => x.price) ? "ml-auto" : realSpacing && (t.price || t.num) && ri ? "ml-2" : ""}`}
                         style={{
                           color: t.price ? style.accent : style.ink,
                           textShadow: style.glow,
                           // In real spacing only the word you tapped is marked, so the breaks are yours to find.
                           borderBottom: t.price ? "none" : realSpacing ? `3px solid ${sel === i ? style.accent : "transparent"}` : `3px solid ${isKnown ? "#34D399" : "#22D3EE"}`,
-                          background: sel === i ? `${style.accent}33` : "transparent",
+                          background: find?.flash?.i === i ? (find.flash.ok ? "#34D39955" : "#F43F5E55") : sel === i ? `${style.accent}33` : "transparent",
                         }}
                       >
                         <TintedWord text={raw.t} tones={pack.script === "th" ? t.tone : null} level={t.item ? tintLevel(srs[t.item.id]) : 0} enabled={prefs.tint && !t.price} />
@@ -13785,6 +13924,8 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
           </div>
           {pack.id === "menu-today" && <button onClick={() => setMenuSeed((s) => s + 1000 + Math.floor(Math.random() * 1000))} className="rounded-xl border border-white/15 px-3 py-1.5 text-xs text-slate-200"><RefreshCw size={12} className="mr-1 inline" />New menu</button>}
           <div className="flex flex-wrap items-center gap-3 text-sm">
+            {!find && findQuestions(pack, () => 0.5).length > 0 && <button type="button" onClick={startFind} data-find-start className="rounded-xl border border-cyan-400/50 px-4 py-2 font-bold text-cyan-200"><Search size={14} className="mr-1 inline" />Find it</button>}
+            {Number.isFinite(best[findKey]) && <span className="text-xs text-slate-400">Find it best {best[findKey].toFixed(1)} s</span>}
             <button onClick={toggleTimer} className={`rounded-xl px-4 py-2 font-bold ${timer.start ? "bg-rose-500 text-white" : "bg-amber-500 text-black"}`}>
               {timer.start ? `Done · ${((Date.now() - timer.start) / 1000).toFixed(1)} s` : "Time my reading"}
             </button>
@@ -17426,9 +17567,121 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
  * each one before the train moves on.
  * ========================================================================== */
 const RIDE_ROUTES = {
-  th: { name: "Bangkok, stop to stop", stops: ["taxi", "busstop", "road", "pier", "hospital", "pharmacy", "doors", "mall", "seven", "atm", "toilet", "parking", "nogo", "careful", "fire", "hours", "massage", "sale", "nightmarket", "cart"] },
+  th: { name: "Bangkok on foot", stops: ["taxi", "busstop", "road", "pier", "hospital", "pharmacy", "doors", "mall", "seven", "atm", "toilet", "parking", "nogo", "careful", "fire", "hours", "massage", "sale", "nightmarket", "cart"] },
   lo: { name: "Vientiane to Luang Prabang", stops: ["lo-bus", "lo-road", "lo-pharmacy", "lo-noodle"] },
 };
+/*
+ * Train rides (RWB-8): a real BTS or MRT line, station by station. The announcement says
+ * "สถานีต่อไป …" and you tap that station's sign before the doors close. Station names are
+ * proper nouns, so there is nothing to memorise: it is pure reading. Stations are
+ * [Thai, reading, the English on the signs, what to say for a digit], in line order.
+ */
+const RIDE_LINES = {
+  "th-bts": {
+    name: "BTS Sukhumvit line", short: "BTS", color: "#7CC242", to: "the MRT",
+    stations: [
+      ["หมอชิต", "mɔ̌ɔ-chít", "Mo Chit"], ["สะพานควาย", "sà-phaan-khwaai", "Saphan Khwai"], ["อารีย์", "aa-rii", "Ari"],
+      ["สนามเป้า", "sà-nǎam-pâo", "Sanam Pao"], ["อนุสาวรีย์ชัยสมรภูมิ", "à-nú-sǎa-wá-rii-chai-sà-mɔ̌ɔ-rá-phuum", "Victory Monument"],
+      ["พญาไท", "phá-yaa-thai", "Phaya Thai"], ["ราชเทวี", "râat-chá-thee-wii", "Ratchathewi"], ["สยาม", "sà-yǎam", "Siam"],
+      ["ชิดลม", "chít-lom", "Chit Lom"], ["เพลินจิต", "phləən-jìt", "Phloen Chit"], ["นานา", "naa-naa", "Nana"],
+      ["อโศก", "à-sòok", "Asok"], ["พร้อมพงษ์", "phrɔ́ɔm-phong", "Phrom Phong"], ["ทองหล่อ", "thɔɔng-lɔ̀ɔ", "Thong Lo"],
+      ["เอกมัย", "èek-kà-mai", "Ekkamai"], ["พระโขนง", "phrá-khà-nǒong", "Phra Khanong"], ["อ่อนนุช", "ɔ̀ɔn-nút", "On Nut"],
+    ],
+    change: {
+      "หมอชิต": "Change here for the MRT Blue line at Chatuchak Park (สวนจตุจักร).",
+      "พญาไท": "Change here for the Airport Rail Link.",
+      "สยาม": "Change here for the BTS Silom line.",
+      "อโศก": "Change here for the MRT Blue line at Sukhumvit (สุขุมวิท).",
+    },
+  },
+  "th-mrt": {
+    name: "MRT Blue line", short: "MRT", color: "#3B82F6", to: "the BTS",
+    stations: [
+      ["หัวลำโพง", "hǔa-lam-phoong", "Hua Lamphong"], ["สามย่าน", "sǎam-yâan", "Sam Yan"], ["สีลม", "sǐi-lom", "Si Lom"],
+      ["ลุมพินี", "lum-phí-nii", "Lumphini"], ["คลองเตย", "khlɔɔng-təəi", "Khlong Toei"],
+      ["ศูนย์การประชุมแห่งชาติสิริกิติ์", "sǔun-kaan-prà-chum-hɛ̀ng-châat-sì-rí-kìt", "Queen Sirikit National Convention Centre"],
+      ["สุขุมวิท", "sù-khǔm-wít", "Sukhumvit"], ["เพชรบุรี", "phét-chá-bù-rii", "Phetchaburi"], ["พระราม 9", "phrá-raam-kâao", "Phra Ram 9", "พระรามเก้า"],
+      ["ศูนย์วัฒนธรรมแห่งประเทศไทย", "sǔun-wát-thá-ná-tham-hɛ̀ng-prà-thêet-thai", "Thailand Cultural Centre"],
+      ["ห้วยขวาง", "hûai-khwǎang", "Huai Khwang"], ["สุทธิสาร", "sùt-thí-sǎan", "Sutthisan"], ["รัชดาภิเษก", "rát-chá-daa-phí-sèek", "Ratchadaphisek"],
+      ["ลาดพร้าว", "lâat-phráao", "Lat Phrao"], ["พหลโยธิน", "phá-hǒn-yoo-thin", "Phahon Yothin"], ["สวนจตุจักร", "sǔan-jà-tù-jàk", "Chatuchak Park"],
+    ],
+    change: {
+      "สีลม": "Change here for the BTS Silom line at Sala Daeng (ศาลาแดง).",
+      "สุขุมวิท": "Change here for the BTS Sukhumvit line at Asok (อโศก).",
+      "เพชรบุรี": "Change here for the Airport Rail Link at Makkasan (มักกะสัน).",
+      "พหลโยธิน": "Change here for the BTS Sukhumvit line at Ha Yaek Lat Phrao (ห้าแยกลาดพร้าว).",
+      "สวนจตุจักร": "Change here for the BTS Sukhumvit line at Mo Chit (หมอชิต).",
+    },
+  },
+};
+const NEXT_STATION = { th: "สถานีต่อไป", r: "sà-thǎa-nii-tɔ̀ɔ-pai", m: "next station" };
+const CHANGE_LINES = { th: "เปลี่ยนสาย", r: "plìan-sǎai", m: "change lines" };
+const RIDE_MODES = { th: ["foot", "th-bts", "th-mrt"], lo: ["foot"] };
+const stationList = (lineId) => RIDE_LINES[lineId].stations.map(([th, r, en, tts], k) => ({ th, r, en, tts: tts || th, k, change: RIDE_LINES[lineId].change[th] || null }));
+/** Stations whose letters you have had lessons on (all of them without a gate). */
+const readyStations = (lineId, gate = null) => stationList(lineId).filter((s) => !gate || gate.ready(s.th));
+/** Two stations to tell apart from the right one: its neighbours on the line, and ones that start or look alike. */
+function stationOpts(station, pool, rnd = Math.random) {
+  const first = (t) => [...t.replace(/^[เแโใไ]/, "")][0];
+  const score = (s) => Math.min(Math.abs(s.k - station.k), 4) - (first(s.th) === first(station.th) ? 2 : 0) - (Math.abs([...s.th].length - [...station.th].length) <= 2 ? 1 : 0) + rnd() * 1.5;
+  const others = pool.filter((s) => s.th !== station.th).map((s) => ({ s, v: score(s) })).sort((a, b) => a.v - b.v).slice(0, 2).map((x) => x.s);
+  return shuffleWith([station, ...others], rnd);
+}
+/**
+ * One train ride: up to ten open stations in line order, in a random direction, ending at an
+ * interchange when one is open, so the mission is a real change of lines.
+ */
+function trainRun(lineId, gate = null, rnd = Math.random) {
+  const all = stationList(lineId);
+  const ready = readyStations(lineId, gate);
+  if (ready.length < RIDE_MIN_STOPS + 1) return null;
+  const up = rnd() < 0.5;
+  const full = up ? all : [...all].reverse();
+  const order = up ? ready : [...ready].reverse();
+  const ends = order.map((_, k) => k).filter((k) => k >= RIDE_MIN_STOPS);
+  const swaps = ends.filter((k) => order[k].change);
+  const pickFrom = swaps.length && rnd() < 0.7 ? swaps : ends;
+  const end = pickFrom[Math.floor(rnd() * pickFrom.length)];
+  let stops = order.slice(Math.max(0, end - RIDE_RUN_MAX + 1), end + 1);
+  // You board one station before the first announcement; at the end of the line, board there.
+  const before = full.findIndex((s) => s.th === stops[0].th) - 1;
+  const board = before >= 0 ? full[before] : stops[0];
+  if (before < 0) stops = stops.slice(1);
+  const target = stops[stops.length - 1];
+  return { lineId, board, target, stops: stops.map((station) => ({ station, opts: stationOpts(station, ready, rnd) })) };
+}
+/*
+ * Near misses (RDG-11): a wrong answer that differs from the right one in a single detail
+ * (a number, left or right, open or closed), so the whole line has to be read.
+ */
+const NEAR_SWAPS = [["left", "right"], ["Pull", "Push"], ["Men's", "Women's"], ["Entrance", "Exit"], ["Today", "This week"], ["morning", "evening"], ["a.m.", "p.m."], ["Opens", "Closes"], ["Open", "Closed"], ["Withdraw", "Deposit"], ["Cold", "Hot"], ["Monday", "Tuesday"], ["Saturday", "Sunday"]];
+const nearNumber = (n) => (n >= 1000 ? n + 5000 : n >= 90 ? n - 10 : n >= 10 ? n + 10 : n + 2 <= 9 ? n + 2 : n - 2);
+function nearMisses(gloss) {
+  const out = [];
+  const m = String(gloss).match(/\d[\d,]*/);
+  if (m) {
+    const n = Number(m[0].replace(/,/g, ""));
+    const alt = nearNumber(n);
+    out.push(gloss.replace(m[0], m[0].includes(",") ? alt.toLocaleString("en-US") : String(alt)));
+  }
+  for (const [a, b] of NEAR_SWAPS) {
+    for (const [x, y] of [[a, b], [b, a], [a.toLowerCase(), b.toLowerCase()], [b.toLowerCase(), a.toLowerCase()]]) {
+      const re = new RegExp(`(^|[^A-Za-z])${x.replace(/[.']/g, (c) => `\\${c}`)}(?![A-Za-z])`);
+      if (re.test(gloss)) out.push(gloss.replace(re, (_, pre) => `${pre}${y}`));
+    }
+  }
+  return [...new Set(out)].filter((g) => g !== gloss);
+}
+/** Three wrong answers: one near miss, the sign's other lines, then more near misses and other signs. */
+function rideOptions(pack, k, allGloss, rnd = Math.random) {
+  const answer = pack.glosses[k];
+  const near = shuffleWith(nearMisses(answer), rnd);
+  const same = shuffleWith(pack.glosses.filter((g, j) => g && j !== k && g !== answer), rnd);
+  const rest = shuffleWith(allGloss.filter((g) => g !== answer), rnd);
+  const wrong = [];
+  for (const g of [...near.slice(0, 1), ...same, ...near.slice(1), ...rest]) if (wrong.length < 3 && g !== answer && !wrong.includes(g)) wrong.push(g);
+  return shuffleWith([answer, ...wrong], rnd);
+}
 /** The route's stops that have at least one line you can read (all of them without a gate). */
 function rideStops(script, gate = null) {
   const packs = SIGN_PACKS().filter((p) => p.script === script);
@@ -17450,18 +17703,32 @@ function rideRun(script, gate = null, rnd = Math.random) {
     stops = stops.filter((_, k) => keep.has(k));
   }
   return stops.map(({ pack, lines }) => {
-    const k = lines[Math.floor(Math.random() * lines.length)];
-    const gloss = pack.glosses[k];
-    return { pack, line: pack.lines[k].map((tk) => resolveToken(tk, script)), answer: gloss, opts: shuffle([gloss, ...shuffle(allGloss.filter((g) => g !== gloss)).slice(0, 3)]) };
+    const k = lines[Math.floor(rnd() * lines.length)];
+    return { pack, line: pack.lines[k].map((tk) => resolveToken(tk, script)), answer: pack.glosses[k], opts: rideOptions(pack, k, allGloss, rnd) };
   });
 }
+/** Is this ride open: enough stops (or stations) made only of letters you've had lessons on? */
+function rideModeOpen(script, modeId, gate = null) {
+  if (modeId === "foot") return rideStops(script, gate).length >= RIDE_MIN_STOPS;
+  return readyStations(modeId, gate).length >= RIDE_MIN_STOPS + 1;
+}
+const rideBestKey = (script, modeId) => (modeId === "foot" ? script : modeId);
 
 function RideTheLine({ mode, drills = {}, setDrills, logActivity, srs = {}, sandbox = false }) {
   const script = mode === "lo" ? "lo" : "th";
   const route = RIDE_ROUTES[script];
   const gate = useMemo(() => letterGate(srs, mode, sandbox), [srs, mode, sandbox]);
   const openStops = useMemo(() => rideStops(script, gate).length, [script, gate]);
-  const [run, setRun] = useState(null); // { stops, i, picks: [], start, stopStart, done }
+  const modes = RIDE_MODES[script];
+  const openModes = useMemo(() => modes.filter((m) => rideModeOpen(script, m, gate)), [modes, script, gate]);
+  const [modeId, setModeId] = useState(() => openModes[0] || "foot");
+  const train = modeId !== "foot";
+  const line = train ? RIDE_LINES[modeId] : null;
+  // A train ride is planned before you board, so the mission card can name your stop.
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 1e9));
+  const plan = useMemo(() => (train && openModes.includes(modeId) ? trainRun(modeId, gate, mulberry(seed)) : null), [train, modeId, openModes, gate, seed]);
+  const [run, setRun] = useState(null); // { kind, stops, i, picks: [], start, stopStart, done }
+  const [peek, setPeek] = useState({});
   const [, tick] = useState(0);
   const limit = (i) => Math.max(6, 14 - i) * 1000;
   useEffect(() => {
@@ -17472,8 +17739,22 @@ function RideTheLine({ mode, drills = {}, setDrills, logActivity, srs = {}, sand
     }, 100);
     return () => clearInterval(id);
   }, [run]);
-  const best = drills.ride?.[script];
-  const start = () => setRun({ stops: rideRun(script, gate), i: 0, picks: [], start: Date.now(), stopStart: Date.now(), done: false });
+  // The announcement: "สถานีต่อไป <station>", as the train pulls out.
+  const announceKey = run && run.kind === "train" && !run.done ? `${run.start}:${run.i}` : null;
+  const announce = () => { const st = run?.stops[run.i]?.station; if (st) getAudio().speakHumanVoice(`${NEXT_STATION.th} ${st.tts}`); };
+  useEffect(() => { if (announceKey) announce(); }, [announceKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const bestKey = rideBestKey(script, modeId);
+  const best = drills.ride?.[bestKey];
+  const start = () => {
+    setPeek({});
+    const now = Date.now();
+    if (train) {
+      if (!plan) return;
+      setRun({ kind: "train", lineId: modeId, board: plan.board, target: plan.target, stops: plan.stops.map((s) => ({ station: s.station, answer: s.station.th, opts: s.opts.map((o) => o.th), names: Object.fromEntries(s.opts.map((o) => [o.th, o.en])) })), i: 0, picks: [], start: now, stopStart: now, done: false });
+      return;
+    }
+    setRun({ kind: "foot", stops: rideRun(script, gate), i: 0, picks: [], start: now, stopStart: now, done: false });
+  };
   const choose = (o) => {
     if (!run || run.picks[run.i] !== undefined) return;
     const ok = o === run.stops[run.i].answer;
@@ -17486,57 +17767,133 @@ function RideTheLine({ mode, drills = {}, setDrills, logActivity, srs = {}, sand
       const secs = (Date.now() - run.start) / 1000;
       setRun({ ...run, done: true, right, secs });
       logActivity?.({ signs: run.stops.length });
-      setDrills?.((d) => { const cur = d.ride?.[script]; const better = !cur || right > cur.right || (right === cur.right && secs < cur.secs); return better ? { ...d, ride: { ...(d.ride || {}), [script]: { right, secs, of: run.stops.length } } } : d; });
+      const key = run.kind === "train" ? run.lineId : script;
+      setDrills?.((d) => { const cur = d.ride?.[key]; const better = !cur || right > cur.right || (right === cur.right && secs < cur.secs); return better ? { ...d, ride: { ...(d.ride || {}), [key]: { right, secs, of: run.stops.length } } } : d; });
       return;
     }
     setRun({ ...run, i: run.i + 1, stopStart: Date.now() });
   };
+  const again = () => { setRun(null); setSeed((x) => x + 1); };
   const fontFor = (style) => (script === "lo" ? '"Noto Sans Lao", "Phetsarath OT", sans-serif' : style.font || '"Kanit", "Noto Sans Thai", sans-serif');
-  if (!run && openStops < RIDE_MIN_STOPS) {
+  const stationFont = '"Kanit", "Noto Sans Thai", sans-serif';
+  const modeName = (m) => (m === "foot" ? route.name : RIDE_LINES[m].name);
+  if (!run && !openModes.length) {
     return <LetterLock icon={Train} title="Ride the line" sub={`${route.name}: timed sign reading.`} color="#7CF0B0" why={`The ride opens when at least ${RIDE_MIN_STOPS} stops have a sign made only of letters you've had lessons on.`} progress={`${openStops} of ${route.stops.length} stops ready`} />;
   }
   if (!run) {
+    const stationsReady = train ? readyStations(modeId, gate).length : 0;
     return (
       <div className="space-y-4">
-        <SectionTitle icon={Train} title="Ride the line" sub={`${route.name}: ${openStops} signs in the order you meet them. Each stop gives you a few seconds less.`} color="#7CF0B0" />
-        <Card className="p-5 text-center">
-          <div className="flex items-center justify-center gap-1.5">{route.stops.map((s, k) => <span key={s} className={`h-2.5 w-2.5 rounded-full ${k < openStops ? "bg-emerald-400/40" : "bg-white/10"}`} />)}</div>
-          {openStops < route.stops.length && <p className="mt-2 text-xs text-slate-400">{route.stops.length - openStops} more stops join as your lessons cover their letters.</p>}
-          {best && <p className="mt-3 text-sm text-slate-300">Best: {best.right}/{best.of} in {best.secs.toFixed(1)} s</p>}
-          <button onClick={start} className="mt-4 w-full rounded-2xl bg-emerald-500 py-3 font-bold text-black">Board the train</button>
-        </Card>
+        <SectionTitle icon={Train} title="Ride the line" sub={train ? `${line.name}: hear "${NEXT_STATION.th}" (next station), then tap that station's sign before the doors close.` : `${route.name}: ${openStops} signs in the order you meet them. Each stop gives you a few seconds less.`} color="#7CF0B0" />
+        {modes.length > 1 && (
+          <div className="flex flex-wrap gap-2" data-ride-modes>
+            {modes.map((m) => openModes.includes(m) ? (
+              <Chip key={m} active={m === modeId} color={m === "foot" ? "#7CF0B0" : RIDE_LINES[m].color} onClick={() => setModeId(m)}><span data-ride-mode={m}>{modeName(m)}</span></Chip>
+            ) : (
+              <span key={m} data-ride-mode-locked={m} title="Has letters you haven't studied yet" className="whitespace-nowrap rounded-full border border-white/10 px-3 py-1.5 text-sm text-slate-500"><Lock size={11} className="mr-1 inline" />{modeName(m)} · {readyStations(m, gate).length} of {RIDE_LINES[m].stations.length} stations</span>
+            ))}
+          </div>
+        )}
+        {train && plan ? (
+          <Card className="p-5" data-ride-mission>
+            <div className="mb-2 flex items-center gap-2"><span className="rounded-md px-2 py-0.5 text-xs font-black text-black" style={{ background: line.color }}>{line.short}</span><span className="text-xs uppercase tracking-wider text-slate-400">Mission</span></div>
+            <p className="text-slate-100">Board at <b className="text-xl text-white" style={{ fontFamily: stationFont }}>{plan.board.th}</b> ({plan.board.en}). Get off at <b className="text-xl text-white" style={{ fontFamily: stationFont }} data-ride-target>{plan.target.th}</b> ({plan.target.en}){plan.target.change ? " and change lines." : "."}</p>
+            {plan.target.change && <p className="mt-1 text-xs text-slate-400">{plan.target.change}</p>}
+            <p className="mt-2 text-xs text-slate-400">{plan.stops.length} stops. Turn your sound on: each stop is announced, not shown.{stationsReady < line.stations.length ? ` ${line.stations.length - stationsReady} stations still have letters you haven't had, so the train runs past them.` : ""}</p>
+            {best && <p className="mt-3 text-sm text-slate-300">Best: {best.right}/{best.of} in {best.secs.toFixed(1)} s</p>}
+            <button onClick={start} data-ride-board className="mt-4 w-full rounded-2xl py-3 font-bold text-black" style={{ background: line.color }}>Board the train</button>
+          </Card>
+        ) : (
+          <Card className="p-5 text-center">
+            <div className="flex items-center justify-center gap-1.5">{route.stops.map((s, k) => <span key={s} className={`h-2.5 w-2.5 rounded-full ${k < openStops ? "bg-emerald-400/40" : "bg-white/10"}`} />)}</div>
+            {openStops < route.stops.length && <p className="mt-2 text-xs text-slate-400">{route.stops.length - openStops} more stops join as your lessons cover their letters.</p>}
+            {best && <p className="mt-3 text-sm text-slate-300">Best: {best.right}/{best.of} in {best.secs.toFixed(1)} s</p>}
+            <button onClick={start} data-ride-board className="mt-4 w-full rounded-2xl bg-emerald-500 py-3 font-bold text-black">Start walking</button>
+          </Card>
+        )}
       </div>
     );
   }
   if (run.done) {
+    const goal = run.kind === "train" ? run.stops[run.stops.length - 1] : null;
+    const madeIt = goal && run.picks[run.stops.length - 1] === goal.answer;
     return (
       <div className="space-y-4">
-        <SectionTitle icon={Train} title="End of the line" sub={route.name} color="#7CF0B0" />
-        <Card className="p-5 text-center">
+        <SectionTitle icon={Train} title="End of the line" sub={run.kind === "train" ? RIDE_LINES[run.lineId].name : route.name} color="#7CF0B0" />
+        <Card className="p-5 text-center" data-ride-done>
           <div className="text-4xl font-black text-white">{run.right}/{run.stops.length}</div>
-          <div className="text-sm text-slate-300">signs read in {run.secs.toFixed(1)} s</div>
+          <div className="text-sm text-slate-300">{run.kind === "train" ? "stations" : "signs"} read in {run.secs.toFixed(1)} s</div>
+          {goal && <p className={`mt-2 text-sm font-semibold ${madeIt ? "text-emerald-300" : "text-amber-300"}`} data-ride-mission-result={madeIt ? "1" : "0"}>{madeIt ? `Mission done: you got off at ${goal.station.th} (${goal.station.en}).` : `You missed ${goal.station.th} (${goal.station.en}): the doors closed without you.`}</p>}
+          {goal?.station.change && madeIt && <p className="mt-1 text-xs text-slate-400"><span lang="th" style={{ fontFamily: stationFont }}>{CHANGE_LINES.th}</span> · {R(CHANGE_LINES.r)} · {CHANGE_LINES.m}</p>}
           <div className="mt-4 space-y-1.5 text-left text-sm">
             {run.stops.map((s, k) => (
-              <div key={k} className="flex items-center gap-2"><span className={run.picks[k] === s.answer ? "text-emerald-300" : "text-rose-300"}>{run.picks[k] === s.answer ? <Check size={14} /> : <X size={14} />}</span><span className="text-slate-200">{s.answer}</span></div>
+              <div key={k} className="flex items-center gap-2"><span className={run.picks[k] === s.answer ? "text-emerald-300" : "text-rose-300"}>{run.picks[k] === s.answer ? <Check size={14} /> : <X size={14} />}</span>{s.station ? <span className="text-slate-200"><span className="text-lg" lang="th" style={{ fontFamily: stationFont }}>{s.station.th}</span> · {s.station.en}</span> : <span className="text-slate-200">{s.answer}</span>}</div>
             ))}
           </div>
-          <button onClick={start} className="mt-4 w-full rounded-2xl bg-emerald-500 py-3 font-bold text-black">Ride again</button>
+          <button onClick={again} className="mt-4 w-full rounded-2xl bg-emerald-500 py-3 font-bold text-black">Ride again</button>
         </Card>
       </div>
     );
   }
   const stop = run.stops[run.i];
-  const style = STREET_STYLES[stop.pack.style];
   const picked = run.picks[run.i];
   const answered = picked !== undefined;
   const left = Math.max(0, limit(run.i) - (Date.now() - run.stopStart));
+  const dots = (
+    <div className="flex items-center gap-1.5">
+      {run.stops.map((s, k) => <span key={k} className={`h-2 flex-1 rounded-full ${k < run.i ? (run.picks[k] === s.answer ? "bg-emerald-400" : "bg-rose-400") : k === run.i ? "bg-amber-400" : "bg-white/15"}`} />)}
+    </div>
+  );
+  const clock = <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400" style={{ width: `${answered ? 0 : (left / limit(run.i)) * 100}%` }} /></div>;
+  const nextLabel = picked === null ? (run.kind === "train" ? "The doors closed · next stop" : "Too slow · next stop") : run.i + 1 >= run.stops.length ? "Finish" : "Next stop";
+  if (run.kind === "train") {
+    const tl = RIDE_LINES[run.lineId];
+    const st = stop.station;
+    const isGoal = run.i === run.stops.length - 1;
+    return (
+      <div className="space-y-3" data-ride-train={run.lineId}>
+        {dots}
+        <div className="flex items-center justify-between text-xs text-slate-400"><span><span className="mr-1.5 rounded px-1.5 py-0.5 font-black text-black" style={{ background: tl.color }}>{tl.short}</span>Stop {run.i + 1} of {run.stops.length}{isGoal ? " · your stop?" : ""}</span><span className="tabular-nums">{answered ? "" : `${(left / 1000).toFixed(1)} s`}</span></div>
+        {clock}
+        <div className="rounded-3xl border p-4 text-center" style={{ borderColor: `${tl.color}66`, background: `${tl.color}14` }}>
+          <div className="flex items-center justify-center gap-3">
+            <button type="button" onClick={announce} data-ride-announce className="rounded-full border border-white/15 p-3 text-slate-100" aria-label="Hear the announcement again"><Volume2 size={20} /></button>
+            <div className="text-left">
+              <div className="text-sm font-semibold text-white">Next station…</div>
+              {peek[run.i] || answered ? <div className="text-sm text-slate-300" data-ride-english>{st.en}</div> : <button type="button" onClick={() => setPeek({ ...peek, [run.i]: true })} className="text-xs text-slate-400 underline"><Eye size={11} className="mr-1 inline" />No sound? Show the English</button>}
+            </div>
+          </div>
+        </div>
+        <div className="grid gap-2">
+          {stop.opts.map((o) => {
+            const right = answered && o === stop.answer;
+            const wrong = answered && picked === o && o !== stop.answer;
+            return (
+              <button key={o} onClick={() => choose(o)} data-ride-station={o} className={`flex items-center gap-3 rounded-2xl border px-4 py-2 text-left ${right ? "border-emerald-400 bg-emerald-500/20" : wrong ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04]"}`}>
+                <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: tl.color }} />
+                <span className="min-w-0 flex-1 break-words text-3xl leading-[1.5] text-white" lang="th" style={{ fontFamily: stationFont }}>{o}</span>
+                {answered && <span className="shrink-0 text-xs text-slate-300">{stop.names[o]}</span>}
+              </button>
+            );
+          })}
+        </div>
+        {answered && (
+          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-slate-200" data-ride-after>
+            <div><span className="text-lg" lang="th" style={{ fontFamily: stationFont }}>{NEXT_STATION.th} {st.th}</span> · {R(NEXT_STATION.r)} {R(st.r)}</div>
+            <div className="text-xs text-slate-400">"{NEXT_STATION.m}: {st.en}"</div>
+            {st.change && <div className="mt-1 text-xs text-amber-200" data-ride-change><span lang="th" style={{ fontFamily: stationFont }}>{CHANGE_LINES.th}</span> ({CHANGE_LINES.m}): {st.change}</div>}
+          </div>
+        )}
+        {answered && <button onClick={next} className="w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">{nextLabel}</button>}
+      </div>
+    );
+  }
+  const style = STREET_STYLES[stop.pack.style];
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-1.5">
-        {run.stops.map((s, k) => <span key={k} className={`h-2 flex-1 rounded-full ${k < run.i ? (run.picks[k] === s.answer ? "bg-emerald-400" : "bg-rose-400") : k === run.i ? "bg-amber-400" : "bg-white/15"}`} />)}
-      </div>
+      {dots}
       <div className="flex items-center justify-between text-xs text-slate-400"><span>Stop {run.i + 1} · {stop.pack.title}</span><span className="tabular-nums">{answered ? "" : `${(left / 1000).toFixed(1)} s`}</span></div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400" style={{ width: `${answered ? 0 : (left / limit(run.i)) * 100}%` }} /></div>
+      {clock}
       <div className="rounded-3xl p-5 text-center shadow-2xl" style={{ background: style.card, border: `1px solid ${style.border}` }}>
         {/* Printed as on the street, with no spaces between Thai words; the breaks show once you've answered (L5). */}
         <div className="flex flex-wrap items-baseline justify-center" data-ride-flush>
@@ -17554,7 +17911,7 @@ function RideTheLine({ mode, drills = {}, setDrills, logActivity, srs = {}, sand
       {answered && (
         <div className="flex gap-2">
           <button onClick={() => getAudio().speakHumanVoice(stop.line.map((tk) => tk.tts || tk.t).join(" "), script === "lo" ? stop.line.map((tk) => tk.t).join(" ") : undefined)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>
-          <button onClick={next} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">{picked === null ? "The train left · next stop" : run.i + 1 >= run.stops.length ? "Finish" : "Next stop"}</button>
+          <button onClick={next} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">{nextLabel}</button>
         </div>
       )}
     </div>
@@ -19685,7 +20042,7 @@ function SuvarnaKaniApp({ boot }) {
           <>
             <SubTabs tabs={READ_TABS} active={readTab} onChange={(t) => { setReadStart(null); setReadTab(t); }} />
             {readTab === "album" && <ReadAlbum mode={mode} srs={srs} sandbox={sandbox} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpen={openAlbumCard} />}
-            {readTab === "slicer" && <Slicer mode={mode} font={font} srs={srs} sandbox={sandbox} />}
+            {readTab === "slicer" && <Slicer mode={mode} font={font} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} />}
             {readTab === "decoder" && <Decoder srs={srs} initialText={sharedText} onInspect={setInspect} saved={decoderSaved} setSaved={setDecoderSaved} />}
             {readTab === "ride" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Ride the line" level={STREET_LEVEL} />}
             {readTab === "ride" && levelsOpen.has(STREET_LEVEL) && <RideTheLine mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} srs={srs} sandbox={sandbox} />}
@@ -19754,4 +20111,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };

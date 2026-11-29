@@ -2583,6 +2583,109 @@ for (const mode of ["th", "lo"]) {
   check(Object.keys(many).length === 300 && !many["th:w0"], "RDG-9: the look-up list keeps the newest 300 words");
 }
 
+// Wave 4, PR 5 (0.68): scan like a local (L10: RDG-7, RWB-7, RWB-8, RDG-11).
+{
+  const upTo = (L) => { const s = {}; T.courseItems("th").filter((i) => i.level <= L).forEach((i) => { s[i.id] = { stage: 1, next: 0 }; }); return s; };
+  let a = 7;
+  const rnd = () => (a = (a * 16807) % 2147483647) / 2147483647;
+  // RDG-7: the Slicer has every gated line (sentences and stories), shortest first.
+  const all = T.sliceLines("th", {}, true);
+  check(all.length >= 400, `the Slicer has every Thai line, not 15 (got ${all.length})`);
+  check(all.every((l, k) => !k || all[k - 1].size <= l.size), "Slicer lines run from short to long");
+  check(new Set(all.map((l) => l.key)).size === all.length, "no Slicer line twice");
+  check(all.some((l) => String(l.id).includes(":")), "story lines are in the Slicer too");
+  const swapped = new Set(T.SENTENCES.filter((s) => s.swapped).map((s) => s.id));
+  const lo = T.sliceLines("lo", {}, true);
+  check(lo.length > 50 && lo.every((l) => !swapped.has(l.id) && l.script === "lo"), "Lao Slicer lines leave out machine-swapped Lao");
+  eq(T.sliceLines("th", {}, false).length, 0, "no Slicer line before any letter");
+  const s4 = upTo(4);
+  const g4 = T.letterGate(s4, "th");
+  const at4 = T.sliceLines("th", s4, false);
+  check(at4.length > 0 && at4.length < all.length, `some Slicer lines open at Level 4 (${at4.length})`);
+  check(at4.every((l) => g4.ready(l.words.map((w) => w.w).join("")) && l.words.every((w) => !w.id || s4[w.id])), "and they use only met letters and started words");
+  check(T.slicedFirstTry({ [all[0].key]: "2026-11-29" }, all[0]) && !T.slicedFirstTry({}, all[0]), "a first-try slice is kept by line");
+  // RWB-7: today's menu is real dishes under a header, priced mostly in Arabic digits.
+  const dishes = new Map([...T.MENU_DISHES, ...T.MENU_DRINKS].map((d) => [d.en, d]));
+  let thaiDigitDays = 0;
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const m = T.dailyMenu(seed);
+    check(m.lines.length === 7 && m.glosses[0] === "Recommended", `menu ${seed}: a header, four dishes and two drinks`);
+    const names = m.glosses.slice(1).map((g) => g.replace(/, \d+ baht$/, ""));
+    check(names.every((n) => dishes.has(n)) && new Set(names).size === 6, `menu ${seed}: six different real dishes`);
+    check(names.slice(0, 4).every((n) => dishes.get(n).kind === "food") && names.slice(4).every((n) => dishes.get(n).kind === "drink"), `menu ${seed}: food, then drinks`);
+    if (m.lines.flat().some((t) => t.price && /[๐-๙]/.test(t.t))) thaiDigitDays += 1;
+  }
+  check(thaiDigitDays >= 2 && thaiDigitDays <= 20, `Thai digits some days, not most (${thaiDigitDays} of 40)`);
+  const g2 = T.letterGate(upTo(3), "th");
+  for (let seed = 1; seed <= 10; seed += 1) {
+    const m = T.dailyMenu(seed, g2);
+    const readyFood = T.MENU_DISHES.filter((d) => g2.ready(d.src.replace(/[^ก-๎]/g, ""))).length;
+    if (readyFood >= 4) check(m.lines.slice(1, 5).every((l) => g2.ready(l.filter((t) => !t.price).map((t) => t.t).join(""))), `menu ${seed}: dishes you can read come first`);
+  }
+  // Find it: questions with one right answer, answered by tapping words or prices.
+  const packs = T.streetPacks("th", 3);
+  let asked = 0;
+  for (const p of packs) {
+    const toks = p.lines.flat().map((t) => T.resolveToken(t, p.script));
+    const qs = T.findQuestions(p, rnd);
+    check(qs.length <= 3, `find ${p.id}: three questions at most`);
+    for (const q of qs) {
+      asked += 1;
+      check(q.answer.length > 0 && q.answer.every((i) => toks[i]), `find ${p.id}: "${q.q}" has a tappable answer`);
+      if (/price/.test(q.q)) check(q.answer.every((i) => toks[i].price), `find ${p.id}: a price question answers with prices`);
+      else check(new Set(q.answer.map((i) => toks[i].t)).size === 1 && toks.filter((t, i) => !q.answer.includes(i)).every((t) => t.t !== toks[q.answer[0]].t), `find ${p.id}: "${q.q}" is one word, every copy of it`);
+    }
+  }
+  check(asked > 40, `Find it works on most signs (${asked} questions)`);
+  check(/cheapest|highest/.test(T.findQuestions(T.dailyMenu(3), rnd)[0].q), "the menu asks for a price first");
+  // RDG-11: a wrong answer differs in one detail, so the whole line has to be read.
+  check(T.nearMisses("Turn left").includes("Turn right") && T.nearMisses("Opens at 8 in the morning").includes("Opens at 6 in the morning"), "near misses swap left and right, and change the number");
+  eq(T.nearMisses("Women's toilet"), ["Men's toilet"], "Women's becomes Men's, not Wowomen's");
+  check(T.nearMisses("Beef noodle soup, 30,000 kip").includes("Beef noodle soup, 35,000 kip"), "kip prices keep their commas");
+  eq(T.nearMisses("Hospital"), [], "no near miss without a detail to change");
+  for (const sc of ["th", "lo"]) {
+    const run = T.rideRun(sc, null, rnd);
+    for (const s of run) {
+      const k = s.pack.glosses.indexOf(s.answer);
+      const close = new Set([...T.nearMisses(s.answer), ...s.pack.glosses.filter((g, j) => g && j !== k)]);
+      const wrong = s.opts.filter((o) => o !== s.answer);
+      check(s.opts.length === 4 && new Set(s.opts).size === 4 && s.opts.includes(s.answer), `ride ${sc} ${s.pack.id}: four different options`);
+      eq(wrong.filter((o) => close.has(o)).length, Math.min(3, close.size), `ride ${sc} ${s.pack.id}: wrong answers come from the same sign and near misses first`);
+    }
+  }
+  // RWB-8: real BTS and MRT rides, station by station.
+  eq(T.RIDE_ROUTES.th.name, "Bangkok on foot", "the sign medley is Bangkok on foot");
+  eq(T.RIDE_MODES.th, ["foot", "th-bts", "th-mrt"], "Thai has the walk and two train lines");
+  eq(T.RIDE_MODES.lo, ["foot"], "Lao keeps its one route");
+  for (const id of ["th-bts", "th-mrt"]) {
+    const st = T.stationList(id);
+    check(st.length >= 12 && st.every((s) => /^[ก-๎ 0-9]+$/.test(s.th) && s.r && s.en && s.tts), `${id}: ${st.length} stations, each with a reading and its English name`);
+    check(Object.keys(T.RIDE_LINES[id].change).every((th) => st.some((s) => s.th === th)), `${id}: interchanges are stations on the line`);
+    let swaps = 0;
+    for (let n = 0; n < 40; n += 1) {
+      const r = T.trainRun(id, null, rnd);
+      const ks = r.stops.map((s) => s.station.k);
+      const dir = Math.sign(ks[1] - ks[0]);
+      check(r.stops.length >= 3 && r.stops.length <= 10, `${id} ride ${n}: three to ten stops`);
+      check(ks.every((x, k) => !k || x - ks[k - 1] === dir), `${id} ride ${n}: stations in line order`);
+      check(Math.abs(r.board.k - ks[0]) === 1 && Math.sign(ks[0] - r.board.k) === dir, `${id} ride ${n}: you board one station before the first stop`);
+      check(r.target === r.stops[r.stops.length - 1].station, `${id} ride ${n}: the mission's stop is the last one`);
+      check(r.stops.every((s) => s.opts.length === 3 && new Set(s.opts.map((o) => o.th)).size === 3 && s.opts.includes(s.station)), `${id} ride ${n}: three different station signs`);
+      if (r.target.change) swaps += 1;
+    }
+    check(swaps >= 20, `${id}: most missions end at an interchange (${swaps} of 40)`);
+  }
+  const l1 = T.letterGate(upTo(1), "th");
+  const l2 = T.letterGate(upTo(2), "th");
+  check(!T.rideModeOpen("th", "th-bts", l1) && T.trainRun("th-bts", l1) === null, "the BTS waits for its letters");
+  check(T.rideModeOpen("th", "th-bts", l2), "the BTS opens once four stations are readable");
+  for (let n = 0; n < 10; n += 1) {
+    const r = T.trainRun("th-bts", l2, rnd);
+    check(r.stops.every((s) => s.opts.every((o) => l2.ready(o.th))), `BTS at Level 2, ride ${n}: every sign uses met letters`);
+  }
+  eq([T.rideBestKey("th", "foot"), T.rideBestKey("lo", "foot"), T.rideBestKey("th", "th-mrt")], ["th", "lo", "th-mrt"], "bests keep their old keys on foot, one per train line");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
