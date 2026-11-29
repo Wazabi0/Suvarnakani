@@ -5157,8 +5157,9 @@ function SectionTitle({ icon: Icon, title, sub, color = COLORS.gold }) {
 /**
  * Marks <html data-kb> while the on-screen keyboard is up on a touch phone (M2), so
  * the fixed nav, the start bar and the sticky header stop taking a fifth of the
- * room that is left. A text field having focus counts, and so does the visual
- * viewport shrinking below 75% of its tallest at the same width.
+ * room that is left. It needs both a text field with focus and the visual viewport
+ * below 80% of its tallest at the same width: Android's back gesture hides the
+ * keyboard without blurring the field, and the nav must come back then.
  */
 function useKeyboardFlag() {
   useEffect(() => {
@@ -5171,7 +5172,7 @@ function useKeyboardFlag() {
       const h = vv ? vv.height : window.innerHeight, w = vv ? vv.width : window.innerWidth;
       if (w !== width) { width = w; tallest = h; }
       tallest = Math.max(tallest, h);
-      if (typing(document.activeElement) || h < tallest * 0.75) root.setAttribute("data-kb", ""); else root.removeAttribute("data-kb");
+      if (typing(document.activeElement) && h < tallest * 0.8) root.setAttribute("data-kb", ""); else root.removeAttribute("data-kb");
     };
     const later = () => { clearTimeout(timer); timer = setTimeout(update, 60); };
     update();
@@ -6170,7 +6171,7 @@ function VoiceToast({ onFix }) {
   const missing = (audio.voices.length > 0 && !audio.thaiVoice()) || /unavailable|synthesis-failed/.test(err);
   if (!blocked && !missing) return null;
   return (
-    <div role="status" data-voice-toast className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-amber-400/40 bg-sk-panel px-3 py-2 shadow-lg" data-voice-toast>
+    <div role="status" className="fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md items-center gap-2 rounded-2xl border border-amber-400/40 bg-sk-panel px-3 py-2 shadow-lg" data-voice-toast>
       <Volume2 size={16} className="shrink-0 text-amber-300" />
       <button type="button" onClick={() => { setGone(true); if (blocked) audio.speakHumanVoice("สวัสดี"); else onFix?.(); }} className="flex-1 text-left text-sm font-semibold text-amber-100">{blocked ? "Tap once to turn sound on" : "No Thai voice: tap to fix"}</button>
       <button type="button" onClick={() => setGone(true)} aria-label="Dismiss" className="rounded-lg p-1 text-slate-400 hover:bg-white/5"><X size={14} /></button>
