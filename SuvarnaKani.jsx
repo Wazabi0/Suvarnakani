@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.44.5";
+const APP_VERSION = "0.45.0";
 
 const COLORS = {
   obsidian: "#0B0F19",
@@ -2435,60 +2435,142 @@ function slipChoices(item, input, kind) {
 /** Letters keep one answer (sound or name word); syllables and words get two. */
 const twoPartReview = (item) => item.tier !== "glyph";
 
+/* ---------------------------------------------------------------------------
+ * Saved state (K1). Progress is checked before the app uses it, so one damaged
+ * entry can't white-screen the app, and an unreadable save is never replaced by
+ * an empty one: saving stops and the recovery screen opens instead.
+ * ------------------------------------------------------------------------- */
+const SCHEMA = 1; // bump when the saved shape changes in a way older builds can't read
+let saveBlocked = false; // the saved progress couldn't be read, so nothing may overwrite it
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const STATE_MAPS = ["srs", "sentSrs", "prodSrs", "log", "ear", "shadow", "bridge", "bridgeSched", "streetBest", "gauntlet", "drills", "library", "marks", "kb", "trials", "prefs"];
+const STATE_LISTS = ["garden", "decoderSaved"];
+const STATE_DECKS = ["srs", "sentSrs", "prodSrs"];
+
+/**
+ * Returns { state, problems, broken }. Parts with the wrong type are dropped and named in
+ * `problems`; damaged cards are dropped or repaired. A card in stages 1-4 whose next date is
+ * missing or broken comes due now instead of silently leaving the course.
+ */
+function sanitizeState(raw, now = Date.now()) {
+  if (!isPlainObject(raw)) return { state: {}, problems: ["the saved data isn't a record"], broken: true };
+  const state = { ...raw };
+  const problems = [];
+  STATE_MAPS.forEach((k) => {
+    if (state[k] === null) delete state[k];
+    else if (state[k] !== undefined && !isPlainObject(state[k])) { problems.push(k); delete state[k]; }
+  });
+  STATE_LISTS.forEach((k) => {
+    if (state[k] === null) delete state[k];
+    else if (state[k] !== undefined && !Array.isArray(state[k])) { problems.push(k); delete state[k]; }
+  });
+  if (state.garden) state.garden = state.garden.filter((b) => typeof b === "string");
+  if (state.mode != null && !["dual", "th", "lo"].includes(state.mode)) { problems.push("mode"); delete state.mode; }
+  if (state.font != null && !["loop", "street"].includes(state.font)) { problems.push("font"); delete state.font; }
+  STATE_DECKS.forEach((k) => {
+    if (!state[k]) return;
+    const deck = {};
+    Object.entries(state[k]).forEach(([id, v]) => {
+      if (id.startsWith("__")) { deck[id] = v; return; }
+      if (!isPlainObject(v)) { problems.push(`${k} ${id}`); return; }
+      const e = { ...v };
+      if (e.stage !== undefined) {
+        const st = Math.round(Number(e.stage));
+        if (!Number.isFinite(st) || st !== Number(e.stage) || st < 0 || st > 5) problems.push(`${k} ${id}`);
+        e.stage = Number.isFinite(st) ? Math.min(5, Math.max(0, st)) : 0;
+      }
+      if (e.fsrs !== undefined && !isPlainObject(e.fsrs)) { problems.push(`${k} ${id}`); delete e.fsrs; }
+      const live = (e.stage || 0) >= 1 && e.stage < 5;
+      // JSON keeps Infinity (done for good) as null.
+      if (e.next === null) e.next = live ? now : Infinity;
+      else if (e.next !== undefined && (typeof e.next !== "number" || Number.isNaN(e.next))) { problems.push(`${k} ${id}`); e.next = live ? now : Infinity; }
+      deck[id] = e;
+    });
+    state[k] = deck;
+  });
+  return { state, problems: [...new Set(problems)], broken: false };
+}
+
+/** Reads the saved progress: { status: "ok" | "missing" | "unreadable", state, problems, raw }. */
 function loadState() {
+  let raw = null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    raw = window.localStorage.getItem(STORAGE_KEY);
   } catch {
-    return null;
+    return { status: "missing", state: {}, problems: [] };
   }
+  if (!raw) return { status: "missing", state: {}, problems: [] };
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { status: "unreadable", state: {}, problems: ["it isn't valid JSON"], raw };
+  }
+  const { state, problems, broken } = sanitizeState(parsed);
+  if (broken) return { status: "unreadable", state: {}, problems, raw };
+  if (problems.length) keepSpecialSnapshot("rescue", { raw, problems }).catch(() => {}); // the untouched original
+  return { status: "ok", state, problems, raw };
 }
 function saveState(state) {
+  if (saveBlocked) return false;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
-    /* storage unavailable: progress lives for this session only */
+    return false; /* storage unavailable: progress lives for this session only */
   }
 }
 
 /* ---------------------------------------------------------------------------
  * Backups. A backup file is the saved state wrapped with the app name and a
  * date. Seven daily snapshots also live in IndexedDB on the phone, so a bad day
- * (or a cleared review queue) can be rolled back without a file.
+ * (or a cleared review queue) can be rolled back without a file. A copy is also
+ * kept before every restore, reset and update (K2, K3).
  * ------------------------------------------------------------------------- */
 const BACKUP_APP = "suvarnakani";
 const SNAPSHOT_DAYS = 7;
+const SPECIAL_KEEP = 2; // copies kept of each kind: before a reset, an update, unreadable saves
 let restoringState = false; // set while a restore reloads the page, so nothing overwrites it
 
 function backupSummary(state) {
-  const srs = state?.srs || {};
+  const srs = isPlainObject(state?.srs) ? state.srs : {};
   const started = Object.values(srs).filter((v) => (v?.stage || 0) >= 1).length;
   const burned = Object.values(srs).filter((v) => (v?.stage || 0) >= 5).length;
-  return { started, burned, days: Object.keys(state?.log || {}).length };
+  return { started, burned, days: isPlainObject(state?.log) ? Object.keys(state.log).length : 0 };
 }
 
 function makeBackup(state) {
-  return { app: BACKUP_APP, version: APP_VERSION, exportedAt: new Date().toISOString(), summary: backupSummary(state), state };
+  return { app: BACKUP_APP, version: APP_VERSION, schema: SCHEMA, exportedAt: new Date().toISOString(), summary: backupSummary(state), state };
 }
 
-/** Returns the state inside a backup file, or throws with a message to show. */
+const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+/**
+ * Checks a backup file. Returns { state, summary, voices, reviews, skipped, version, exportedAt }
+ * or throws with a message to show. The summary is worked out from the file's progress, never
+ * taken from the file.
+ */
 function readBackup(text) {
   let obj;
   try { obj = JSON.parse(text); } catch { throw new Error("That file isn't a SuvarṇaKani backup (it isn't JSON)."); }
-  if (!obj || obj.app !== BACKUP_APP || !obj.state || typeof obj.state !== "object") throw new Error("That file isn't a SuvarṇaKani backup.");
-  return obj;
+  if (!isPlainObject(obj) || obj.app !== BACKUP_APP || !isPlainObject(obj.state)) throw new Error("That file isn't a SuvarṇaKani backup.");
+  if (Number(obj.schema) > SCHEMA) throw new Error(`That backup was made by a newer version of the app (${obj.version || "unknown"}). Update the app, then restore it.`);
+  const { state, problems } = sanitizeState(obj.state);
+  const parts = problems.filter((p) => !p.includes(" "));
+  if (parts.length) throw new Error(`That backup is damaged: its ${parts.join(", ")} ${parts.length === 1 ? "part is" : "parts are"} unreadable. Nothing was changed.`);
+  const summary = backupSummary(state);
+  if (!summary.started && !summary.days) throw new Error("That backup has no progress in it. Nothing was changed.");
+  const voices = Array.isArray(obj.voices) ? obj.voices.filter((v) => isPlainObject(v) && typeof v.key === "string" && /^audio\//.test(v.type || "") && typeof v.data === "string" && B64.test(v.data)) : [];
+  const reviews = Array.isArray(obj.reviews) ? obj.reviews.filter((r) => isPlainObject(r) && Number.isFinite(r.t) && typeof r.id === "string" && typeof r.track === "string" && Number.isFinite(r.g)) : null;
+  const skipped = problems.length + ((obj.voices?.length || 0) - voices.length);
+  return { app: BACKUP_APP, state, summary, voices, reviews, skipped, version: obj.version, exportedAt: obj.exportedAt };
 }
 
-/** Share the backup through the Android share sheet, or download it where sharing files isn't possible. */
-async function deliverBackup(state) {
-  const day = new Date().toISOString().slice(0, 10);
-  const name = `suvarnakani-backup-${day}.json`;
-  // Voice Bank recordings and your best takes travel with the backup.
-  const blob = new Blob([JSON.stringify({ ...makeBackup(state), voices: await exportVoices() })], { type: "application/json" });
+/** Share a file through the Android share sheet, or download it where sharing files isn't possible. */
+async function shareOrDownload(blob, name, title) {
   try {
-    const file = new File([blob], name, { type: "application/json" });
+    const file = new File([blob], name, { type: blob.type });
     if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: "SuvarṇaKani backup" });
+      await navigator.share({ files: [file], title });
       return "shared";
     }
   } catch (e) {
@@ -2505,20 +2587,33 @@ async function deliverBackup(state) {
   return "downloaded";
 }
 
-/** Replace the saved state and reload, so every component starts from it. */
-function restoreState(state) {
+/** The backup file: progress, the year of review history, and Voice Bank recordings and takes. */
+async function deliverBackup(state) {
+  const day = new Date().toISOString().slice(0, 10);
+  const blob = new Blob([JSON.stringify({ ...makeBackup(state), reviews: await readReviews(0), voices: await exportVoices() })], { type: "application/json" });
+  return shareOrDownload(blob, `suvarnakani-backup-${day}.json`, "SuvarṇaKani backup");
+}
+
+/** Write the state to this phone's storage, or throw with a message to show. */
+function writeState(state) {
   restoringState = true;
   try {
+    saveBlocked = false;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     restoringState = false;
     throw new Error("The browser refused to save. Free some space and try again.");
   }
+}
+/** Replace the saved state and reload, so every component starts from it. */
+function restoreState(state) {
+  writeState(state);
   window.location.reload();
 }
 
 const IDB_NAME = "suvarnakani";
 const IDB_VERSION = 3;
+const IDB_TIMEOUT_MS = 8000;
 function openDb() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") { reject(new Error("no IndexedDB")); return; }
@@ -2529,22 +2624,36 @@ function openDb() {
       if (!db.objectStoreNames.contains("reviews")) db.createObjectStore("reviews", { autoIncrement: true }).createIndex("t", "t");
       if (!db.objectStoreNames.contains("voices")) db.createObjectStore("voices", { keyPath: "key" });
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => { const db = req.result; db.onversionchange = () => db.close(); resolve(db); };
     req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error("IndexedDB is blocked by another window"));
   });
 }
+/** One IndexedDB transaction. It always settles: on success, error, abort (e.g. storage full) or a timeout. */
 function idbRequest(store, mode, fn) {
   return openDb().then((db) => new Promise((resolve, reject) => {
-    const tx = db.transaction(store, mode);
-    const out = fn(tx.objectStore(store));
-    tx.oncomplete = () => { db.close(); resolve(out?.result); };
-    tx.onerror = () => { db.close(); reject(tx.error); };
+    let settled = false;
+    const end = (ok, value) => { if (settled) return; settled = true; clearTimeout(timer); try { db.close(); } catch { /* closed */ } if (ok) resolve(value); else reject(value); };
+    const timer = setTimeout(() => end(false, new Error("IndexedDB timed out")), IDB_TIMEOUT_MS);
+    let tx;
+    let out;
+    try {
+      tx = db.transaction(store, mode);
+      out = fn(tx.objectStore(store));
+    } catch (e) {
+      end(false, e);
+      return;
+    }
+    tx.oncomplete = () => end(true, out?.result);
+    tx.onerror = () => end(false, tx.error);
+    tx.onabort = () => end(false, tx.error || new Error("IndexedDB transaction aborted"));
   }));
 }
+const isDayKey = (k) => /^\d{4}-\d{2}-\d{2}$/.test(k);
 async function listSnapshots() {
   try {
     const all = (await idbRequest("snapshots", "readonly", (s) => s.getAll())) || [];
-    return all.sort((a, b) => b.key.localeCompare(a.key));
+    return all.sort((a, b) => (b.at || 0) - (a.at || 0));
   } catch {
     return [];
   }
@@ -2556,11 +2665,42 @@ async function snapshotToday(state) {
     const existing = await listSnapshots();
     if (existing.some((s) => s.key === key)) return;
     await idbRequest("snapshots", "readwrite", (s) => s.put({ key, at: Date.now(), summary: backupSummary(state), state: JSON.parse(JSON.stringify(state)) }));
-    const old = [...existing.map((s) => s.key), key].sort().slice(0, -SNAPSHOT_DAYS);
+    const days = [...existing.filter((s) => isDayKey(s.key)), { key, summary: backupSummary(state) }].sort((a, b) => a.key.localeCompare(b.key));
+    // Never drop the newest snapshot that holds most of your progress, so a run of near-empty
+    // days (say, after the app started from scratch) can't push out every good copy.
+    const most = Math.max(...days.map((s) => s.summary?.started || 0));
+    const keeper = [...days].reverse().find((s) => (s.summary?.started || 0) >= most / 2);
+    const old = days.slice(0, -SNAPSHOT_DAYS).filter((s) => s !== keeper).map((s) => s.key);
     if (old.length) await idbRequest("snapshots", "readwrite", (s) => old.forEach((k) => s.delete(k)));
   } catch {
     /* no IndexedDB (private window): the backup file still works */
   }
+}
+/**
+ * A copy kept outside the daily rotation: "undo" (before your last restore, one slot),
+ * "reset", "update" and "rescue" (an unreadable save, kept as it was). The newest two of each kind stay.
+ */
+async function keepSpecialSnapshot(kind, { state = null, raw = null, problems = [], label = "" } = {}) {
+  const at = Date.now();
+  const key = kind === "undo" ? "undo" : `${kind}-${new Date(at).toISOString()}`;
+  const rec = { key, kind, at, label, problems, summary: state ? backupSummary(state) : null };
+  if (state) rec.state = JSON.parse(JSON.stringify(state));
+  if (raw != null) rec.raw = raw;
+  await idbRequest("snapshots", "readwrite", (s) => s.put(rec));
+  if (kind === "undo") return key;
+  const same = (await listSnapshots()).filter((s) => s.kind === kind);
+  const drop = same.slice(SPECIAL_KEEP).map((s) => s.key);
+  if (drop.length) await idbRequest("snapshots", "readwrite", (s) => drop.forEach((k) => s.delete(k)));
+  return key;
+}
+/** What a snapshot row says, e.g. "Before your last restore · 14:32". */
+function snapshotLabel(sn) {
+  const when = (opts) => new Date(sn.at).toLocaleString(undefined, opts);
+  if (sn.kind === "undo") return `Before your last restore · ${when({ weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
+  if (sn.kind === "reset") return `Before you reset · ${when({ weekday: "short", day: "numeric", month: "short" })}`;
+  if (sn.kind === "update") return `Before the update to ${sn.label || "a new version"}`;
+  if (sn.kind === "rescue") return `Damaged save, kept as it was · ${when({ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+  return sn.key === todayKey() ? "Start of today" : when({ weekday: "short", day: "numeric", month: "short" });
 }
 
 /* ---------------------------------------------------------------------------
@@ -2585,6 +2725,16 @@ async function flushReviews() {
 async function readReviews(sinceMs = 0) {
   await flushReviews();
   try { return (await idbRequest("reviews", "readonly", (s) => s.index("t").getAll(IDBKeyRange.lowerBound(sinceMs)))) || []; } catch { return []; }
+}
+/** Replace the review log with the one from a backup (K2). */
+async function replaceReviews(list) {
+  reviewBuffer.length = 0;
+  await idbRequest("reviews", "readwrite", (s) => { s.clear(); list.forEach(({ t, id, track, g, ...extra }) => s.add({ t, id, track, g, ...extra })); });
+}
+/** Empty the review log, so the Ledger starts again after a reset. */
+async function clearReviews() {
+  reviewBuffer.length = 0;
+  try { await idbRequest("reviews", "readwrite", (s) => s.clear()); } catch { /* no IndexedDB */ }
 }
 async function pruneReviews() {
   try { await idbRequest("reviews", "readwrite", (s) => { const r = s.index("t").openCursor(IDBKeyRange.upperBound(Date.now() - REVIEW_KEEP_DAYS * DAY)); r.onsuccess = () => { const c = r.result; if (c) { c.delete(); c.continue(); } }; }); } catch { /* ignore */ }
@@ -2679,6 +2829,9 @@ async function exportVoices() {
     const all = (await idbRequest("voices", "readonly", (s) => s.getAll())) || [];
     return Promise.all(all.map(async (r) => ({ key: r.key, type: r.blob.type, data: await blobToB64(r.blob) })));
   } catch { return []; }
+}
+async function voiceCount() {
+  try { return (await idbRequest("voices", "readonly", (s) => s.count())) || 0; } catch { return 0; }
 }
 async function importVoices(list = []) {
   for (const v of list) {
@@ -2844,6 +2997,15 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.45.0", title: "Your progress is safer", points: [
+    "If the app ever fails to open, it now shows a rescue screen instead of a blank page. From there you can restore an earlier copy, save your data as a file, or reload.",
+    "A save with one damaged part no longer stops the app. The damaged part is repaired or left out, and the untouched original is kept under Settings → Backup.",
+    "Restoring a backup file now checks the file first, shows what it holds next to what's on this phone, and keeps a copy of today's progress before it changes anything. Backups now include your review history, so the Ledger survives a restore.",
+    "A copy of your progress is kept before every update and every reset, and a new daily copy is taken even when the app stays open overnight. Each copy has a Restore button.",
+    "Updates now load the new version for real. The offline copy only touches this app's own files.",
+    "Closing a Guardian Trial after the last answer keeps the result, and closing one partway counts the misses you made. Stopping a Script passport test during its pause no longer crashes.",
+    "Start over now also clears trials, saved words and review history, so levels close again.",
+  ] },
   { v: "0.44.5", title: "Safer updates", points: [
     "Before an update can reach your phone, the automatic checks now open every tab and tool in Thai, Lao and both scripts, start a few drills, and run the app offline once. A screen that crashes stops the update.",
     "Every Word Garden word is now tied to its saved progress by a check, so editing the word lists can't move your progress onto another word.",
@@ -3563,7 +3725,10 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
   const total = prompts.length;
   const misses = results.filter((r) => !r.ok).length;
   const left = Math.max(0, (run?.lanterns || TRIAL_LANTERNS) - misses);
-  const over = !!run && (left === 0 || (results.length >= total && !answer));
+  // Decided the moment the last lantern goes out or the last prompt is answered, so closing the
+  // sheet on the last feedback card can't throw a pass away (X5).
+  const decided = !!run && (left === 0 || results.length >= total);
+  const over = decided && (left === 0 || !answer);
   const p = prompts[idx];
   const script = mode === "lo" ? "lo" : "th";
   const fam = FONT_STACKS[font]?.[script] || FONT_STACKS.loop[script];
@@ -3579,10 +3744,18 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
     return undefined;
   }, [idx, run]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!over || finished.current || !run) return;
+    if (!decided || finished.current || !run) return;
     finished.current = true;
     onFinish?.({ ...trialOutcome(results, run.lanterns, total), results, run });
-  }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [decided]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Leaving mid-run after a miss counts as a try, so lanterns can't be relit by starting over.
+  const close = () => {
+    if (run && !finished.current && results.some((r) => !r.ok)) {
+      finished.current = true;
+      onFinish?.({ ...trialOutcome(results, run.lanterns, total), passed: false, gold: false, results, run, abandoned: true });
+    }
+    onClose?.();
+  };
 
   if (!run) return null;
   const outcome = trialOutcome(results, run.lanterns, total);
@@ -3605,7 +3778,7 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
   const listenAsRead = p?.round === "listen" && !canHear;
 
   return (
-    <Modal open onClose={onClose} title={run.title} accent={run.accent || COLORS.gold}>
+    <Modal open onClose={close} title={run.title} accent={run.accent || COLORS.gold}>
       {over && !answer ? (
         outcome.passed ? (
           <div className="grid gap-4 text-center" data-trial-result="pass">
@@ -11809,16 +11982,23 @@ function StampBadge({ stamp, size = 16 }) {
 
 function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, setDrills, logActivity }) {
   const passport = drills.passport || {};
-  const [run, setRun] = useState(null); // { test, qs, idx, step, picks, shownAt, answers }
+  const [run, setRun] = useState(null); // { id, test, qs, idx, step, picks, shownAt, answers }
   const [result, setResult] = useState(null);
+  // The pause after each answer must do nothing once the test is stopped (X5: it crashed the app).
+  const runId = useRef(null);
+  const pause = useRef(null);
+  useEffect(() => () => clearTimeout(pause.current), []);
   const say = (t) => getAudio().speakHumanVoice(t);
   if (mode === "lo") return <LetterLock icon={Stamp} title="Script passport" sub="Thai only for now" color="#F5A524" why="The passport tests Thai letters for now. Switch the course to Thai or Thai + Lao in Settings to take it." />;
   const start = (test) => {
     const qs = passportQuestions(test, srs, sandbox);
     if (!qs.length) return;
     setResult(null);
-    setRun({ test, qs, idx: 0, step: 0, picks: [], shownAt: Date.now(), answers: [], picked: null });
+    clearTimeout(pause.current);
+    runId.current = Date.now();
+    setRun({ id: runId.current, test, qs, idx: 0, step: 0, picks: [], shownAt: Date.now(), answers: [], picked: null });
   };
+  const stop = () => { clearTimeout(pause.current); runId.current = null; setRun(null); };
   const q = run?.qs[run.idx];
   const step = q?.steps[run.step];
   const pick = (o) => {
@@ -11827,13 +12007,16 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
     const picks = [...run.picks, o.right];
     const last = run.step + 1 >= q.steps.length;
     setRun({ ...run, picked: o.key, picks });
-    setTimeout(() => {
-      if (!last) { setRun((r) => ({ ...r, step: r.step + 1, picked: null })); return; }
+    const id = run.id;
+    clearTimeout(pause.current);
+    pause.current = setTimeout(() => {
+      if (runId.current !== id) return;
+      if (!last) { setRun((r) => (r && r.id === id ? { ...r, step: r.step + 1, picked: null } : r)); return; }
       const ans = { key: q.key, id: q.id, text: q.text, ok: picks.every(Boolean), ms: Date.now() - run.shownAt };
       const answers = [...run.answers, ans];
       if (!ans.ok) say(q.text);
-      if (run.idx + 1 >= run.qs.length) { done(run.test, answers); return; }
-      setRun((r) => ({ ...r, idx: r.idx + 1, step: 0, picks: [], picked: null, answers, shownAt: Date.now() }));
+      if (run.idx + 1 >= run.qs.length) { runId.current = null; done(run.test, answers); return; }
+      setRun((r) => (r && r.id === id ? { ...r, idx: r.idx + 1, step: 0, picks: [], picked: null, answers, shownAt: Date.now() } : r));
     }, o.right ? 250 : 900);
   };
   const done = (test, answers) => {
@@ -11903,7 +12086,7 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
               return <button key={o.key} type="button" disabled={!!run.picked} onClick={() => pick(o)} data-passport-opt={o.right ? "right" : "wrong"} className={`rounded-2xl border-2 px-2 py-3 text-center text-lg font-semibold text-white transition ${st}`} style={o.tone ? { color: TONES[o.tone].ink } : undefined}>{o.label}</button>;
             })}
           </div>
-          <button type="button" onClick={() => setRun(null)} className="mt-3 w-full text-xs text-slate-500">Stop (this try won't count)</button>
+          <button type="button" onClick={stop} data-passport-stop className="mt-3 w-full text-xs text-slate-500">Stop (this try won't count)</button>
         </Card>
       )}
     </div>
@@ -13145,9 +13328,10 @@ function NativeVoiceRow({ prefs, setPref }) {
 function BackupSettings({ getState }) {
   const [snaps, setSnaps] = useState(null);
   const [msg, setMsg] = useState(null);
-  const [confirm, setConfirm] = useState(null);
+  const [confirm, setConfirm] = useState(null); // { label, state, summary, voices, reviews, skipped, sure, noCopy }
+  const [voices, setVoices] = useState(0);
   const fileRef = useRef(null);
-  useEffect(() => { listSnapshots().then(setSnaps); }, []);
+  useEffect(() => { listSnapshots().then(setSnaps); voiceCount().then(setVoices); }, []);
   const doExport = async () => {
     const r = await deliverBackup(getState());
     setMsg(r === "shared" ? { ok: true, text: "Backup shared." } : r === "downloaded" ? { ok: true, text: "Backup saved to Downloads." } : null);
@@ -13158,22 +13342,38 @@ function BackupSettings({ getState }) {
     if (!f) return;
     try {
       const obj = readBackup(await f.text());
-      setConfirm({ kind: "file", obj, label: `the backup from ${obj.exportedAt?.slice(0, 10) || "that file"}` });
+      setMsg(null);
+      setConfirm({ ...obj, label: `the backup from ${obj.exportedAt?.slice(0, 10) || "that file"}`, source: "The file" });
     } catch (err) {
       setMsg({ ok: false, text: err.message });
     }
   };
+  const pickSnap = (sn) => { setMsg(null); setConfirm({ label: `the snapshot "${snapshotLabel(sn)}"`, source: "The snapshot", state: sn.state, summary: backupSummary(sn.state) }); };
+  const saveRaw = (sn) => shareOrDownload(new Blob([sn.raw || ""], { type: "application/json" }), `suvarnakani-damaged-save-${new Date(sn.at).toISOString().slice(0, 10)}.json`, "SuvarṇaKani saved data");
+  const here = backupSummary(getState());
+  const fewer = !!confirm && confirm.summary.started < here.started;
   const apply = async () => {
+    if (fewer && !confirm.sure) { setConfirm({ ...confirm, sure: true }); return; }
     try {
-      await snapshotToday(getState());
-      if (confirm.obj.voices?.length) await importVoices(confirm.obj.voices);
-      restoreState(confirm.obj.state);
+      try {
+        await keepSpecialSnapshot("undo", { state: getState() });
+      } catch {
+        if (!confirm.noCopy) {
+          setConfirm({ ...confirm, noCopy: true });
+          setMsg({ ok: false, text: "A copy of this phone's progress couldn't be kept first. Back up to a file, or tap Restore again to go ahead without a copy." });
+          return;
+        }
+      }
+      writeState(confirm.state);
+      if (confirm.voices?.length) await importVoices(confirm.voices).catch(() => {});
+      if (confirm.reviews) await replaceReviews(confirm.reviews).catch(() => {});
+      window.location.reload();
     } catch (err) {
       setMsg({ ok: false, text: err.message });
       setConfirm(null);
     }
   };
-  const fmt = (sum) => (sum ? `${sum.started} ${sum.started === 1 ? "item" : "items"} started, ${sum.burned} burned` : "");
+  const fmt = (sum) => (sum ? `${sum.started} ${sum.started === 1 ? "item" : "items"} started · ${sum.days} ${sum.days === 1 ? "day" : "days"}` : "");
   return (
     <>
       <div className="grid grid-cols-2 gap-2">
@@ -13181,24 +13381,34 @@ function BackupSettings({ getState }) {
         <button onClick={() => fileRef.current?.click()} className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 py-2.5 text-sm font-semibold text-slate-100"><Upload size={15} /> Restore a file</button>
         <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={onFile} />
       </div>
-      {msg && <p className={`mt-2 text-xs ${msg.ok ? "text-emerald-300" : "text-rose-300"}`}>{msg.text}</p>}
-      <div className="mt-3 text-xs text-slate-400"><History size={12} className="mr-1 inline" />Daily snapshots on this phone</div>
+      <p className="mt-1.5 text-[11px] text-slate-400">A backup holds your progress and your review history{voices ? `, plus your ${voices} Voice Bank ${voices === 1 ? "recording" : "recordings"} and takes` : ""}.</p>
+      {msg && <p className={`mt-2 text-xs ${msg.ok ? "text-emerald-300" : "text-rose-300"}`} data-backup-msg>{msg.text}</p>}
+      <div className="mt-3 text-xs text-slate-400"><History size={12} className="mr-1 inline" />Snapshots on this phone</div>
       <div className="mt-1.5 space-y-1">
         {snaps === null && <div className="text-xs text-slate-400">Loading…</div>}
-        {snaps && snaps.length === 0 && <div className="text-xs text-slate-400">The first snapshot is taken today. One is kept for each of the last {SNAPSHOT_DAYS} days you open the app.</div>}
+        {snaps && snaps.length === 0 && <div className="text-xs text-slate-400">The first snapshot is taken today. One is kept for each of the last {SNAPSHOT_DAYS} days you open the app, and another before every restore, reset and update.</div>}
         {snaps && snaps.map((sn) => (
-          <div key={sn.key} className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs">
-            <span className="text-slate-200">{sn.key === todayKey() ? "Start of today" : new Date(sn.at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} <span className="text-slate-400">· {fmt(sn.summary)}</span></span>
-            <button onClick={() => setConfirm({ kind: "snap", obj: sn, label: sn.key === todayKey() ? "the start of today" : new Date(sn.at).toLocaleDateString() })} className="shrink-0 rounded-lg border border-white/10 px-2 py-0.5 font-semibold text-slate-200">Restore</button>
+          <div key={sn.key} className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-1.5 text-xs" data-snapshot={sn.kind || "day"}>
+            <span className="text-slate-200">{snapshotLabel(sn)} {sn.summary && <span className="text-slate-400">· {fmt(sn.summary)}</span>}</span>
+            {sn.state
+              ? <button onClick={() => pickSnap(sn)} className="shrink-0 rounded-lg border border-white/10 px-2 py-0.5 font-semibold text-slate-200">Restore</button>
+              : sn.raw ? <button onClick={() => saveRaw(sn)} className="shrink-0 rounded-lg border border-white/10 px-2 py-0.5 font-semibold text-slate-200">Save as file</button> : null}
           </div>
         ))}
       </div>
       {confirm && (
-        <div className="mt-3 rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100">
-          Replace everything on this phone with {confirm.label}{confirm.obj.summary ? ` (${fmt(confirm.obj.summary)})` : ""}? Today's state is kept as a snapshot first.
+        <div className={`mt-3 rounded-xl border p-3 text-xs ${confirm.sure ? "border-rose-400/60 bg-rose-500/10 text-rose-100" : "border-amber-400/40 bg-amber-500/10 text-amber-100"}`} data-restore-confirm>
+          <div>Replace everything on this phone with {confirm.label}?</div>
+          <div className="mt-1.5 grid gap-0.5 tabular-nums">
+            <div>This phone: {fmt(here)}</div>
+            <div>{confirm.source}: {fmt(confirm.summary)}</div>
+          </div>
+          {confirm.skipped > 0 && <div className="mt-1.5">{confirm.skipped} damaged {confirm.skipped === 1 ? "entry" : "entries"} will be skipped.</div>}
+          {fewer && confirm.sure && <div className="mt-1.5 font-semibold">{confirm.source} has fewer items started than this phone. Tap again to replace anyway.</div>}
+          <div className="mt-1.5 text-[11px] opacity-80">A copy of this phone's progress is kept first, as "Before your last restore".</div>
           <div className="mt-2 flex gap-2">
-            <button onClick={apply} className="rounded-lg bg-amber-500 px-3 py-1 font-bold text-black">Restore</button>
-            <button onClick={() => setConfirm(null)} className="rounded-lg border border-white/15 px-3 py-1 text-slate-200">Cancel</button>
+            <button onClick={apply} data-restore-apply className={`rounded-lg px-3 py-1 font-bold ${confirm.sure ? "bg-rose-500 text-white" : "bg-amber-500 text-black"}`}>{confirm.sure ? "Replace anyway" : "Restore"}</button>
+            <button onClick={() => { setConfirm(null); setMsg(null); }} className="rounded-lg border border-white/15 px-3 py-1 text-slate-200">Cancel</button>
           </div>
         </div>
       )}
@@ -13293,7 +13503,7 @@ function SettingsSheet({ open, onClose, s, getState, onReset, confirmReset }) {
       <SettingRow label="Backup" hint="Progress lives in this browser at this web address. Back up before changing phones, browsers or the app's address.">
         <BackupSettings getState={getState} />
       </SettingRow>
-      <SettingRow label="Start over">
+      <SettingRow label="Start over" hint="Erases your progress, trials, saved words and review history. Settings and Voice Bank recordings stay, and a copy is kept under Backup, so a reset can be undone.">
         <button onClick={onReset} className={`rounded-xl border px-3 py-2 text-sm font-semibold ${confirmReset ? "border-rose-400/60 bg-rose-500/15 text-rose-200" : "border-white/10 text-slate-300"}`}>{confirmReset ? "Tap again to erase all progress" : "Reset progress"}</button>
       </SettingRow>
       <p className="pt-2 text-center text-[11px] text-slate-400">SuvarṇaKani {APP_VERSION}</p>
@@ -13404,8 +13614,143 @@ const toolFor = (tab, earTab, labTab) => PRACTICE_TOOLS.find((t) => t.tab === ta
 /** The bottom-bar tab a screen belongs to. */
 const navTab = (t) => (isPracticeTab(t) ? "practice" : t);
 
+/**
+ * Recovery (K1): shown instead of the app when the saved progress can't be read, or when a
+ * screen crashes. It needs nothing from the app's state, so it always opens.
+ */
+function RecoveryScreen({ reason, raw = null, problems = [], error = null }) {
+  const [snaps, setSnaps] = useState(null);
+  const [confirm, setConfirm] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [fresh, setFresh] = useState(false);
+  const fileRef = useRef(null);
+  const unreadable = reason === "unreadable";
+  useEffect(() => { listSnapshots().then((l) => setSnaps(l.filter((sn) => sn.state))); }, []);
+  const savedText = () => { if (raw != null) return raw; try { return window.localStorage.getItem(STORAGE_KEY) || ""; } catch { return ""; } };
+  const savedState = () => { try { const v = JSON.parse(savedText()); return isPlainObject(v) ? v : null; } catch { return null; } };
+  const saveFile = () => shareOrDownload(new Blob([savedText()], { type: "application/json" }), `suvarnakani-saved-${todayKey()}.json`, "SuvarṇaKani saved data");
+  const restore = async (c) => {
+    try {
+      const cur = unreadable ? null : savedState();
+      if (cur) await keepSpecialSnapshot("undo", { state: cur }).catch(() => {});
+      writeState(c.state);
+      if (c.voices?.length) await importVoices(c.voices).catch(() => {});
+      if (c.reviews) await replaceReviews(c.reviews).catch(() => {});
+      window.location.reload();
+    } catch (err) {
+      setMsg(err.message);
+    }
+  };
+  const onFile = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    try { const obj = readBackup(await f.text()); setMsg(null); setConfirm({ ...obj, label: `the backup from ${obj.exportedAt?.slice(0, 10) || "that file"}` }); } catch (err) { setMsg(err.message); }
+  };
+  const openToday = () => {
+    try { const cur = savedState(); if (cur) window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...cur, tab: "today" })); } catch { /* keep as is */ }
+    window.location.reload();
+  };
+  const startFresh = async () => {
+    if (!fresh) { setFresh(true); return; }
+    const cur = savedState();
+    if (cur) await keepSpecialSnapshot("reset", { state: cur }).catch(() => {});
+    try { saveBlocked = false; window.localStorage.removeItem(STORAGE_KEY); } catch { /* nothing saved */ }
+    window.location.reload();
+  };
+  const fmt = (sum) => (sum ? `${sum.started} started · ${sum.days} days` : "");
+  const btn = "rounded-xl border border-white/15 px-3 py-2.5 text-sm font-semibold text-slate-100";
+  return (
+    <div className="min-h-screen bg-sk-bg px-4 pb-10 pt-[max(2rem,env(safe-area-inset-top))] text-slate-100" data-recovery={reason}>
+      <style>{THEME_CSS}</style>
+      <div className="mx-auto grid max-w-md gap-4">
+        <div className="flex items-center gap-2 text-amber-300"><AlertTriangle size={22} /><span className="text-xs font-bold uppercase tracking-widest">SuvarṇaKani</span></div>
+        <h1 className="text-2xl font-black text-white">{unreadable ? "Your saved progress couldn't be read" : "Something went wrong on this screen"}</h1>
+        <p className="text-sm text-slate-300">
+          {unreadable
+            ? "Nothing has been changed or deleted, and the app won't save over it. A copy of the saved data is kept on this phone. Restore a snapshot or a backup file below, or save the data as a file."
+            : "Your progress is saved. Open the app on Today to carry on. If this keeps happening, restore a snapshot from before it started."}
+        </p>
+        {!unreadable && (
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={openToday} data-recovery-today className="rounded-xl bg-amber-500 py-2.5 text-sm font-bold text-black">Open Today</button>
+            <button type="button" onClick={() => window.location.reload()} className={btn}>Reload</button>
+          </div>
+        )}
+        <div className="grid gap-1.5">
+          <div className="text-xs font-bold uppercase tracking-widest text-slate-400">Snapshots on this phone</div>
+          {snaps === null && <div className="text-xs text-slate-400">Loading…</div>}
+          {snaps && !snaps.length && <div className="text-xs text-slate-400">None on this phone yet.</div>}
+          {snaps && snaps.map((sn) => (
+            <div key={sn.key} className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.05] px-3 py-2 text-xs">
+              <span className="text-slate-200">{snapshotLabel(sn)} <span className="text-slate-400">· {fmt(sn.summary)}</span></span>
+              <button type="button" onClick={() => setConfirm({ state: sn.state, summary: backupSummary(sn.state), label: `the snapshot "${snapshotLabel(sn)}"` })} className="shrink-0 rounded-lg border border-white/15 px-2 py-1 font-semibold text-slate-100">Restore</button>
+            </div>
+          ))}
+        </div>
+        {confirm && (
+          <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100">
+            Restore {confirm.label} ({fmt(confirm.summary)})?{unreadable ? " The damaged data stays kept on this phone." : " A copy of the current progress is kept first."}
+            <div className="mt-2 flex gap-2">
+              <button type="button" onClick={() => restore(confirm)} data-recovery-apply className="rounded-lg bg-amber-500 px-3 py-1 font-bold text-black">Restore</button>
+              <button type="button" onClick={() => setConfirm(null)} className="rounded-lg border border-white/15 px-3 py-1 text-slate-200">Cancel</button>
+            </div>
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => fileRef.current?.click()} className={btn}><Upload size={14} className="mr-1 inline" />Restore a file</button>
+          <button type="button" onClick={saveFile} className={btn}><Download size={14} className="mr-1 inline" />Save the data as a file</button>
+          <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={onFile} />
+        </div>
+        {msg && <p className="text-xs text-rose-300">{msg}</p>}
+        <button type="button" onClick={startFresh} className={`rounded-xl border px-3 py-2 text-sm font-semibold ${fresh ? "border-rose-400/60 bg-rose-500/15 text-rose-200" : "border-white/10 text-slate-400"}`}>
+          {fresh ? "Tap again to start from scratch" : "Start from scratch (a copy is kept)"}
+        </button>
+        {(problems.length > 0 || error) && (
+          <details className="text-[11px] text-slate-500">
+            <summary>Details for a bug report</summary>
+            <code className="mt-1 block whitespace-pre-wrap break-words">{error ? String(error?.stack || error?.message || error).slice(0, 600) : problems.join(", ")}</code>
+            <span className="mt-1 block">Version {APP_VERSION}</span>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Catches a crash in any screen and shows the recovery screen instead of a blank page. */
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    return this.state.error ? <RecoveryScreen reason="crash" error={this.state.error} /> : this.props.children;
+  }
+}
+
 export default function SuvarnaKani() {
-  const initial = useMemo(() => loadState() || {}, []);
+  const [boot] = useState(() => {
+    const b = loadState();
+    if (b.status === "unreadable") {
+      saveBlocked = true;
+      keepSpecialSnapshot("rescue", { raw: b.raw, problems: b.problems }).catch(() => {});
+    }
+    return b;
+  });
+  if (boot.status === "unreadable") return <RecoveryScreen reason="unreadable" raw={boot.raw} problems={boot.problems} />;
+  return (
+    <AppErrorBoundary>
+      <SuvarnaKaniApp boot={boot} />
+    </AppErrorBoundary>
+  );
+}
+
+function SuvarnaKaniApp({ boot }) {
+  const initial = boot.state;
   const launchGo = typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("text") ? "decoder" : new URLSearchParams(window.location.search).get("go")) : null;
   const [tab, setTabRaw] = useState(launchGo === "decoder" ? "read" : launchGo === "ear" ? "ear" : launchGo === "reviews" ? "today" : LEGACY_TAB[initial.tab]?.[0] || initial.tab || "today");
   const [practiceTab, setPracticeTab] = useState(initial.practiceTab || (isPracticeTab(initial.tab) ? initial.tab : "ear"));
@@ -13611,17 +13956,37 @@ export default function SuvarnaKani() {
     saveState(stateRef.current);
   }, [earTab, shadow, tab, practiceTab, labTab, readTab, mode, font, sandbox, rate, muted, srs, ear, log, dailyMinutes, onboarded, bridge, bridgeSched, streetBest, prefs, seenVersion, decoderSaved, gauntlet, garden, sentSrs, prodSrs, drills, library, marks, kb, trials]);
   const levelsOpen = useMemo(() => openLevels(srs, mode, sandbox, trials, garden), [srs, mode, sandbox, trials, garden]);
-  // A snapshot of the state as the app opens each day, before today's work changes it.
-  useEffect(() => { if (stateRef.current.onboarded) snapshotToday(stateRef.current); }, []);
+  // A snapshot of the state as the app opens each day, before today's work changes it, and again
+  // when the app comes back on a new day after staying open in the background (K3).
+  useEffect(() => {
+    if (stateRef.current.onboarded) snapshotToday(stateRef.current);
+    let day = todayKey();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || todayKey() === day) return;
+      day = todayKey();
+      if (stateRef.current.onboarded) snapshotToday(stateRef.current);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+  // The progress as it was saved by the previous version, kept once per update.
+  useEffect(() => {
+    const was = initial.seenVersion;
+    if (!initial.onboarded || !/^\d+\.\d+\.\d+$/.test(was || "") || verCmp(was, APP_VERSION) >= 0) return;
+    listSnapshots().then((l) => { if (!l.some((sn) => sn.kind === "update" && sn.label === APP_VERSION)) keepSpecialSnapshot("update", { state: initial, label: APP_VERSION }).catch(() => {}); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Two taps instead of window.confirm, which embedded viewers block.
   const [confirmReset, setConfirmReset] = useState(false);
-  const resetProgress = () => {
+  const resetProgress = async () => {
     if (!confirmReset) {
       setConfirmReset(true);
       setTimeout(() => setConfirmReset(false), 4000);
       return;
     }
+    setConfirmReset(false);
+    // A copy first, so a reset can be undone from Backup (X5).
+    await keepSpecialSnapshot("reset", { state: stateRef.current }).catch(() => {});
     setSrs({});
     setEar(emptyEar());
     setLog({});
@@ -13637,7 +14002,9 @@ export default function SuvarnaKani() {
     setLibrary({});
     setMarks({});
     setKb({});
-    setConfirmReset(false);
+    setTrials({});
+    setDecoderSaved([]);
+    clearReviews();
   };
 
   return (
@@ -13785,4 +14152,4 @@ export default function SuvarnaKani() {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp };
+export const __test = { passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA };
