@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.69.0";
+const APP_VERSION = "0.70.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -1136,7 +1136,7 @@ const CURRICULUM = withScriptSigns([
     loop: "Start at the head loop; the extra flourish on the right is the kite's tail.", mnemonic: "A star kite (จุฬา) over Sanam Luang.", street: "In กีฬา (sport), on every stadium.", trap: "As a final it says -n: วาฬ (whale) is waan.", bridge: "Lao writes ລ: ກິລາ." },
   { id: "sym-yamok", level: 9, tier: "glyph", th: "ๆ", lo: "ໆ", thRoman: "repeat · mái yá-mók", loRoman: "repeat · mai ya mok", meaning: "repeat the word before (ไม้ยมก)", accept: ["repeat", "yamok", "maiyamok", "again", "twice", "double"], ttsTh: "เด็กเด็ก", ttsLo: "เด็กเด็ก", tone: [],
     mnemonic: "Say the word twice: เด็ก ๆ = dèk-dèk (children).", trap: "Repeats the whole word, not just the last letter.", bridge: "Lao uses the same mark: ໆ." },
-  { id: "sym-paiyannoi", level: 9, tier: "glyph", th: "ฯ", lo: "ຯ", thRoman: "abbreviation · pai-yaan-nɔ́ɔi", loRoman: "abbreviation", meaning: "abbreviation mark (ไปยาลน้อย)", accept: ["abbreviation", "abbr", "short", "etc", "paiyannoi"], ttsTh: "กรุงเทพ", ttsLo: "กรุงเทพ", tone: [],
+  { id: "sym-paiyannoi", level: 9, tier: "glyph", th: "ฯ", lo: "ຯ", thRoman: "abbreviation · pai-yaan-nɔ́ɔi", loRoman: "abbreviation", meaning: "abbreviation mark (ไปยาลน้อย)", accept: ["abbreviation", "abbr", "short", "etc", "paiyannoi"], ttsTh: "กรุงเทพ", ttsLo: "ไปยานน้อย", tone: [],
     mnemonic: "Like '…': กรุงเทพฯ is the short form of Bangkok's very long official name.", trap: "Read only the part before it; don't pronounce the mark.", bridge: "Lao has ຯ but rarely uses it." },
   { id: "v-ruedu", level: 9, tier: "vocab", th: "ฤดู", lo: "ລະດູ", thRoman: "rʉ́-duu", loRoman: "la du", meaning: "season", accept: ["ruedu", "rudu", "reudu", "season"], ttsTh: "ฤดู", ttsLo: "ละดู", tone: ["high", "mid"],
     mnemonic: "ฤ is a Sanskrit vowel-letter, read rʉ́ here (ri or rəə in other words).", trap: "ฤ is not ร: it carries its own vowel.", bridge: "Lao spells it out with ລ: ລະດູ." },
@@ -1615,7 +1615,7 @@ const GARDEN_SRC = `#food
 แมว|ແມວ|mɛɛw|cat|แมวน่ารัก|a cute cat
 วัว|ງົວ|wua|cow|นมวัว|cow's milk
 ควาย|ຄວາຍ|khwaai|water buffalo|ควายตัวใหญ่|a big buffalo
-ลิง|ລິງ|ling|monkey|ลิงกินกล้วย|the monkey eats a banana
+ลิง|ລີງ|ling|monkey|ลิงกินกล้วย|the monkey eats a banana
 งู|ງູ|nguu|snake|ระวังงู|watch out for snakes
 ยุง|ຍຸງ|yung|mosquito|ยุงเยอะ|lots of mosquitoes
 มด|ມົດ|mót|ant|มดเยอะ|lots of ants
@@ -2230,11 +2230,16 @@ const LAO_ONLY_ITEMS = [
   { id: "lo-mo-h", level: 3, tier: "glyph", th: "", lo: "ໝ", thRoman: "", loRoman: "m (high) · mo maa", meaning: "m with High-class tones (ຫ + ມ in one letter) · dog (ໝາ)", accept: ["m", "mo", "maa", "ma", "dog", "hmo", "homam"], ttsTh: "หมา", ttsLo: "หมา", cls: "high", tone: [],
     mnemonic: "The dog's ຫ is tucked into ມ: ໝາ rises like a howl.", bridge: "Thai หม ↔ Lao ໝ: หมา ↔ ໝາ." },
   { id: "lo-lo-h", level: 3, tier: "glyph", th: "", lo: "ຫຼ", thRoman: "", loRoman: "l (high) · lo", meaning: "l with High-class tones (ຫ + ◌ຼ)", accept: ["l", "lo", "hlo", "highl"], ttsTh: "หลอ", ttsLo: "หลอ", cls: "high", tone: [],
-    mnemonic: "The little ◌ຼ hanging under ຫ is a folded ລ: together they make a High-class l.", bridge: "Thai หล ↔ Lao ຫຼ: ตลาด ↔ ຕະຫຼາດ." },
+    mnemonic: "The little ◌ຼ hanging under ຫ is a folded ລ: together they make a High-class l.", bridge: "Thai หล ↔ Lao ຫຼ: หลาย ↔ ຫຼາຍ, หลาน ↔ ຫຼານ; a leading ต too: ตลาด ↔ ຕະຫຼາດ." },
   { id: "lo-v-o", level: 2, tier: "glyph", th: "", lo: "◌ົ", thRoman: "", loRoman: "o (short) · mai kong", meaning: "short o before a final (ໄມ້ກົງ)", accept: ["o", "shorto", "maikong", "kong"], ttsTh: "โอะ", ttsLo: "โอะ", tone: [],
     mnemonic: "Thai hides the short o (นก); Lao writes it on top: ນົກ.", bridge: "นก ↔ ນົກ, รถ ↔ ລົດ: the hidden o law." },
   { id: "lo-v-ia", level: 5, tier: "glyph", th: "", lo: "◌ຽ", thRoman: "", loRoman: "ia · before a final", meaning: "ia vowel when a final follows (Thai เ◌ีย)", accept: ["ia", "ie", "iya", "iia"], ttsTh: "เอีย", ttsLo: "เอีย", tone: [],
     mnemonic: "ເ◌ຍ folds into ◌ຽ once a final consonant joins: ຮຽນ (study).", bridge: "เรียน ↔ ຮຽນ, เปลี่ยน ↔ ປ່ຽນ." },
+  // Closed-syllable spellings Lao uses all the time (LAO-10).
+  { id: "lo-v-ua-closed", level: 5, tier: "glyph", th: "", lo: "◌ວ◌", thRoman: "", loRoman: "ua · before a final", meaning: "ua vowel when a final follows (Thai ◌ว◌ too)", accept: ["ua", "uua", "wa"], ttsTh: "อัว", ttsLo: "อัว", tone: [],
+    mnemonic: "Open ua is ◌ົວ (ບົວ, lotus). Once a final joins, the ◌ົ drops and only ວ stays between the letters: ຄວນ (should), ສວນ (garden), ຂວດ (bottle).", bridge: "Thai does the same: ควร ↔ ຄວນ, สวน ↔ ສວນ, ขวด ↔ ຂວດ." },
+  { id: "lo-v-e-closed", level: 5, tier: "glyph", th: "", lo: "ເ◌ັ◌", thRoman: "", loRoman: "e / ae (short) · before a final", meaning: "short e or ae before a final", accept: ["e", "ae", "shorte", "shortae"], ttsTh: "เอ็น", ttsLo: "เอ็น", tone: [],
+    mnemonic: "Where Thai writes the little ◌็ to make เ or แ short before a final, Lao writes ◌ັ (ເ◌ັ◌, ແ◌ັ◌): ເດັກ (child), ເປັນ (be), ເຈັດ (seven), ແທັກຊີ (taxi).", bridge: "เด็ก ↔ ເດັກ, เป็น ↔ ເປັນ, เจ็ด ↔ ເຈັດ: ◌็ becomes ◌ັ." },
 ];
 
 const courseCache = {};
@@ -4126,6 +4131,15 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.70.0", title: "Lao drills of its own", points: [
+    "Sound it out and Tone in three taps work in the Lao course: Lao syllables, real and made up, with Vientiane tones and Lao closed spellings (ກັນ, ນົກ, ຮຽນ, ຄວນ).",
+    "The one-minute sprint has a Lao ladder too: Lao letters, vowels, marked syllables, new syllables and words, with their own bests and fluent days.",
+    "The Tone Reactor shows Vientiane in the Lao course, and Bangkok and Vientiane side by side in Thai + Lao.",
+    "The Mekong Predictor has a Tone bridge: the whole table of Bangkok and Vientiane tones, and a drill where the Thai tone is given and you pick the Lao one. Practice only.",
+    "Five more Mekong laws: ร in loanwords becomes ລ (ລາຄາ, ລົດ), ทร becomes ຊ (ຊາບ), ◌็ becomes ◌ັ (ເດັກ), a silent tail drops (ໄທ, ມື), and ญ becomes ຍ (ຍິງ).",
+    "New Lao sign cards for ua and short e or ae before a final (ຄວນ, ເດັກ), and the Lao keyboard's shifted keys sit where the standard Lao layout puts them, with Lao digits on their own page.",
+    "The Decoder splits unspaced Lao into words, and Lao sentence cards and example lines run their words together, as Lao is written.",
+  ] },
   { v: "0.69.0", title: "Grammar that sticks", points: [
     "Thai patterns wait for their words: a pattern opens when two of its lines are made of words you've started, and reviews use only lines you can read, plus fresh lines from sentences and stories.",
     "The little words at the end: สิ, ล่ะ, เถอะ, หรอก and เหรอ are new cards in the Little words bed, with นะ, and each has a pattern.",
@@ -6944,7 +6958,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const gateLevel = COURSE_LEVELS.find((l) => !unlockedLevels.has(l.n));
   // Read-faster steps (0.42, 0.43): only once there are letters for them.
   const readFaster = useMemo(() => {
-    if (mode === "lo") return { decode: false, sprint: false };
+    if (mode === "lo") return { decode: decodeReadyLo(srs, sandbox), sprint: sprintReadyLo(srs, sandbox) };
     return { decode: decodeReady(srs, sandbox), sprint: sprintReady(srs, sandbox) };
   }, [srs, sandbox, mode]);
   const readyTrial = gateLevel && gateLevel.n > 1 && trialStates[gateLevel.n - 1]?.status === "ready" ? gateLevel.n - 1 : null;
@@ -7814,9 +7828,12 @@ function textKey(text) {
   for (const ch of text.replace(/\s+/g, "")) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(36);
 }
+/** Lao for the voice: the line's words with spaces between, since the Thai voice reads Lao word by word. */
+const laoSpoken = (c) => (c.words?.length > 1 ? c.words.map((w) => (typeof w === "string" ? w : w.w)).join(" ") : c.text);
 function sentenceCards({ mode, saved = [], course = [], stageOf = () => 0, mined = [] }) {
   const script = mode === "lo" ? "lo" : "th";
-  const join = (ws) => ws.join(script === "lo" ? " " : "");
+  // Lao, like Thai, runs its words together; only the voice gets spaces (RDG-10).
+  const join = (ws) => ws.join("");
   // A line joins as a new card once every course or garden word in it is at Novice Monk.
   const itemOf = new Map();
   course.forEach((i) => { const k = script === "lo" ? i.lo : i.th; if (i.tier !== "glyph" && k && !itemOf.has(k)) itemOf.set(k, i); });
@@ -7932,7 +7949,7 @@ function SentenceSession({ open, onClose, cards, queue, deck, setDeck, mode, log
   const [pick, setPick] = useState(null);
   const card = line[idx];
   const dir = dirs[idx];
-  const say = useCallback((c) => { if (!c) return; const a = getAudio(); if (c.script === "lo") a.speakHumanVoice(c.tts, c.text); else a.speakHumanVoice(c.tts); }, []);
+  const say = useCallback((c) => { if (!c) return; const a = getAudio(); if (c.script === "lo") a.speakHumanVoice(c.tts, laoSpoken(c)); else a.speakHumanVoice(c.tts); }, []);
   const q = useMemo(() => {
     if (!card) return null;
     if (dir === "cloze") {
@@ -7940,7 +7957,7 @@ function SentenceSession({ open, onClose, cards, queue, deck, setDeck, mode, log
       const pool = [...new Set(cards.flatMap((c) => c.words || []).filter((w) => w !== gap && [...w].length >= 2 && !/\s/.test(w)))];
       const opts = shuffle([gap, ...shuffle(pool).slice(0, 3)]);
       const k = card.words.indexOf(gap);
-      const shown = card.words.map((w, i) => (i === k ? "＿＿" : w)).join(card.script === "lo" ? " " : "");
+      const shown = card.words.map((w, i) => (i === k ? "＿＿" : w)).join("");
       return { kind: "cloze", prompt: shown, answer: gap, opts };
     }
     return { kind: dir, answer: card.en, opts: shuffle([card.en, ...closeGlosses(card, cards)]) };
@@ -9453,8 +9470,8 @@ function examplePool(script) {
   const out = [];
   const seen = new Set();
   const add = (words, en, src, tts) => {
-    const text = words.map((w) => w.w).join(lao ? " " : "");
-    const key = text.replace(/\s+/g, "");
+    const text = words.map((w) => w.w).join("");
+    const key = text;
     if (!en || words.length < 2 || seen.has(key)) return;
     seen.add(key);
     out.push({ text, en, src, words, tts: tts || words.map((w) => w.tts || w.w).join(" "), script });
@@ -9516,7 +9533,7 @@ function ExampleLines({ item, mode, srs = {} }) {
   const stageOf = (id) => srs[id]?.stage || 0;
   const list = examplesFor(item, mode, stageOf);
   if (!list.length) return null;
-  const say = (ex) => { const a = getAudio(); if (ex.script === "lo") a.speakHumanVoice(ex.tts || ex.text, ex.text); else a.speakHumanVoice(ex.tts || ex.text); };
+  const say = (ex) => { const a = getAudio(); if (ex.script === "lo") a.speakHumanVoice(ex.tts || ex.text, laoSpoken(ex)); else a.speakHumanVoice(ex.tts || ex.text); };
   const font = (ex) => (ex.script === "lo" ? FONT_STACKS.loop.lo : FONT_STACKS.loop.th);
   return (
     <div className="space-y-2" data-examples>
@@ -9527,7 +9544,7 @@ function ExampleLines({ item, mode, srs = {} }) {
           <div className="min-w-0">
             <div className="text-xl text-white" lang={ex.script} style={{ fontFamily: font(ex) }}>
               {ex.words.map((w, i) => (
-                <span key={i} className={ex.unknown.includes(w.w) ? "text-slate-400" : w.id === item.id || w.w === (ex.script === "lo" ? item.lo : item.th) ? "text-amber-200" : ""}>{w.w}{ex.script === "lo" && i < ex.words.length - 1 ? " " : ""}</span>
+                <span key={i} className={ex.unknown.includes(w.w) ? "text-slate-400" : w.id === item.id || w.w === (ex.script === "lo" ? item.lo : item.th) ? "text-amber-200" : ""}>{w.w}</span>
               ))}
             </div>
             <div className="text-xs text-slate-400">{ex.en}{!ex.readable && <span className="text-slate-500"> · {ex.unknown.length === 1 ? "1 word" : `${ex.unknown.length} words`} you haven't met (grey)</span>}</div>
@@ -12157,6 +12174,14 @@ function buildSyllable(script, cons, { live, long, mark }) {
   return `${cons}${m}${T.a}`; // Ca
 }
 
+/** The Vientiane tone for a Reactor mix, or null for ◌໊ ◌໋, which Lao keeps for loans and names (LAO-7). */
+function reactorLao({ cls, live, long, mark, hn = false }) {
+  if (mark === "tri" || mark === "jat") return null;
+  const p = { cls: hn && cls === "low" ? "high" : cls, live, long, mark };
+  const tone = laoTone(p);
+  return { ...p, tone, why: explainLaoTone({ ...p, tone }) };
+}
+
 function Reactor({ mode, font }) {
   const [cls, setCls] = useState("low");
   const [lowIdx, setLowIdx] = useState(1);
@@ -12172,7 +12197,10 @@ function Reactor({ mode, font }) {
   const th = buildSyllable("th", thCons, { live, long, mark });
   const lo = buildSyllable("lo", loCons, { live, long, mark });
   const res = computeTone({ cls, live, long, mark, hn: hnActive });
-  const t = TONES[res.tone];
+  // Lao and dual modes run the Vientiane engine on the same choices (LAO-7). ◌໊ ◌໋ only turn up in loans and names.
+  const lao = reactorLao({ cls, live, long, mark, hn: hnActive });
+  const mainTone = mode === "lo" && lao ? lao.tone : res.tone;
+  const t = TONES[mainTone];
 
   const preset = (p) => {
     setCls(p.cls); setLowIdx(p.lowIdx ?? 1); setLive(p.live); setLong(p.long); setMark(p.mark); setHn(!!p.hn);
@@ -12241,28 +12269,43 @@ function Reactor({ mode, font }) {
           <div className="text-center">
             <DualText th={th} lo={lo} mode={mode} font={font} className="text-7xl leading-[1.4] text-white" />
             <div className="mt-1 text-xs text-slate-400">Shape: {syllableShape}</div>
-            <div className="mt-3"><ToneBadge tone={res.tone} /></div>
-            <div className="mt-1 text-sm text-slate-400">Thai name: เสียง{t.th}</div>
+            {mode === "dual" ? (
+              <div className="mt-3 flex flex-wrap justify-center gap-2" data-reactor-both>
+                <ToneBadge tone={res.tone} prefix="Bangkok " />
+                {lao ? <ToneBadge tone={lao.tone} prefix="Vientiane " /> : <span className="text-xs text-slate-400">Vientiane: not used in Lao words</span>}
+              </div>
+            ) : (
+              <div className="mt-3" data-reactor-tone={mainTone}><ToneBadge tone={mainTone} prefix={mode === "lo" && lao ? "Vientiane " : ""} /></div>
+            )}
+            <div className="mt-1 text-sm text-slate-400">{mode === "lo" && lao ? <>Lao name: <span style={{ fontFamily: FONT_STACKS[font].lo }}>{t.th}</span></> : <>Thai name: เสียง{t.th}</>}</div>
           </div>
           <div className="mt-4 rounded-2xl bg-black/30 p-3">
-            <ToneContour tone={res.tone} />
+            <ToneContour tone={mainTone} />
+            {mode === "dual" && lao && <div className="mt-2 border-t border-white/10 pt-2"><div className="text-[11px] text-slate-400">Vientiane</div><ToneContour tone={lao.tone} height={110} /></div>}
           </div>
           <div className="mt-4 rounded-2xl border border-pink-400/20 bg-pink-500/5 p-3">
             <div className="text-[11px] font-bold uppercase tracking-wider text-pink-300">Equation</div>
-            <div className="mt-1 font-semibold text-white">{res.formula}</div>
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-300">
-              {res.steps.map((s, i) => <li key={i}>{s}</li>)}
-            </ol>
-            {res.warning && <p className="mt-2 flex gap-2 text-xs text-amber-300"><AlertTriangle size={14} className="shrink-0" />{res.warning}</p>}
+            {mode !== "lo" && (
+              <>
+                <div className="mt-1 font-semibold text-white">{mode === "dual" ? "Bangkok: " : ""}{res.formula}</div>
+                <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-300">
+                  {res.steps.map((s, i) => <li key={i}>{s}</li>)}
+                </ol>
+                {res.warning && <p className="mt-2 flex gap-2 text-xs text-amber-300"><AlertTriangle size={14} className="shrink-0" />{res.warning}</p>}
+              </>
+            )}
+            {mode !== "th" && (lao
+              ? <div className="mt-2 font-semibold text-white" data-reactor-lao>{mode === "dual" ? "Vientiane: " : ""}{lao.why}</div>
+              : <p className="mt-2 flex gap-2 text-xs text-amber-300" data-reactor-lao><AlertTriangle size={14} className="shrink-0" />Lao writes ◌໊ and ◌໋ only in a few loans, names and sound words, so there is no Vientiane rule for them here. Pick no mark, ◌່ or ◌້.</p>)}
           </div>
           {mode !== "th" && (
             <p className="mt-3 flex gap-2 text-xs text-slate-400">
               <Info size={14} className="shrink-0 text-purple-300" />
-              Lao uses the same class × live/dead × mark logic, but Vientiane Lao has its own tone values (and up to six tones), so the contour above is Bangkok Thai.
+              Same letters, new pitch: Lao uses the same class × live/dead × mark logic, but Vientiane gives each slot its own tone. The Mekong Predictor's tone bridge drills the whole table.
             </p>
           )}
           <div className="mt-4 flex justify-center">
-            <AudioButtons ttsTh={th} ttsLo={th} loRaw={lo} tones={[res.tone]} mode={mode === "lo" ? "th" : "th"} />
+            <AudioButtons ttsTh={th} ttsLo={lao ? laoTts(lo) : th} loRaw={lao ? lo : undefined} tones={[mainTone]} mode={mode === "dual" && !lao ? "th" : mode} />
           </div>
           <p className="mt-2 text-center text-[11px] text-slate-400">Some combinations are valid spelling but not real words; the voice reads them as written.</p>
         </Card>
@@ -13461,7 +13504,7 @@ const BRIDGE_LAWS = [
     { th: "ธรรมดา", lo: "ທຳມະດາ", r: "tham-má-daa → thammada", m: "ordinary", tl: "ทำมะดา", naive: [["ທັມມະດາ", "Lao writes the -am syllable with ຳ."]] },
   ] },
   { id: "ua", name: "◌ัว becomes ◌ົວ", rule: "The Thai vowel -ua written ◌ัว is written ◌ົວ in Lao.", words: [
-    { th: "บัว", lo: "ບົວ", r: "bua", m: "lotus", tl: "บัว", naive: [["ບັວ", "Lao uses ◌ົ (mai kon) for -ua, not ◌ັ."]] },
+    { th: "บัว", lo: "ບົວ", r: "bua", m: "lotus", tl: "บัว", naive: [["ບັວ", "Lao uses ◌ົ (mai kong) for -ua, not ◌ັ."]] },
     { th: "ผัว", lo: "ຜົວ", r: "phǔa → phua", m: "husband", tl: "ผัว", register: "Thai ผัว is casual and can sound crude; the polite word is สามี. Lao ຜົວ is neutral.", naive: [["ຜັວ", "Lao uses ◌ົ for -ua."]] },
     { th: "หัว", lo: "ຫົວ", r: "hǔa → hua", m: "head", tl: "หัว", naive: [["ຫັວ", "Lao uses ◌ົ for -ua."]] },
   ] },
@@ -13469,7 +13512,7 @@ const BRIDGE_LAWS = [
     { th: "นก", lo: "ນົກ", r: "nók → nok", m: "bird", tl: "นก", naive: [["ນກ", "Lao always writes the short o: ◌ົ."]] },
     { th: "คน", lo: "ຄົນ", r: "khon", m: "person", tl: "คน", naive: [["ຄນ", "Lao writes the hidden o with ◌ົ."]] },
     { th: "ผม", lo: "ຜົມ", r: "phǒm → phom", m: "hair", tl: "ผม", naive: [["ຜມ", "Lao writes the hidden o with ◌ົ."]] },
-    { th: "รถ", lo: "ລົດ", r: "rót → lot", m: "car", tl: "ลด", exception: "Law breaker: here Thai ร becomes ລ, not ຮ, and final ถ becomes ດ.", naive: [["ຮົດ", "This one breaks the ร → ຮ law: it's ລົດ."]] },
+    { th: "รถ", lo: "ລົດ", r: "rót → lot", m: "car", tl: "ลด", exception: "Also a loanword: Thai ร becomes ລ here, not ຮ (see the loanword law), and final ถ becomes ດ.", naive: [["ຮົດ", "รถ is a loanword, so ร becomes ລ: ລົດ."]] },
   ] },
   { id: "ia", name: "เ◌ีย becomes ເ◌ຍ or ◌ຽ", rule: "Open -ia (เ◌ีย) is ເ◌ຍ in Lao. With a final consonant it becomes ◌ຽ◌.", words: [
     { th: "เมีย", lo: "ເມຍ", r: "mia", m: "wife", tl: "เมีย", register: "Thai เมีย is casual; the polite word is ภรรยา. Lao ເມຍ is neutral.", naive: [["ເມີຍ", "Lao doesn't write the ◌ີ: just ເ◌ຍ."]] },
@@ -13481,6 +13524,32 @@ const BRIDGE_LAWS = [
     { th: "เขา", lo: "ເຂົາ", r: "khǎo → khao", m: "he / she", tl: "เขา", naive: [["ເຂາ", "Lao adds ◌ົ: ເຂົາ."]] },
     { th: "เรา", lo: "ເຮົາ", r: "rao → hao", m: "we", tl: "เฮา", naive: [["ເລົາ", "Native ร → ຮ: ເຮົາ."], ["ເຮາ", "Lao adds ◌ົ: ເຮົາ."]] },
     { th: "เมา", lo: "ເມົາ", r: "mao", m: "drunk", tl: "เมา", naive: [["ເມາ", "Lao adds ◌ົ: ເມົາ."]] },
+  ] },
+  // Five more regular correspondences (LAO-11).
+  { id: "r-loan", name: "ร in loanwords becomes ລ", rule: "In words borrowed from Sanskrit, Pali or Khmer, Thai ร (and ฤ) corresponds to Lao ລ. Native words still take ຮ.", words: [
+    { th: "รถ", lo: "ລົດ", r: "rót → lot", m: "car", tl: "ลด", naive: [["ຮົດ", "รถ is a Sanskrit loan (ratha): ร becomes ລ, not ຮ."]] },
+    { th: "ราคา", lo: "ລາຄາ", r: "raa-khaa → lakha", m: "price", tl: "ลาคา", naive: [["ຮາຄາ", "ราคา is a loanword: ร becomes ລ."]] },
+    { th: "ระวัง", lo: "ລະວັງ", r: "rá-wang → lavang", m: "be careful", tl: "ละวัง", naive: [["ຮະວັງ", "A loanword: ร becomes ລ."]] },
+    { th: "ฤดู", lo: "ລະດູ", r: "rʉ́-duu → laduu", m: "season", tl: "ละดู", naive: [["ຮະດູ", "ฤ is the Sanskrit r: Lao writes ລະ."], ["ລິດູ", "Lao writes ฤ as ລະ, with ◌ະ."]] },
+  ] },
+  { id: "thr", name: "ทร becomes ຊ", rule: "Thai ทร is said s (ทราบ sâap). Lao writes the sound it hears: ຊ, low class like ท.", words: [
+    { th: "ทราบ", lo: "ຊາບ", r: "sâap → xap", m: "know (polite)", tl: "ซาบ", naive: [["ທາບ", "Thai ทร sounds s, so Lao writes ຊ."], ["ສາບ", "ทร is low class, so it becomes low-class ຊ, not ສ."]] },
+    { th: "ทราย", lo: "ຊາຍ", r: "saai → xai", m: "sand", tl: "ซาย", naive: [["ທາຍ", "Thai ทร sounds s, so Lao writes ຊ."], ["ສາຍ", "ສາຍ is another word (line, late). ทร becomes low-class ຊ."]] },
+  ] },
+  { id: "taikhu", name: "◌็ becomes ◌ັ", rule: "Thai writes ◌็ (mai taikhu) to make เ or แ short before a final. Lao writes ◌ັ in the same place.", words: [
+    { th: "เด็ก", lo: "ເດັກ", r: "dèk → dek", m: "child", tl: "เด็ก", naive: [["ເດກ", "Lao needs ◌ັ to keep the vowel short: ເດັກ."]] },
+    { th: "เป็น", lo: "ເປັນ", r: "pen", m: "be", tl: "เป็น", naive: [["ເປນ", "Lao writes ◌ັ where Thai writes ◌็: ເປັນ."]] },
+    { th: "เจ็ด", lo: "ເຈັດ", r: "jèt → chet", m: "seven", tl: "เจ็ด", naive: [["ເຈດ", "Lao writes ◌ັ where Thai writes ◌็: ເຈັດ."]] },
+  ] },
+  { id: "silent-tail", name: "A silent tail after the vowel drops", rule: "Thai writes a silent อ after ◌ื and a silent ย after ไ in some words. Lao writes only what is said.", words: [
+    { th: "ไทย", lo: "ໄທ", r: "thai", m: "Thai", tl: "ไท", naive: [["ໄທຍ", "Lao drops the silent ย: ໄທ."]] },
+    { th: "มือ", lo: "ມື", r: "mʉʉ → meu", m: "hand", tl: "มือ", naive: [["ມືອ", "Lao drops the silent อ after ◌ື: ມື."]] },
+    { th: "คือ", lo: "ຄື", r: "khʉʉ → kheu", m: "is / namely", tl: "คือ", naive: [["ຄືອ", "Lao drops the silent อ after ◌ື: ຄື."]] },
+  ] },
+  { id: "nyo", name: "ญ and หญ become ຍ", rule: "Thai ญ, with or without a silent ห, corresponds to Lao ຍ, said ny. Lao keeps the ຫ only where the word needs its tone.", words: [
+    { th: "หญิง", lo: "ຍິງ", r: "yǐng → nying", m: "woman", tl: "ญิง", exception: "The tone changes too. Thai หญิง is High class (the silent ห), so it rises. Lao ຍິງ is low-class ຍ, live, so it is High.", naive: [["ຫຍິງ", "Lao writes plain ຍ here: ຍິງ."]] },
+    { th: "ใหญ่", lo: "ໃຫຍ່", r: "yài → nyai", m: "big", tl: "ใหญ่", naive: [["ໃຍ່", "Here Lao keeps the ຫ: ໃຫຍ່."], ["ໃຫຢ່", "Thai ญ is Lao ຍ (ny), not ຢ (y)."]] },
+    { th: "ญาติ", lo: "ຍາດ", r: "yâat → nyat", m: "relative", tl: "ญาด", naive: [["ຍາຕິ", "Lao drops the silent ◌ิ and spells the final t with ດ: ຍາດ."]] },
   ] },
 ];
 
@@ -13569,6 +13638,152 @@ const LAW_SITTING = 4;
 /** The sitting's grade: all right Good, 3 in 4 Hard, fewer Again (0 when nothing was answered). */
 const lawGrade = (right, n) => (!n ? 0 : right === n ? 3 : right / n >= 0.75 ? 2 : 1);
 
+/*
+ * The tone bridge (LAO-7): same letters, new pitch. Each row runs both tone engines on its
+ * cases, so the table can't drift from what the rest of the app teaches.
+ */
+const TONE_BRIDGE_ROWS = [
+  { id: "mid-live", label: "Middle class, live", cases: [{ cls: "mid", live: true, long: true, mark: "none" }] },
+  { id: "high-live", label: "High class, live", cases: [{ cls: "high", live: true, long: true, mark: "none" }] },
+  { id: "low-live", label: "Low class, live", cases: [{ cls: "low", live: true, long: true, mark: "none" }] },
+  { id: "ek", label: "Middle or High class + mai ek (any ending)", cases: [{ cls: "mid", live: true, long: true, mark: "ek" }, { cls: "high", live: true, long: true, mark: "ek" }] },
+  { id: "low-ek", label: "Low class + mai ek (any ending)", cases: [{ cls: "low", live: true, long: true, mark: "ek" }] },
+  { id: "tho", label: "Middle or Low class + mai tho (any ending)", cases: [{ cls: "mid", live: true, long: true, mark: "tho" }, { cls: "low", live: true, long: true, mark: "tho" }] },
+  { id: "high-tho", label: "High class + mai tho (any ending)", cases: [{ cls: "high", live: true, long: true, mark: "tho" }] },
+  { id: "dead-short", label: "Middle or High class, dead short", cases: [{ cls: "mid", live: false, long: false, mark: "none" }, { cls: "high", live: false, long: false, mark: "none" }] },
+  { id: "dead-long", label: "Middle or High class, dead long", cases: [{ cls: "mid", live: false, long: true, mark: "none" }, { cls: "high", live: false, long: true, mark: "none" }] },
+  { id: "low-dead-short", label: "Low class, dead short", cases: [{ cls: "low", live: false, long: false, mark: "none" }] },
+  { id: "low-dead-long", label: "Low class, dead long", cases: [{ cls: "low", live: false, long: true, mark: "none" }] },
+];
+const uniq = (xs) => [...new Set(xs)];
+/** The table: each row with its Bangkok tones and its Vientiane tones. */
+const toneBridgeRows = () => TONE_BRIDGE_ROWS.map((r) => ({ ...r, th: uniq(r.cases.map((c) => computeTone(c).tone)), lo: uniq(r.cases.map((c) => laoTone(c))) }));
+/** The row a syllable falls in. Both engines read a mark the same way on any ending, so marked rows ignore live or dead. */
+const toneBridgeRow = ({ cls, live, long, mark }) => TONE_BRIDGE_ROWS.find((r) => r.cases.some((c) => c.cls === cls && c.mark === mark && (mark !== "none" || (c.live === live && (live || c.long === long)))))?.id || null;
+/**
+ * Words for "Thai tone given, pick the Lao tone": one syllable, the same class, ending and
+ * mark on both banks, so the table alone decides the Lao tone. `ready` gates by letters met.
+ */
+function toneBridgeWords(ready = () => true) {
+  const seen = new Set();
+  return courseItems("lo").flatMap((it) => {
+    if (it.tier === "glyph" || !it.th || !it.lo || it.loParts?.length !== 1 || seen.has(it.th) || !ready(it.th, it.lo)) return [];
+    const t = readThai(it.th);
+    const l = it.loParts[0];
+    if (t.length !== 1 || t[0].raw || !["none", "ek", "tho"].includes(l.mark)) return [];
+    if (t[0].cls !== l.cls || t[0].mark !== l.mark) return [];
+    if (l.mark === "none" && (t[0].live !== l.live || (!l.live && t[0].long !== l.long))) return [];
+    const row = toneBridgeRow(l);
+    if (!row) return [];
+    seen.add(it.th);
+    return [{ id: it.id, th: it.th, lo: it.lo, m: plainMeaning(it.meaning), r: it.loRoman, thTone: t[0].tone, loTone: l.tone, parts: l, row }];
+  });
+}
+const TONE_BRIDGE_ROUND = 8;
+/** A round: rows spread out first, so one easy row can't fill it. */
+function toneBridgeRound(words, rnd = Math.random, n = TONE_BRIDGE_ROUND) {
+  const byRow = {};
+  shuffleWith(words, rnd).forEach((w) => { (byRow[w.row] = byRow[w.row] || []).push(w); });
+  const out = [];
+  const rows = shuffleWith(Object.keys(byRow), rnd);
+  while (out.length < n && rows.some((r) => byRow[r].length)) rows.forEach((r) => { if (out.length < n && byRow[r].length) out.push(byRow[r].shift()); });
+  return out;
+}
+
+/** Practice only: nothing here writes to a schedule. */
+function ToneBridge({ font, words, logActivity, onClose }) {
+  const rows = useMemo(toneBridgeRows, []);
+  const [round, setRound] = useState(() => toneBridgeRound(words));
+  const [k, setK] = useState(0);
+  const [pick, setPick] = useState(null);
+  const [right, setRight] = useState(0);
+  const [showTable, setShowTable] = useState(true);
+  const w = round[k];
+  const done = k >= round.length;
+  const answer = (tone) => {
+    if (pick) return;
+    setPick(tone);
+    if (tone === w.loTone) setRight((n) => n + 1);
+    getAudio().speakHumanVoice(laoTts(w.lo), w.lo);
+  };
+  const next = () => {
+    if (k + 1 >= round.length) logActivity?.({ drills: 1 });
+    setPick(null); setK(k + 1);
+  };
+  const again = () => { setRound(toneBridgeRound(words)); setK(0); setPick(null); setRight(0); };
+  return (
+    <Card className="p-5" glow={COLORS.purple} data-tone-bridge>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-purple-300">Tone bridge · same letters, new pitch</div>
+          <p className="mt-1 text-xs text-slate-300">Thai and Lao sort syllables the same way: class, live or dead, and the mark. Only the tone each slot gets differs. Practice only, so nothing here changes your reviews.</p>
+        </div>
+        <button type="button" onClick={onClose} className="shrink-0 rounded-xl border border-white/10 px-3 py-1.5 text-xs text-slate-300">Back to the laws</button>
+      </div>
+      <button type="button" onClick={() => setShowTable(!showTable)} className="mt-3 text-xs font-semibold text-purple-200" data-tone-table-toggle>{showTable ? "Hide the table" : "Show the table"}</button>
+      {showTable && (
+        <div className="mt-2 overflow-hidden rounded-2xl border border-white/10" data-tone-table>
+          <div className="grid grid-cols-[1fr_auto_auto] gap-x-2 bg-white/[0.04] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400"><span>Syllable</span><span>Bangkok</span><span>Vientiane</span></div>
+          {rows.map((r) => (
+            <div key={r.id} data-tone-row={r.id} className={`grid grid-cols-[1fr_auto_auto] items-center gap-x-2 border-t border-white/5 px-3 py-1.5 text-xs ${w && pick && w.row === r.id ? "bg-purple-500/15" : ""}`}>
+              <span className="text-slate-200">{r.label}</span>
+              <span className="flex flex-wrap justify-end gap-1">{r.th.map((x) => <ToneBadge key={x} tone={x} small />)}</span>
+              <span className="flex flex-wrap justify-end gap-1">{r.lo.map((x) => <ToneBadge key={x} tone={x} small />)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!words.length ? (
+        <p className="mt-4 text-sm text-slate-300">No one-syllable words are open yet whose letters you've met in both scripts. A few more lessons open the first ones.</p>
+      ) : done ? (
+        <div className="mt-4 text-center" data-tone-bridge-done>
+          <div className="text-lg font-bold text-white">{right} of {round.length} right</div>
+          <p className="mt-1 text-sm text-slate-300">{right === round.length ? "Every slot crossed the river." : "The table above shows every slot. Read the Thai class and ending first, then look across."}</p>
+          <button type="button" onClick={again} className="mt-3 rounded-xl bg-purple-500 px-5 py-2 text-sm font-bold text-white">Another round</button>
+        </div>
+      ) : (
+        <div className="mt-4">
+          <div className="text-center text-xs text-slate-400">Word {k + 1} of {round.length} · Thai tone given, pick the Lao tone</div>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-4">
+            <div className="text-center">
+              <Glyph text={w.th} script="th" font={font} className="text-5xl leading-[1.5] text-white" />
+              <div className="mt-1"><ToneBadge tone={w.thTone} small prefix="Bangkok " /></div>
+            </div>
+            <span className="text-2xl text-purple-300">→</span>
+            <div className="text-center">
+              <Glyph text={w.lo} script="lo" font={font} className="text-5xl leading-[1.5] text-white" />
+              <div className="mt-1 text-xs text-slate-400">Vientiane?</div>
+            </div>
+          </div>
+          <div className="mt-1 text-center text-sm text-slate-300">{w.m}</div>
+          <div className="mt-3 flex flex-wrap justify-center gap-2" data-tone-bridge-options>
+            {LAO_TONE_ORDER.map((tone) => {
+              const tn = TONES[tone];
+              const state = !pick ? "" : tone === w.loTone ? "ring-2 ring-emerald-400" : tone === pick ? "ring-2 ring-rose-400 opacity-70" : "opacity-40";
+              return (
+                <button key={tone} type="button" data-tone-pick={tone} disabled={!!pick} onClick={() => answer(tone)} className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold ${state}`} style={{ borderColor: `${tn.color}66`, background: `${tn.color}18`, color: tn.ink }}>
+                  <ToneGlyph tone={tone} size={16} />{tn.name}
+                </button>
+              );
+            })}
+          </div>
+          {pick && (
+            <div className="mt-3 space-y-1 rounded-2xl bg-white/[0.04] p-3 text-sm" data-tone-bridge-result={pick === w.loTone ? "right" : "wrong"}>
+              <div className={`font-bold ${pick === w.loTone ? "text-emerald-300" : "text-rose-300"}`}>{pick === w.loTone ? "Right" : `It's ${TONES[w.loTone].name}`}</div>
+              <p className="text-slate-300">{explainLaoTone(w.parts)}</p>
+              <p className="text-slate-400">{w.r} · {rows.find((r) => r.id === w.row)?.label}: Bangkok {rows.find((r) => r.id === w.row)?.th.map((x) => TONES[x].name).join(" or ")}, Vientiane {TONES[w.loTone].name}.</p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <AudioButtons ttsTh={w.th} ttsLo={laoTts(w.lo)} loRaw={w.lo} mode="dual" compact />
+                <button type="button" onClick={next} data-tone-bridge-next className="ml-auto rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">{k + 1 >= round.length ? "Finish" : "Next word"} <ChevronRight size={14} className="inline" /></button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function MekongPredictor({ mode, font, bridge, setBridge, sched = {}, setSched, logActivity, srs = {}, sandbox = false, introSeen = true, onIntroSeen }) {
   const access = useMemo(() => bridgeAccess(srs, mode, sandbox), [srs, mode, sandbox]);
   const firstLaw = () => (lawsDue(sched, Date.now(), access.open)[0] || nextNewLaw(sched, access.open) || BRIDGE_LAWS.find((l) => access.open.has(l.id)) || BRIDGE_LAWS[0]).id;
@@ -13578,6 +13793,8 @@ function MekongPredictor({ mode, font, bridge, setBridge, sched = {}, setSched, 
   const [built, setBuilt] = useState([]);
   const [result, setResult] = useState(null);
   const [showIntro, setShowIntro] = useState(!introSeen);
+  const [toneMode, setToneMode] = useState(false);
+  const toneWords = useMemo(() => (toneMode ? toneBridgeWords(access.gate.ready) : []), [toneMode, access]);
   const law = BRIDGE_LAWS.find((l) => l.id === lawId);
   const words = access.words[law.id].length ? access.words[law.id] : law.words;
   const word = words[wi % words.length];
@@ -13655,9 +13872,11 @@ function MekongPredictor({ mode, font, bridge, setBridge, sched = {}, setSched, 
       <div className="flex flex-wrap items-center gap-2">
         <Chip active={dir === "th2lo"} color={COLORS.purple} onClick={() => setDir("th2lo")}>ไทย → ລາວ</Chip>
         <Chip active={dir === "lo2th"} color={COLORS.purple} onClick={() => setDir("lo2th")}>ລາວ → ไทย</Chip>
+        <Chip active={toneMode} color={COLORS.purple} onClick={() => setToneMode(!toneMode)}><span data-tone-bridge-chip>Tone bridge</span></Chip>
         {!showIntro && <button onClick={() => setShowIntro(true)} className="ml-auto flex items-center gap-1 rounded-xl border border-white/10 px-3 py-1.5 text-xs text-slate-300 hover:bg-white/5"><Info size={13} />How it works</button>}
       </div>
       {showIntro && <MekongIntro font={font} onClose={closeIntro} />}
+      {toneMode ? <ToneBridge font={font} words={toneWords} logActivity={logActivity} onClose={() => setToneMode(false)} /> : (
       <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
         <Card className="p-5" glow={COLORS.purple}>
           <div className="text-[11px] font-bold uppercase tracking-wider text-purple-300">Law {BRIDGE_LAWS.findIndex((l) => l.id === law.id) + 1} · {law.name}</div>
@@ -13719,7 +13938,7 @@ function MekongPredictor({ mode, font, bridge, setBridge, sched = {}, setSched, 
           )}
         </Card>
         <Card className="p-4">
-          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">The ten laws</div>
+          <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">The {BRIDGE_LAWS.length} laws</div>
           <p className="mb-2 text-[11px] text-slate-400">{readyWords} of {totalWords} words use only letters you've studied. Locked laws open as your lessons cover their letters. Each law you try comes back on its own schedule.</p>
           <div className="space-y-1.5">
             {BRIDGE_LAWS.map((l, i) => {
@@ -13745,6 +13964,7 @@ function MekongPredictor({ mode, font, bridge, setBridge, sched = {}, setSched, 
           </div>
         </Card>
       </div>
+      )}
     </div>
   );
 }
@@ -15535,7 +15755,7 @@ function ClockFace({ h, m, size = 120 }) {
  * can't have memorised, so the only way through is to read them. Pick the reading,
  * then work out the tone. The tone steps (class, live or dead, mark) fade as you
  * get them right: guided, then class only, then just the tone.
- * Thai only for now. Nothing here writes to your reviews.
+ * The Lao course reads Lao syllables with Vientiane tones (LAO-8). Nothing here writes to your reviews.
  * ========================================================================== */
 const DECODE_ROUND = 15;
 const DECODE_DAILY = DECODE_ROUND; // the Today step is one full round, as its screen says (ONB-8)
@@ -15630,6 +15850,120 @@ function decodeRound(kit, n = DECODE_ROUND, rnd = Math.random) {
   return out;
 }
 
+/*
+ * Lao Sound it out and Tone in three taps (LAO-8). Lao vowels change shape when a final follows
+ * (◌ະ → ◌ັ, ໂ◌ະ → ◌ົ, ເ◌ຍ → ◌ຽ, ◌ໍ → ◌ອ, ເ◌ີ → ເ◌ິ, ເ◌ະ → ເ◌ັ, ◌ົວ → ◌ວ), so each vowel lists
+ * both forms. `id` is the card that teaches it, `closedId` the one for its closed form.
+ * `live` marks the vowels that are live on their own (ໄ◌ ໃ◌ ເ◌ົາ ◌ຳ), which take no final.
+ */
+const LAO_DECODE_VOWELS = [
+  { id: "vw-aa", open: "◌າ", closed: "◌າ", long: true, finals: "ງນມກດບຍວ" },
+  { id: "vw-a", open: "◌ະ", closed: "◌ັ", closedId: "vw-a-han", long: false },
+  { id: "vw-ii", open: "◌ີ", closed: "◌ີ", long: true },
+  { id: "vw-i", open: "◌ິ", closed: "◌ິ", long: false },
+  { id: "vw-uu", open: "◌ູ", closed: "◌ູ", long: true },
+  { id: "vw-u", open: "◌ຸ", closed: "◌ຸ", long: false, finals: "ງນມກດບຍ" },
+  { id: "vw-uue", open: "◌ື", closed: "◌ື", long: true },
+  { id: "vw-ue", open: "◌ຶ", closed: "◌ຶ", long: false },
+  { id: "vw-ee", open: "ເ◌", closed: "ເ◌", long: true, finals: "ງນມກດບວ" },
+  { id: "vw-e", open: "ເ◌ະ", closed: "ເ◌ັ", closedId: "lo-v-e-closed", long: false },
+  { id: "vw-ae", open: "ແ◌", closed: "ແ◌", long: true, finals: "ງນມກດບວ" },
+  { id: "vw-ae-short", open: "ແ◌ະ", closed: "ແ◌ັ", closedId: "lo-v-e-closed", long: false },
+  { id: "vw-oo", open: "ໂ◌", closed: "ໂ◌", long: true, finals: "ງນມກດບຍ" },
+  { id: "vw-o", open: "ໂ◌ະ", closed: "◌ົ", closedId: "lo-v-o", long: false },
+  { id: "vw-aw", open: "◌ໍ", closed: "◌ອ", long: true, finals: "ງນມກດບຍ" },
+  { id: "vw-aw-short", open: "ເ◌າະ", closed: null, long: false },
+  // Closed ເ◌ິ◌ is long but looks short to the syllable reader, so it takes only live finals here.
+  { id: "vw-oe", open: "ເ◌ີ", closed: "ເ◌ິ", long: true, finals: "ງນມ" },
+  { id: "vw-ia", open: "ເ◌ຍ", closed: "◌ຽ", closedId: "lo-v-ia", long: true, finals: "ງນມກດບວ" },
+  { id: "vw-ua", open: "◌ົວ", closed: "◌ວ", closedId: "lo-v-ua-closed", long: true, finals: "ງນມກດບຍ" },
+  { id: "vw-uea", open: "ເ◌ືອ", closed: "ເ◌ືອ", long: true, finals: "ງນມກດບ" },
+  { id: "vw-ai-malai", open: "ໄ◌", closed: null, live: true },
+  { id: "vw-ai-muan", open: "ໃ◌", closed: null, live: true },
+  { id: "vw-ao", open: "ເ◌ົາ", closed: null, live: true },
+  { id: "vw-am", open: "◌ຳ", closed: null, live: true },
+];
+const LAO_STOPS = "ກດບ";
+const LAO_SONORANT_ONSETS = "ງຍນມລວ";
+/** Put a Lao vowel form, an onset, a mark and a final together. A mark sits after any sign above the letter. */
+function composeSyllableLo(form, onset, markCh = "", final = "") {
+  const [pre, post = ""] = form.split("◌");
+  let k = 0;
+  while (k < post.length && "ັິີຶືຸູົໍ".includes(post[k])) k += 1;
+  return (pre + onset + post.slice(0, k) + markCh + post.slice(k) + final).normalize("NFC");
+}
+/** A Lao syllable's reading in the drill's sounds: the Thai engine reads its Thai spelling, and ຍ says ny. */
+function laoDecodeRoman(text, onset) {
+  const r = readThai(laoToThai(text));
+  if (r.length !== 1 || r[0].raw) return null;
+  // Lao readings say ny for ຍ, and write ຈ as ch, as the Lao course does.
+  const plain = plainRoman(r[0].roman).replace(/^j/, "ch");
+  return onset.includes("ຍ") ? plain.replace(/^y/, "ny") : plain;
+}
+/** What you can read in Lao: letters, vowel forms and marks you've met (LAO-8). */
+function decodeKitLo(srs = {}, sandbox = false, withWords = true) {
+  const gate = letterGate(srs, "lo", sandbox);
+  const items = courseItems("lo");
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const met = (id) => sandbox || (srs[id]?.stage || 0) >= 1;
+  const cons = items.filter((i) => i.tier === "glyph" && [...i.lo].length === 1 && isCons(i.lo) && i.lo !== "ຣ" && met(i.id)).map((i) => i.lo);
+  // A form with a consonant in it (◌ອ, ◌ົວ, ເ◌ຍ) is its own lesson; others open once their signs are known.
+  const formKnown = (form, id) => {
+    if (id && met(id)) return true;
+    const chars = [...form].filter((c) => c !== "◌");
+    if (!id || !byId.has(id) || chars.some(isCons)) return false;
+    return chars.every((c) => gate.known.has(c));
+  };
+  const vowels = LAO_DECODE_VOWELS.filter((v) => formKnown(v.open, v.id)).map((v) => ({ ...v, closed: v.closed && (v.closed === v.open || formKnown(v.closed, v.closedId || v.id)) ? v.closed : null }));
+  const marks = ["ek", "tho"].filter((m) => met(m === "ek" ? "mk-ek" : "mk-tho") || gate.known.has(MARKS[m].lo));
+  const nuclei = new Set(vowels.map((v) => { const r = laoDecodeRoman(composeSyllableLo(v.open, "ກ"), "ກ"); return r ? r.replace(/^k/, "") : null; }).filter(Boolean));
+  const words = !withWords ? [] : items.filter((i) => i.tier !== "glyph" && met(i.id) && /^[\u0E80-\u0EFF]+$/.test(i.lo || "") && i.loParts?.length === 1 && laoSyllables(i.lo).length === 1).flatMap((i) => {
+    const p = laoSyllable(i.lo);
+    const onset = [...i.lo].find(isCons) || "";
+    const roman = laoDecodeRoman(i.lo, onset);
+    return p && roman && p.tone === i.loParts[0].tone ? [{ ...i, decode: { roman, p } }] : [];
+  });
+  return { lao: true, cons: [...new Set(cons)], vowels, marks, words, nuclei: sandbox ? null : nuclei, ready: cons.length >= 4 && vowels.length >= 2 };
+}
+const decodeReadyLo = (srs = {}, sandbox = false) => decodeKitLo(srs, sandbox, false).ready;
+/** One Lao syllable to read, or null when the dice made one the readers don't agree on. */
+function makeDecodeItemLo(kit, rnd = Math.random) {
+  const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+  if (kit.words.length && rnd() < 0.4) {
+    const w = pick(kit.words);
+    return { text: w.lo, real: w, roman: w.decode.roman, tone: w.decode.p.tone, parse: w.decode.p, lao: true };
+  }
+  const v = pick(kit.vowels);
+  const sonorants = kit.cons.filter((c) => LAO_SONORANT_ONSETS.includes(c));
+  const hn = kit.cons.includes("ຫ") && sonorants.length && rnd() < 0.12;
+  const onset = hn ? `ຫ${pick(sonorants)}` : pick(kit.cons);
+  const cls = hn ? "high" : laoClassOf(onset);
+  const finals = v.closed ? [...(v.finals || "ງນມກດບ")].filter((f) => kit.cons.includes(f)) : [];
+  const final = finals.length && rnd() < 0.5 ? pick(finals) : "";
+  const mark = kit.marks.length && rnd() < 0.45 ? pick(kit.marks) : "none";
+  const text = composeSyllableLo(final ? v.closed : v.open, onset, MARKS[mark].lo, final);
+  if (laoSyllables(text).length !== 1) return null;
+  const p = laoSyllable(text);
+  if (!p || p.cls !== cls || p.mark !== mark) return null;
+  const live = v.live || (final ? !LAO_STOPS.includes(final) : v.long);
+  if (p.live !== live || (!live && p.long !== v.long)) return null;
+  const roman = laoDecodeRoman(text, onset);
+  if (!roman) return null;
+  const real = itemIndex().byLo.get(text) || null;
+  // A real word with another tone would teach the wrong rule.
+  if (real && real.loParts && real.loParts[0]?.tone !== p.tone) return null;
+  return { text, real, roman, tone: p.tone, parse: p, lao: true };
+}
+function decodeRoundLo(kit, n = DECODE_ROUND, rnd = Math.random) {
+  const out = [];
+  const seen = new Set();
+  for (let tries = 0; out.length < n && tries < n * 40; tries += 1) {
+    const it = makeDecodeItemLo(kit, rnd);
+    if (it && !seen.has(it.text)) { seen.add(it.text); out.push(it); }
+  }
+  return out;
+}
+
 /* Wrong readings that differ from the right one in one way you might slip on. */
 const DECODE_SWAPS = {
   onset: [["kh", "k"], ["ph", "p"], ["th", "t"], ["ch", "j"], ["ng", "n"], ["b", "p"], ["d", "t"], ["r", "l"]],
@@ -15640,7 +15974,7 @@ const DECODE_NUCLEI = new Set(["i", "ii", "u", "uu", "o", "oo", "ai", "ao", "ia"
 const plainRoman = (r) => (r || "").normalize("NFD").replace(/[̀-ͯ]/g, "").normalize("NFC");
 /** Up to four readings: the right one and slips on it. `nuclei` (the vowel sounds you've met) keeps
  *  vowel slips to vowels you know; other slips come first when that leaves too few (ONB-9). */
-function decodeOptions(roman, rnd = Math.random, nuclei = null) {
+function decodeOptions(roman, rnd = Math.random, nuclei = null, lao = false) {
   const right = plainRoman(roman);
   const m = right.match(/^([^aeiouɛɔʉə]*)([aeiouɛɔʉə]+)(.*)$/);
   const out = new Set([right]);
@@ -15649,7 +15983,8 @@ function decodeOptions(roman, rnd = Math.random, nuclei = null) {
     // A glide final (saai, ooi) sits in the vowel group: split it off so length and final swaps work (BUGM-11).
     if (!fi && /[iuo]$/.test(vo) && vo.length > 1 && !DECODE_NUCLEI.has(vo)) { fi = vo.slice(-1); vo = vo.slice(0, -1); }
     const alts = [];
-    DECODE_SWAPS.onset.forEach(([a, b]) => { if (on === a) alts.push(b + vo + fi); if (on === b) alts.push(a + vo + fi); });
+    // Lao has an ny onset (ຍ) next to y (ຢ), and no ch/j pair (LAO-8).
+    [...DECODE_SWAPS.onset.filter(([a]) => !lao || a !== "ch"), ...(lao ? [["ny", "y"], ["ch", "s"]] : [])].forEach(([a, b]) => { if (on === a) alts.push(b + vo + fi); if (on === b) alts.push(a + vo + fi); });
     // ◌ำ (am) takes no final, so aa → am only on an open syllable.
     const unmet = [];
     const vowelAlt = (v) => (nuclei && !nuclei.has(v) ? unmet : alts).push(on + v + fi);
@@ -15708,8 +16043,11 @@ function bestShown(state = {}, toneOnly) {
 
 function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, logActivity, focus = "decode", rule = null, onClearRule, session = false }) {
   const toneOnly = focus === "tone";
-  const kit = useMemo(() => decodeKit(srs, sandbox), [srs, sandbox]);
-  const state = drills.decode || {};
+  // The Lao course reads Lao syllables with Vientiane tones (LAO-8); its rounds keep their own level and bests.
+  const lao = mode === "lo";
+  const dKey = lao ? "decodeLo" : "decode";
+  const kit = useMemo(() => (lao ? decodeKitLo(srs, sandbox) : decodeKit(srs, sandbox)), [srs, sandbox, lao]);
+  const state = drills[dKey] || {};
   const [round, setRound] = useState(null); // { items, idx, readRight, toneRight }
   const [phase, setPhase] = useState("read"); // read | steps | tone | done
   const [readPick, setReadPick] = useState(null);
@@ -15718,19 +16056,18 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
   const [tonePick, setTonePick] = useState(null);
   const level = DECODE_LEVELS[state.level || 0];
   const item = round?.items[round.idx];
-  const options = useMemo(() => (item ? decodeOptions(item.roman, Math.random, kit.nuclei) : []), [item]); // eslint-disable-line react-hooks/exhaustive-deps
-  const say = (t) => getAudio().speakHumanVoice(t);
+  const options = useMemo(() => (item ? decodeOptions(item.roman, Math.random, kit.nuclei, lao) : []), [item]); // eslint-disable-line react-hooks/exhaustive-deps
+  const say = (t) => (lao ? getAudio().speakHumanVoice(laoTts(t), t) : getAudio().speakHumanVoice(t));
   const start = () => {
     // A rule from the Ledger (G2): syllables that use it, if there are enough you can read.
-    const ruled = rule && toneOnly ? decodeRound(kit, DECODE_ROUND * 6).filter((it) => ruleMatch(rule, it.parse)).slice(0, DECODE_ROUND) : [];
-    const items = ruled.length >= 4 ? ruled : decodeRound(kit);
+    const ruled = rule && toneOnly && !lao ? decodeRound(kit, DECODE_ROUND * 6).filter((it) => ruleMatch(rule, it.parse)).slice(0, DECODE_ROUND) : [];
+    const items = ruled.length >= 4 ? ruled : lao ? decodeRoundLo(kit) : decodeRound(kit);
     setRound({ items, idx: 0, readRight: 0, toneRight: 0 });
     reset(toneOnly);
   };
   const reset = (skipRead) => { setPhase(skipRead ? (level.steps.length ? "steps" : "tone") : "read"); setReadPick(null); setStepIdx(0); setStepPicks([]); setTonePick(null); };
   // From the session the round of DECODE_DAILY starts at once, under a one-line header (IA-5).
-  useEffect(() => { if (session && kit.ready && mode !== "lo") start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (mode === "lo") return <LetterLock icon={Target} title={toneOnly ? "Tone in three taps" : "Sound it out"} sub="Thai only for now" color="#F5A524" why="These drills build Thai syllables. Switch the course to Thai or Thai + Lao in Settings to use them; a Lao version comes after the Lao letters are checked." />;
+  useEffect(() => { if (session && kit.ready) start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!kit.ready) return <LetterLock icon={Target} title={toneOnly ? "Tone in three taps" : "Sound it out"} sub="Read syllables you've never seen" color="#F5A524" why="This opens once you've had lessons on at least 4 consonants and 2 vowels." progress={`${kit.cons.length} consonants · ${kit.vowels.length} vowels so far`} />;
   const p = item?.parse;
   const stepRight = { cls: p?.cls, live: p?.live ? "live" : "dead", mark: p?.mark };
@@ -15759,16 +16096,16 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
     if (t === item.tone) setRound((r) => ({ ...r, toneRight: r.toneRight + 1 }));
     if (toneOnly) say(item.text);
     setDrills?.((d) => {
-      const cur = d.decode || {};
+      const cur = d[dKey] || {};
       const lv = decodeLevel(cur, ok);
-      return { ...d, decode: { ...cur, ...lv, seen: (cur.seen || 0) + 1, readRight: (cur.readRight || 0) + (!toneOnly && readPick === plainRoman(item.roman) ? 1 : 0), toneRight: (cur.toneRight || 0) + (t === item.tone ? 1 : 0) } };
+      return { ...d, [dKey]: { ...cur, ...lv, seen: (cur.seen || 0) + 1, readRight: (cur.readRight || 0) + (!toneOnly && readPick === plainRoman(item.roman) ? 1 : 0), toneRight: (cur.toneRight || 0) + (t === item.tone ? 1 : 0) } };
     });
     logActivity?.({ decode: 1 });
   };
   const next = () => {
     if (round.idx + 1 >= round.items.length) {
       setPhase("finished");
-      setDrills?.((d) => ({ ...d, decode: decodeBest(d.decode || {}, toneOnly, round.readRight + round.toneRight, round.items.length * (toneOnly ? 1 : 2)) }));
+      setDrills?.((d) => ({ ...d, [dKey]: decodeBest(d[dKey] || {}, toneOnly, round.readRight + round.toneRight, round.items.length * (toneOnly ? 1 : 2)) }));
       logActivity?.({ drills: 1 });
       return;
     }
@@ -15777,8 +16114,8 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
   };
   const stepOptions = {
     cls: [["high", "High", "Sky Naga", CLASSES.high.color], ["mid", "Middle", "Golden Monk", CLASSES.mid.color], ["low", "Low", "River Spirit", CLASSES.low.color]],
-    live: [["live", "Live", "long open vowel, ◌ำ ใ ไ เ◌า, or m n ng w y"], ["dead", "Dead", "short open, or k t p"]],
-    mark: Object.keys(MARKS).map((k) => [k, k === "none" ? "None" : MARKS[k].th ? `◌${MARKS[k].th}` : k, MARKS[k].plain]),
+    live: [["live", "Live", lao ? "long open vowel, ◌ຳ ໃ ໄ ເ◌ົາ, or m n ng w y" : "long open vowel, ◌ำ ใ ไ เ◌า, or m n ng w y"], ["dead", "Dead", "short open, or k t p"]],
+    mark: (lao ? ["none", "ek", "tho"] : Object.keys(MARKS)).map((k) => [k, k === "none" ? "None" : `◌${MARKS[k][lao ? "lo" : "th"]}`, MARKS[k].plain]),
   };
   const stepQ = { cls: "Which class does it follow?", live: "Live or dead ending?", mark: "Which tone mark?" };
   const title = toneOnly ? "Tone in three taps" : "Sound it out";
@@ -15792,7 +16129,7 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
       ) : (
       <Card className="p-4">
         <div className="text-xs font-bold uppercase tracking-widest text-amber-300">{title}</div>
-        <p className="mt-1 text-sm text-slate-300">{toneOnly ? "Work out the tone of syllables you haven't seen: class, ending, mark, tone. The steps fade as you get them right." : "Syllables built only from letters you've met, half of them made up. You can't have memorised them, so you have to read them."}</p>
+        <p className="mt-1 text-sm text-slate-300">{toneOnly ? "Work out the tone of syllables you haven't seen: class, ending, mark, tone. The steps fade as you get them right." : "Syllables built only from letters you've met, half of them made up. You can't have memorised them, so you have to read them."}{lao ? " Lao spelling, Vientiane tones." : ""}</p>
         <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-300">
           <span className="rounded-full border border-white/10 px-2 py-0.5" data-decode-level>Tone help: <b className="text-white">{level.name}</b> · {level.note}</span>
           {bestShown(state, toneOnly) ? <span className="rounded-full border border-white/10 px-2 py-0.5" data-decode-best>Best round {bestShown(state, toneOnly).score} / {bestShown(state, toneOnly).of}</span> : null}
@@ -15823,7 +16160,7 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
             <span>{round.idx + 1} / {round.items.length}</span>
             {phase === "done" && <span data-decode-kind className={item.real ? "text-emerald-300" : "text-purple-200"}>{item.real ? `Real word: ${plainMeaning(item.real.meaning || item.real.m || "")}` : "Made up: read from the letters"}</span>}
           </div>
-          <button type="button" onClick={() => say(item.text)} className="mx-auto mt-2 block text-7xl leading-[1.5] text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }} data-decode-text>{item.text}</button>
+          <button type="button" onClick={() => say(item.text)} className="mx-auto mt-2 block text-7xl leading-[1.5] text-white" lang={lao ? "lo" : "th"} style={{ fontFamily: FONT_STACKS.loop[lao ? "lo" : "th"] }} data-decode-text>{item.text}</button>
           {!toneOnly && (
             <div className="mt-3">
               <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-slate-400">1 · How does it sound?</div>
@@ -15860,14 +16197,14 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
               {(phase === "tone" || phase === "done") && (
                 <div>
                   <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-slate-400">{toneOnly ? "Which tone?" : "2 · Which tone?"}</div>
-                  <ToneChoice onPick={pickTone} picked={tonePick} correct={phase === "done" ? item.tone : null} disabled={phase !== "tone"} />
+                  <ToneChoice onPick={pickTone} picked={tonePick} correct={phase === "done" ? item.tone : null} disabled={phase !== "tone"} options={lao ? LAO_TONE_ORDER : TONE_ORDER} />
                 </div>
               )}
               {phase === "done" && (
                 <div className="space-y-1 rounded-2xl bg-white/[0.04] p-3 text-sm" data-decode-result>
-                  <div className="text-slate-200"><b className="text-white">{R(item.roman)}</b> · {TONES[item.tone].name}{pitchTag(item.tone)}</div>
-                  <div className="text-slate-300">{thaiFormula(p)}</div>
-                  {p.notes?.map((n) => <div key={n} className="text-xs text-slate-400">{n}</div>)}
+                  <div className="text-slate-200"><b className="text-white">{lao ? item.roman : R(item.roman)}</b> · {TONES[item.tone].name}{pitchTag(item.tone)}{lao ? " (Vientiane)" : ""}</div>
+                  <div className="text-slate-300">{lao ? explainLaoTone(p) : thaiFormula(p)}</div>
+                  {!lao && p.notes?.map((n) => <div key={n} className="text-xs text-slate-400">{n}</div>)}
                   <div className="flex gap-2 pt-2">
                     <button type="button" onClick={() => say(item.text)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>
                     <button type="button" onClick={next} data-decode-next className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">{round.idx + 1 >= round.items.length ? "Finish" : "Next"}</button>
@@ -16148,7 +16485,7 @@ function LoanwordDeck({ mode, srs = {}, sandbox = false, drills = {}, setDrills,
  * more often. Decks form a ladder (letters, vowels, tone marks, syllables, words):
  * the next opens when you reach its fluent bar on two different days. A miss costs
  * two seconds, a ghost shows your best run, and hard mode switches fonts, shrinks the
- * text and flashes it for half a second. Thai only for now; nothing here touches SRS.
+ * text and flashes it for half a second. The Lao course sprints on Lao cards (LAO-8); nothing here touches SRS.
  * ========================================================================== */
 const SPRINT_SECONDS = 60;
 const SPRINT_PENALTY = 2;
@@ -16169,7 +16506,7 @@ const SPRINT_DECK_INFO = [
   { id: "words", label: "Words", target: 20, blurb: "Course word to reading" },
 ];
 const SPRINT_FACES = ["loop", "street", "sarabun", "prompt", "mitr", "chakra", "sriracha", "itim"];
-const sprintFace = (id) => (id === "loop" ? FONT_STACKS.loop.th : id === "street" ? FONT_STACKS.street.th : GAUNTLET_FACES.find((f) => f.id === id)?.th || FONT_STACKS.loop.th);
+const sprintFace = (id, script = "th") => (id === "loop" ? FONT_STACKS.loop[script] : id === "street" ? FONT_STACKS.street[script] : GAUNTLET_FACES.find((f) => f.id === id)?.[script] || FONT_STACKS.loop[script]);
 
 /** Whether the first sprint deck is open: four met consonants with different sounds, without building the decks (PRF-2). */
 const sprintReady = (srs = {}, sandbox = false) => new Set(CURRICULUM.filter((i) => i.tier === "glyph" && !i.sign && [...i.th].length === 1 && isThaiCons(i.th) && (sandbox || (srs[i.id]?.stage || 0) >= 1)).map((i) => TH_INITIAL[i.th] || "silent")).size >= 4;
@@ -16206,6 +16543,40 @@ function sprintDecks(srs = {}, sandbox = false, rnd = Math.random) {
   return SPRINT_DECK_INFO.map((d) => ({ ...d, items: lists[d.id], ready: new Set(lists[d.id].map((x) => x.answer)).size >= 4 || (d.id === "marks" && markSigns.length >= 1) }));
 }
 
+/* The Lao sprint (LAO-8): Lao letters, vowels, marks, syllables and words, with Vientiane tones. */
+const LAO_INITIAL = { ກ: "k", ຂ: "kh", ຄ: "kh", ງ: "ng", ຈ: "ch", ສ: "s", ຊ: "s", ຍ: "ny", ດ: "d", ຕ: "t", ຖ: "th", ທ: "th", ນ: "n", ບ: "b", ປ: "p", ຜ: "ph", ຝ: "f", ພ: "ph", ຟ: "f", ມ: "m", ຢ: "y", ຣ: "r", ລ: "l", ວ: "w", ຫ: "h", ອ: "", ຮ: "h", ໜ: "n", ໝ: "m" };
+const laoSprintLetters = (srs = {}, sandbox = false) => courseItems("lo").filter((i) => i.tier === "glyph" && [...(i.lo || "")].length === 1 && i.lo in LAO_INITIAL && (sandbox || (srs[i.id]?.stage || 0) >= 1));
+const sprintReadyLo = (srs = {}, sandbox = false) => new Set(laoSprintLetters(srs, sandbox).map((i) => LAO_INITIAL[i.lo] || "silent")).size >= 4;
+function sprintDecksLo(srs = {}, sandbox = false, rnd = Math.random) {
+  const met = (it) => sandbox || (srs[it.id]?.stage || 0) >= 1;
+  // The Thai voice reads each Lao card from its Thai respelling (H1); a letter says its bare name.
+  const letters = laoSprintLetters(srs, sandbox).map((i) => {
+    const audio = i.ttsLo || laoToThai(i.lo);
+    const b = audio.split(" ")[0];
+    return { key: i.id, text: i.lo, answer: LAO_INITIAL[i.lo] || "silent", audio, ...(b && b !== audio ? { hear: b } : {}), item: i, lao: true };
+  });
+  const vowels = SCRIPT_SIGNS.filter((s) => !s.mark && !s.thOnly && s.lo && met(s)).flatMap((s) => {
+    const r = laoDecodeRoman(composeSyllableLo(s.lo, "ອ"), "ອ");
+    return r ? [{ key: s.id, text: s.lo, answer: r, audio: s.ttsLo || s.ttsTh, item: s, lao: true }] : [];
+  });
+  const markSigns = SCRIPT_SIGNS.filter((s) => s.mark && ["ek", "tho"].includes(s.mark) && met(s));
+  const marks = [];
+  if (markSigns.length) {
+    [..."ກຈດຕບປອ"].forEach((c) => ["າ", "ີ", "ູ", "ໍ"].forEach((v) => {
+      ["none", ...markSigns.map((x) => x.mark)].forEach((mk) => {
+        const text = composeSyllableLo(`◌${v}`, c, MARKS[mk].lo, "");
+        marks.push({ key: `mk:${text}`, text, answer: laoTone({ cls: "mid", live: true, long: true, mark: mk }), audio: laoTts(text), tone: true, lao: true });
+      });
+    }));
+  }
+  const kit = decodeKitLo(srs, sandbox);
+  const syllables = kit.ready ? decodeRoundLo(kit, 60, rnd).map((d) => ({ key: `syl:${d.roman}`, text: d.text, answer: d.roman, audio: laoTts(d.text), roman: d.roman, lao: true })) : [];
+  const words = courseItems("lo").filter((i) => i.tier !== "glyph" && met(i) && /^[\u0E80-\u0EFF]+$/.test(i.lo || "") && [...i.lo].length <= 8 && i.loRoman)
+    .map((i) => ({ key: i.id, text: i.lo, answer: plainRoman(i.loRoman.split(" ·")[0]), audio: laoTts(i.lo), roman: i.loRoman.split(" ·")[0], meaning: plainMeaning(i.meaning), lao: true }));
+  const lists = { letters, vowels, marks, syllables, words };
+  return SPRINT_DECK_INFO.map((d) => ({ ...d, lao: true, items: lists[d.id], ready: new Set(lists[d.id].map((x) => x.answer)).size >= 4 || (d.id === "marks" && markSigns.length >= 1) }));
+}
+
 /**
  * Which decks are open: the first ready one, then each whose nearest earlier ready deck hit its
  * fluent bar on two days. A deck that isn't ready yet is skipped, not a free pass (BUGM-6).
@@ -16240,7 +16611,7 @@ function sprintSpeeds(sprint = {}, deck, mode, keys = null) {
 /** Pick the next item: slow ones (by average time) and recent misses come up more, lookalikes cluster. */
 function sprintPick(items, speed = {}, prev = null, rnd = Math.random) {
   const pool = items.filter((x) => x.key !== prev?.key);
-  const look = prev?.item ? new Set(confusables(prev.item, "th").map((o) => o.id)) : null;
+  const look = prev?.item ? new Set(confusables(prev.item, prev.lao ? "lo" : "th").map((o) => o.id)) : null;
   const weight = (x) => {
     const s = speed[x.key];
     let w = 1;
@@ -16257,21 +16628,21 @@ function sprintPick(items, speed = {}, prev = null, rnd = Math.random) {
 
 /** Four choices: the answer, then the answers of lookalike items, then any others. */
 function sprintOptions(deck, item, mode, rnd = Math.random) {
-  if (deck.id === "marks" && mode !== "hear") return TONE_ORDER.map((t) => ({ key: t, label: TONES[t].name, right: t === item.answer, tone: t }));
+  if (deck.id === "marks" && mode !== "hear") return (deck.lao ? LAO_TONE_ORDER : TONE_ORDER).map((t) => ({ key: t, label: TONES[t].name, right: t === item.answer, tone: t }));
   const hear = mode === "hear";
   // By ear only an identical sound is unfair; a word that differs only in tone (ใกล้, ไกล) is the
   // best test and comes first (EAR-2). By sight, the plain readings must differ.
   const sound = (x) => x.roman ?? x.answer;
   const same = (x) => (hear ? x.text === item.text || sprintHearAudio(x) === sprintHearAudio(item) || sound(x) === sound(item) : x.answer === item.answer);
   const others = deck.items.filter((x) => !same(x));
-  const look = item.item ? new Set(confusables(item.item, "th").map((o) => o.id)) : new Set();
+  const look = item.item ? new Set(confusables(item.item, deck.lao ? "lo" : "th").map((o) => o.id)) : new Set();
   const shared = (x) => [...x.text].filter((c) => item.text.includes(c)).length;
   const toneOnly = (x) => hear && !!x.roman && !!item.roman && x.answer === item.answer;
   const ranked = others.map((x) => [(toneOnly(x) ? 5 : 0) + (look.has(x.item?.id) ? 4 : 0) + shared(x) + rnd() * 2, x]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
   const out = [item];
   const seen = new Set([mode === "hear" ? item.text : item.answer]);
   if (deck.id === "syllables" && mode !== "hear") {
-    decodeOptions(item.roman, rnd).filter((o) => o !== item.answer).forEach((o) => { if (out.length < 4 && !seen.has(o)) { seen.add(o); out.push({ key: o, text: "", answer: o }); } });
+    decodeOptions(item.roman, rnd, null, !!deck.lao).filter((o) => o !== item.answer).forEach((o) => { if (out.length < 4 && !seen.has(o)) { seen.add(o); out.push({ key: o, text: "", answer: o }); } });
   }
   for (const x of ranked) {
     if (out.length >= 4) break;
@@ -16333,8 +16704,12 @@ function SprintChart({ days = {}, sayDays = {}, fluent = [], target }) {
 }
 
 function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills = {}, setDrills, logActivity, session: inSession = false }) {
-  const sprint = drills.sprint || {};
-  const decks = useMemo(() => sprintDecks(srs, sandbox), [srs, sandbox]);
+  // The Lao course sprints on Lao cards and keeps its own bests, ghosts and fluent days (LAO-8).
+  const lao = courseMode === "lo";
+  const sKey = lao ? "sprintLo" : "sprint";
+  const script = lao ? "lo" : "th";
+  const sprint = drills[sKey] || {};
+  const decks = useMemo(() => (lao ? sprintDecksLo(srs, sandbox) : sprintDecks(srs, sandbox)), [srs, sandbox, lao]);
   const open = useMemo(() => sprintOpen(decks, sprint, sandbox), [decks, sprint, sandbox]);
   const [deckId, setDeckId] = useState(null);
   const [mode, setMode] = useState("see");
@@ -16400,7 +16775,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     const res = { deck: deck.id, mode, score: r.score, misses: r.misses, times: r.times, speed: r.speed, target: deck.target, bestCombo: r.bestCombo, hard, prevBest: sprint.best?.[`${deck.id}:${mode}`] || 0, missed: r.missed || [], keys: deck.items.map((x) => x.key) };
     setResult(res);
     setRun(null);
-    setDrills?.((d) => ({ ...d, sprint: sprintRecord(d.sprint || {}, res) }));
+    setDrills?.((d) => ({ ...d, [sKey]: sprintRecord(d[sKey] || {}, res) }));
     logActivity?.({ sprint: 1, drills: 1 });
   };
   useEffect(() => { if (run && left <= 0) finish(run); }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -16455,7 +16830,6 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     if (!ok) play(run.item);
     setTimeout(() => { const cur = runRef.current; if (cur && cur.start === r.start) setRun({ ...cur, ...nextItem(cur, cur.item) }); }, ok ? 180 : 900);
   };
-  if (courseMode === "lo") return <LetterLock icon={Timer} title="One-minute sprint" sub="Thai only for now" color="#F5A524" why="Sprints use Thai letters for now. Switch the course to Thai or Thai + Lao in Settings to use them." />;
   if (!decks[0].ready) return <LetterLock icon={Timer} title="One-minute sprint" sub="Speed for letters you know" color="#F5A524" why="Sprints open once you've had lessons on at least 4 consonants with different sounds." progress={`${decks[0].items.length} consonants so far`} />;
   const resultSpeeds = result ? speedFor(result.mode) : {};
   const compare = (m) => {
@@ -16478,7 +16852,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
               {deck.items.slice(0, 80).map((x) => {
                 const s = result.speed[x.key] || resultSpeeds[x.key];
                 const c = !s ? "border-white/10 text-slate-500" : s.miss ? "border-rose-400 bg-rose-500/20 text-rose-100" : s.ms < 1000 ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-100" : s.ms < 2000 ? "border-amber-400/70 bg-amber-500/15 text-amber-100" : "border-rose-400/70 bg-rose-500/10 text-rose-100";
-                return <span key={`${x.key}|${x.text}`} title={s ? `${(s.ms / 1000).toFixed(1)} s` : "not timed yet"} className={`rounded-lg border px-1.5 py-0.5 text-base ${c}`} lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{x.text}</span>;
+                return <span key={`${x.key}|${x.text}`} title={s ? `${(s.ms / 1000).toFixed(1)} s` : "not timed yet"} className={`rounded-lg border px-1.5 py-0.5 text-base ${c}`} lang={script} style={{ fontFamily: FONT_STACKS.loop[script] }}>{x.text}</span>;
               })}
             </div>
             <p className="mt-1 text-xs text-slate-400">Slow and missed ones come up more in your next {SPRINT_MODES.find((m) => m.id === result.mode)?.label || ""} sprint.</p>
@@ -16489,7 +16863,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
               <div className="space-y-1">
                 {result.missed.map((m, i) => (
                   <div key={i} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-sm text-slate-300">
-                    <span>You tapped <span className="text-xl text-rose-200" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{m.pickedText}</span>, it was <span className="text-xl text-emerald-200" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>{m.heardText}</span></span>
+                    <span>You tapped <span className="text-xl text-rose-200" lang={script} style={{ fontFamily: FONT_STACKS.loop[script] }}>{m.pickedText}</span>, it was <span className="text-xl text-emerald-200" lang={script} style={{ fontFamily: FONT_STACKS.loop[script] }}>{m.heardText}</span></span>
                     <button type="button" onClick={() => compare(m)} data-sprint-compare className="ml-auto flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-xs font-semibold text-slate-200"><Volume2 size={12} />Compare</button>
                   </div>
                 ))}
@@ -16498,7 +16872,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
           )}
           <div className="mt-4">
             <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">{deck.label}: best each day</div>
-            <SprintChart days={(drills.sprint?.days || {})[deck.id]} sayDays={(drills.sprint?.sayDays || {})[deck.id]} fluent={drills.sprint?.fluent?.[deck.id]} target={deck.target} />
+            <SprintChart days={(sprint.days || {})[deck.id]} sayDays={(sprint.sayDays || {})[deck.id]} fluent={sprint.fluent?.[deck.id]} target={deck.target} />
             <p className="mt-1 text-[11px] text-slate-500">Green: a fluent day. Dashed: your best Say-it run.</p>
           </div>
           <button type="button" onClick={start} data-sprint-again className="mt-4 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Go again</button>
@@ -16560,13 +16934,13 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
             {mode === "hear" ? (
               <button type="button" onClick={() => play(run.item, heardStart(run.card))} data-sprint-replay className={`flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-black ${!run.shownAt && !run.picked && now - run.cueAt > 1200 ? "animate-pulse ring-4 ring-amber-300/60" : ""}`} aria-label={!run.shownAt && now - run.cueAt > 1200 ? "No sound yet: tap to play" : "Play again"}><Volume2 size={32} /></button>
             ) : (
-              <span className={`${textSize(run.item.text)} leading-[1.5] text-white ${hidden ? "opacity-0" : ""}`} lang="th" style={{ fontFamily: hard ? sprintFace(face) : FONT_STACKS.loop.th }} data-sprint-text>{run.item.text}</span>
+              <span className={`${textSize(run.item.text)} leading-[1.5] text-white ${hidden ? "opacity-0" : ""}`} lang={script} style={{ fontFamily: hard ? sprintFace(face, script) : FONT_STACKS.loop[script] }} data-sprint-text>{run.item.text}</span>
             )}
           </div>
           {mode === "say" ? (
             run.revealed ? (
               <div className="space-y-2 text-center">
-                <div className="text-lg text-white">{run.item.tone ? TONES[run.item.answer].name : run.item.roman ? R(run.item.roman) : run.item.answer}</div>
+                <div className="text-lg text-white">{run.item.tone ? TONES[run.item.answer].name : run.item.roman ? (lao ? run.item.roman : R(run.item.roman)) : run.item.answer}</div>
                 <div className="grid grid-cols-2 gap-2">
                   <button type="button" disabled={!!run.picked} onClick={() => answer(false)} data-say="miss" className="rounded-2xl border-2 border-rose-400/60 py-3 font-bold text-rose-200">Missed it</button>
                   <button type="button" disabled={!!run.picked} onClick={() => answer(true)} data-say="ok" className="rounded-2xl border-2 border-emerald-400/60 py-3 font-bold text-emerald-200">Said it</button>
@@ -16582,7 +16956,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
                 return (
                   <button key={o.key + o.label} type="button" disabled={!!run.picked} onClick={() => answer(o.right, o)} data-sprint-opt={o.right ? "right" : "wrong"}
                     className={`rounded-2xl border-2 px-2 py-4 text-center font-semibold text-white transition ${st} ${mode === "hear" ? "text-4xl leading-[1.5]" : "text-xl"}`}
-                    style={mode === "hear" ? { fontFamily: FONT_STACKS.loop.th } : o.tone ? { color: TONES[o.tone].ink } : undefined}>{o.label}</button>
+                    style={mode === "hear" ? { fontFamily: FONT_STACKS.loop[script] } : o.tone ? { color: TONES[o.tone].ink } : undefined}>{o.label}</button>
                 );
               })}
             </div>
@@ -17883,7 +18257,7 @@ function StoryReader({ story, script, srs, prefs, library, setLibrary, logActivi
   // The line a word sits in, for a saved word's gap card. Draft Lao and today's story lend none.
   const lineOf = (tk) => {
     const s = canMine && sentences.find((x) => x.tokens.some((t) => t.t === tk.t));
-    return s ? { text: s.tokens.map((t) => t.t).join(script === "lo" ? " " : ""), words: s.tokens.map((t) => t.t) } : null;
+    return s ? { text: s.tokens.map((t) => t.t).join(""), words: s.tokens.map((t) => t.t) } : null;
   };
   const keepProps = { script, srs, lessonGate, pinned, onPin, saved, setSaved };
   return (
@@ -18351,18 +18725,28 @@ const KEYMAPS = {
   lo: {
     name: "Lao",
     rows: ["ຢຟໂຖຸູຄຕຈຂຊໍ", "ົໄຳພະິີຮນຍບລ", "ັຫກດເ້່າສວງ", "ຜປແອຶືທມໃຝ"],
-    // Rarer letters and marks. Phones place these differently, so they sit on one shifted page.
-    shift: ["໑໒໓໔໕໖໗໘໙໐", "໊໋ຣໜໝຽໆຯ໌ຼ", "", ""],
+    // The standard Lao layout's shifted keys (LAO-9). "" is a key with nothing on it; ຫຼ types two letters.
+    shift: [
+      ["", "", "", "", "໌", "ຼ", "", "", "", "", "", ""],
+      ["", "", "", "", "", "", "", "ຣ", "ໜ", "ຽ", "", "ຫຼ"],
+      ["", "", "", "", "", "໊", "໋", "", "", "", ""],
+      ["₭", "", "ຯ", "", "", "", "ໆ", "ໝ", "", ""],
+    ],
+    // Lao digits sit on AltGr on the standard layout, so here they get a page of their own.
+    digits: ["໑໒໓໔໕໖໗໘໙໐"],
   },
 };
+/** A layout row's keys: a string is one key per character, an array names each key. */
+const keysOf = (row) => (Array.isArray(row) ? row : [...row]);
 const KEY_GLOW_FADE = 600; // correct keystrokes until the glow only shows when you hesitate
 /** Where a character sits: its row, column, and whether it needs Shift. */
 function keyFor(ch, script) {
   const map = KEYMAPS[script];
-  for (const [layer, rows] of [[false, map.rows], [true, map.shift]]) {
+  if (!ch) return null;
+  for (const [layer, rows] of [[false, map.rows], [true, map.shift], ["digits", map.digits || []]]) {
     for (let r = 0; r < rows.length; r += 1) {
-      const c = [...rows[r]].indexOf(ch);
-      if (c >= 0) return { row: r, col: c, shift: layer };
+      const c = keysOf(rows[r]).indexOf(ch);
+      if (c >= 0) return layer === "digits" ? { row: r, col: c, shift: false, digits: true } : { row: r, col: c, shift: layer };
     }
   }
   return null;
@@ -18401,6 +18785,7 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
   const [item, setItem] = useState(() => pick());
   const [typed, setTyped] = useState("");
   const [shift, setShift] = useState(false);
+  const [digits, setDigits] = useState(false);
   const [misses, setMisses] = useState(0);
   const [bad, setBad] = useState(null);
   const [done, setDone] = useState(null);
@@ -18419,7 +18804,7 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
   useEffect(() => { const id = setTimeout(say, 250); return () => clearTimeout(id); }, [item]); // eslint-disable-line react-hooks/exhaustive-deps
   // After 2.5 seconds without a key, the next key lights up again.
   useEffect(() => { setIdle(false); const id = setTimeout(() => setIdle(true), 2500); return () => clearTimeout(id); }, [typed, item]);
-  useEffect(() => { if (nextKey) setShift(nextKey.shift && glow > 0.3 ? true : shift && nextKey.shift); }, [pos, item]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (nextKey) { setShift(nextKey.shift && glow > 0.3 ? true : shift && nextKey.shift); setDigits(!!nextKey.digits && (glow > 0.3 || digits)); } }, [pos, item]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const finish = (miss) => {
     const g = miss === 0 ? 3 : miss <= 2 ? 2 : 1;
@@ -18430,12 +18815,14 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
   };
   const press = (ch) => {
     if (done || !nextCh) return;
-    if (ch === nextCh) {
+    // A key can type more than one letter (ຫຼ); it is right when all of them come next.
+    if ([...ch].every((c, i) => c === target[pos + i])) {
       const t = typed + ch;
       setTyped(t);
       setBad(null);
       setKb?.((k) => ({ ...k, typed: (k.typed || 0) + 1 }));
       if (!(keyFor(ch, script)?.shift)) setShift(false);
+      if (!(keyFor(ch, script)?.digits)) setDigits(false);
       if ([...t].length === target.length) finish(misses);
     } else {
       setMisses((m) => m + 1);
@@ -18443,7 +18830,7 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
       haptic("bad");
     }
   };
-  const next = () => { setItem(pick(item?.id)); setTyped(""); setMisses(0); setBad(null); setDone(null); setShift(false); };
+  const next = () => { setItem(pick(item?.id)); setTyped(""); setMisses(0); setBad(null); setDone(null); setShift(false); setDigits(false); };
   // A hardware keyboard set to Thai or Lao works too.
   useEffect(() => {
     const on = (e) => { if (e.key && [...e.key].length === 1 && keyFor(e.key, script)) { e.preventDefault(); press(e.key); } };
@@ -18451,7 +18838,9 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
     return () => window.removeEventListener("keydown", on);
   });
   if (!item) return <Card className="p-4 text-sm text-slate-300">No words to type yet. Start a few lessons on Learn.</Card>;
-  const rows = shift ? map.shift : map.rows;
+  const onPage = digits && map.digits ? "digits" : shift ? "shift" : "rows";
+  const keyPage = nextKey ? (nextKey.digits ? "digits" : nextKey.shift ? "shift" : "rows") : null;
+  const rows = map[onPage];
   const label = (ch) => (COMBINING.test(ch) ? `◌${ch}` : ch);
   const fontFamily = FONT_STACKS.street[script];
   return (
@@ -18482,9 +18871,10 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
       <div className="select-none space-y-1 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5" lang={script} style={{ fontFamily }}>
         {rows.map((row, r) => (
           <div key={r} className="flex gap-1" style={{ paddingLeft: `${r * 3}%` }}>
-            {[...row].map((ch, c) => {
-              const isNext = nextKey && nextKey.row === r && nextKey.col === c && nextKey.shift === shift;
+            {keysOf(row).map((ch, c) => {
+              const isNext = nextKey && nextKey.row === r && nextKey.col === c && keyPage === onPage;
               const wrong = bad === ch;
+              if (!ch) return <span key={c} aria-hidden className="h-11 min-w-0 flex-1 rounded-lg bg-white/[0.02]" />;
               return (
                 <button key={c} data-key={ch} onClick={() => press(ch)} className={`h-11 min-w-0 flex-1 rounded-lg text-lg leading-none transition active:scale-95 ${wrong ? "bg-rose-500/40 text-white" : "bg-white/[0.07] text-slate-100"}`}
                   style={isNext && glow > 0 ? { boxShadow: `0 0 0 2px rgba(34,211,238,${glow}), 0 0 ${14 * glow}px rgba(34,211,238,${glow})`, background: `rgba(34,211,238,${0.25 * glow})` } : undefined}>
@@ -18495,13 +18885,18 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
           </div>
         ))}
         <div className="flex gap-1">
-          <button data-key-shift onClick={() => setShift(!shift)} className={`h-11 flex-[2] rounded-lg text-sm font-semibold ${shift ? "bg-cyan-400/30 text-white" : "bg-white/[0.07] text-slate-300"}`}
-            style={nextKey && nextKey.shift !== shift && glow > 0 ? { boxShadow: `0 0 0 2px rgba(34,211,238,${glow})` } : undefined}>⇧ Shift</button>
+          <button data-key-shift onClick={() => { setShift(!shift); setDigits(false); }} className={`h-11 flex-[2] rounded-lg text-sm font-semibold ${shift && !digits ? "bg-cyan-400/30 text-white" : "bg-white/[0.07] text-slate-300"}`}
+            style={keyPage && keyPage !== "digits" && onPage !== "digits" && keyPage !== onPage && glow > 0 ? { boxShadow: `0 0 0 2px rgba(34,211,238,${glow})` } : undefined}>⇧ Shift</button>
+          {map.digits && (
+            <button data-key-digits onClick={() => { setDigits(!digits); setShift(false); }} className={`h-11 flex-[2] rounded-lg text-sm font-semibold ${digits ? "bg-cyan-400/30 text-white" : "bg-white/[0.07] text-slate-300"}`}
+              style={{ fontFamily, ...(keyPage && (keyPage === "digits") !== (onPage === "digits") && glow > 0 ? { boxShadow: `0 0 0 2px rgba(34,211,238,${glow})` } : {}) }}
+              aria-label={digits ? "Back to letters" : "Lao digits"}>{digits ? "ກຂຄ" : "໑໒໓"}</button>
+          )}
           <button onClick={() => { setTyped([...typed].slice(0, -1).join("")); }} className="h-11 flex-1 rounded-lg bg-white/[0.07] text-sm text-slate-300" aria-label="Delete">⌫</button>
           <button onClick={next} className="h-11 flex-[2] rounded-lg bg-white/[0.07] text-sm text-slate-300">Skip</button>
         </div>
       </div>
-      <p className="text-xs text-slate-500">{script === "th" ? "This is the standard Thai layout. Turn on Thai in Samsung Keyboard or Gboard and the keys sit in the same places." : "The main Lao rows follow the common Lao layout. Phones put the rarer marks in different places, so they share one shifted page here. A Lao speaker should check this layout."}</p>
+      <p className="text-xs text-slate-500">{script === "th" ? "This is the standard Thai layout. Turn on Thai in Samsung Keyboard or Gboard and the keys sit in the same places." : "This is the standard Lao layout, shifted keys included, with the Lao digits on their own page. Phone keyboards can move a few shifted marks; a Lao speaker should check it against yours."}</p>
     </div>
   );
 }
@@ -18514,8 +18909,8 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
 function toolWaits({ srs = {}, sandbox = false, mode = "th", ear = null }) {
   if (sandbox) return {};
   const thaiOnly = mode === "lo" ? "Thai only for now" : null;
-  const decode = thaiOnly || (decodeReady(srs, false) ? null : "after 4 consonants and 2 vowels");
-  const sprint = thaiOnly || (sprintReady(srs, false) ? null : "after 4 consonants with different sounds");
+  const decode = mode === "lo" ? (decodeReadyLo(srs, false) ? null : "after 4 Lao consonants and 2 vowels") : decodeReady(srs, false) ? null : "after 4 consonants and 2 vowels";
+  const sprint = (mode === "lo" ? sprintReadyLo(srs, false) : sprintReady(srs, false)) ? null : "after 4 consonants with different sounds";
   const passport = thaiOnly || (PASSPORT_TESTS.some((t) => passportReady(t.id, srs, false)) ? null : "with more letters");
   const shadow = TONE_ORDER.some((t) => (ear?.tones?.[t]?.[1] || 0) >= SHADOW_UNLOCK.trials && earAccuracy(ear, t) >= SHADOW_UNLOCK.acc) ? null : "after 10 Ear Dojo trials on one tone at 80%";
   const loans = thaiOnly || (loanDeck(srs, false).ready ? null : `after the letters of ${LOAN_MIN} loanwords`);
@@ -19030,15 +19425,74 @@ function SignTokenCard({ t, onInspect, course = [] }) {
   );
 }
 
-function decodeLao(text) {
-  return text.split(/\s+/).filter(Boolean).map((w) => {
-    const sylls = laoSyllables(w).map((sy) => {
-      const p = laoSyllable(sy);
-      return p ? { text: sy, ...p, roman: "", notes: [], parts: p, lao: true } : { text: sy, raw: true };
+/* Lao words the app knows (RDG-10): course and garden spellings, then sign and story glosses. */
+let laoLexiconCache = null;
+function laoLexicon() {
+  if (laoLexiconCache) return laoLexiconCache;
+  const lex = new Map();
+  const add = (lo, e) => {
+    const w = (lo || "").normalize("NFC");
+    if (!w || !/^[\u0E80-\u0EFF]+$/.test(w) || lex.has(w)) return;
+    lex.set(w, e);
+  };
+  courseItems("lo").forEach((it) => { if (it.tier !== "glyph" && !it.sense) add(it.lo, { roman: (it.loRoman || "").split(" ·")[0], meaning: it.meaning, id: it.id }); });
+  itemIndex().byLo.forEach((it, lo) => add(lo, { roman: (it.loRoman || "").split(" ·")[0], meaning: it.meaning, id: it.id }));
+  STREET_PACKS.filter((p) => p.script === "lo").forEach((p) => p.lines.flat().forEach((t) => { if (t.r && t.m && !t.price) add(t.t, { roman: t.r, meaning: t.m }); }));
+  signGlossary.forEach(([r, m], w) => { if (/[\u0E80-\u0EFF]/.test(w)) add(w, { roman: r, meaning: (m || "").replace(/_/g, " ") }); });
+  laoLexiconCache = lex;
+  return lex;
+}
+/* A Lao sign that may not follow a word break: vowel signs and marks lean on the letter before them. */
+const LAO_LEANS = /[\u0EB1\u0EB4-\u0EBC\u0EC8-\u0ECD\u0EB0\u0EB2\u0EB3]/;
+/**
+ * Split unspaced Lao into words, as segmentThai does for Thai: known words win, and the rest
+ * is read syllable by syllable with laoSyllables. Spaces are breaks too.
+ */
+function segmentLao(text) {
+  const lex = laoLexicon();
+  const maxLen = Math.max(...[...lex.keys()].map((k) => [...k].length), 1);
+  const out = [];
+  (text || "").normalize("NFC").split(/\s+/).filter(Boolean).forEach((chunk) => {
+    const s = [...chunk];
+    const best = Array(s.length + 1).fill(null);
+    best[0] = { cost: 0, list: [] };
+    const sylAt = new Map();
+    const firstSyl = (i) => { if (!sylAt.has(i)) sylAt.set(i, laoSyllables(s.slice(i).join(""))[0] || s[i]); return sylAt.get(i); };
+    for (let i = 0; i < s.length; i += 1) {
+      if (!best[i]) continue;
+      const step = (end, kind, cost) => { const c = best[i].cost + cost; if (!best[end] || best[end].cost > c) best[end] = { cost: c, list: [...best[i].list, { kind, start: i, end }] }; };
+      if (!/[\u0E80-\u0EFF]/.test(s[i])) { let j = i; while (j < s.length && !/[\u0E80-\u0EFF]/.test(s[j])) j += 1; step(j, "other", 0.5); continue; }
+      for (let L = Math.min(maxLen, s.length - i); L >= 1; L -= 1) {
+        if (i + L < s.length && LAO_LEANS.test(s[i + L])) continue;
+        if (lex.has(s.slice(i, i + L).join(""))) step(i + L, "word", 0.8);
+      }
+      const syl = [...firstSyl(i)];
+      if (syl.length && s.slice(i, i + syl.length).join("") === syl.join("")) step(i + syl.length, "syl", 2);
+      step(i + 1, "syl", 6);
+    }
+    let pending = null;
+    const flush = () => { if (pending) { out.push(pending); pending = null; } };
+    const sylls = (t) => laoSyllables(t).map((sy) => { const p = laoSyllable(sy); return p ? { text: sy, ...p, roman: "", notes: [], parts: p, lao: true } : { text: sy, raw: true }; });
+    (best[s.length]?.list || []).forEach((p) => {
+      const t = s.slice(p.start, p.end).join("");
+      if (p.kind === "other") { flush(); out.push({ text: t, other: true, syllables: [], lao: true }); return; }
+      if (p.kind === "word") {
+        flush();
+        const e = lex.get(t);
+        out.push({ text: t, known: true, meaning: e.meaning, id: e.id, roman: e.roman, syllables: sylls(t), lao: true });
+        return;
+      }
+      if (!pending) pending = { text: "", known: false, syllables: [], lao: true };
+      pending.text += t;
+      pending.syllables.push(...sylls(t));
     });
-    const known = courseItems("lo").find((it) => it.lo === w && it.tier !== "glyph");
-    return { text: w, known: !!known, meaning: known?.meaning, id: known?.id, roman: known?.loRoman?.split(" ·")[0], syllables: sylls, lao: true };
+    flush();
   });
+  return out;
+}
+
+function decodeLao(text) {
+  return segmentLao(text);
 }
 
 /**
@@ -20530,4 +20984,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
