@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.55.0";
+const APP_VERSION = "0.56.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -2157,15 +2157,19 @@ function levelPassed(n, course, srs, chain) {
   const g = levelGoal(n, course, srs, chain);
   return g.done >= g.need;
 }
+/** Past the 4-hour and 8-hour reviews: the same "young" line Script first uses. */
+const pastYoung = (s) => !!s && (s.stage >= 2 || (s.stage === 1 && s.ladder != null && s.ladder >= SCRIPT_YOUNG_RUNG));
 /**
  * Word Garden boxes open one after another inside a bed: the first box at once,
- * the next when 80% of the one before is at Novice Monk (rounded down, at least
+ * the next when 80% of the one before is past its 4h and 8h reviews (rounded down, at least
  * one). Words still waiting on letters don't count against a box (a box whose
  * words all wait never passes), and a box you have already started stays open. Returns a Set of "bed:box" keys.
  */
 function gardenBoxGoal(bedId, box, course, srs, chain) {
   const key = course.filter((i) => i.garden === bedId && i.box === box && ((srs[i.id]?.stage || 0) > 0 || chain.ready(i)));
-  const done = key.filter((i) => (srs[i.id]?.stage || 0) >= 2).length;
+  // The next box opens once 80% of this one is past its first two reviews, not at Novice Monk,
+  // so a single planted bed doesn't leave days with no lessons (CUR-7).
+  const done = key.filter((i) => pastYoung(srs[i.id])).length;
   return { done, total: key.length, need: Math.max(key.length ? 1 : 0, Math.floor(key.length * GARDEN_BOX_PASS)) };
 }
 function gardenBoxes(course, srs = {}, chain, sandbox = false) {
@@ -3454,6 +3458,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.56.0", title: "A faster first month", points: [
+    "New items scale with your daily minutes: 3 a day on 5 minutes, 5 on 12, and 10 on 20.",
+    "No more empty days early on: when a level runs out of ready lessons, the next most-used letters fill in. Inside a level, letters come before its words, so the guardian arrives sooner.",
+    "Street Reader and Ride the line open with Level 4. You still only see the signs you have the letters for.",
+    "A shaky week slows new lessons to 2 a day instead of stopping them, and only once there are 40 reviews to judge by.",
+    "Word Garden boxes open once 80% of the box before is past its first two reviews. When lessons run dry, the plan offers to plant the next bed.",
+    "Lessons lean toward the words the nearest Lantern Library story needs, and that story says how many words it still needs.",
+  ] },
   { v: "0.55.0", title: "A day that fits your minutes", points: [
     "Stages mean more: Novice Monk until a word lasts 3 weeks, Naga Adept to 2 months, Temple Guardian to 6 months. A word is done for good after about 7 right answers over six months, and a right answer never moves it down.",
     "New lessons pause when last week's reviews already fill your daily minutes, and shrink as you get close. The Learn tab follows the same rule: a first tap tells you why, a second adds them anyway.",
@@ -4773,14 +4785,14 @@ function pruneLog(log) {
  */
 const mainReviews = (d) => Math.max(0, (d?.reviews || 0) - (d?.lines || 0));
 const mainReviewsRight = (d) => Math.max(0, (d?.reviewsRight || 0) - (d?.linesRight || 0));
-function weekAccuracy(log, now = Date.now()) {
+function weekAccuracy(log, now = Date.now(), min = 10) {
   let right = 0;
   let total = 0;
   for (let i = 0; i < 7; i += 1) {
     const d = log[todayKey(calendarDay(now, -i))];
     if (d) { right += mainReviewsRight(d); total += mainReviews(d); }
   }
-  return total >= 10 ? right / total : null;
+  return total >= min ? right / total : null;
 }
 
 /** The app's own guess at one review: 12 seconds. */
@@ -4850,6 +4862,8 @@ function ForecastChart({ days }) {
 }
 
 
+/** Street Reader and Ride the line open with Level 4: the letter gate already hides signs you can't read yet (CUR-5). */
+const STREET_LEVEL = 4;
 const PRACTICE_GOALS = { trace: 3, mekong: 4, sign: 1, shadow: 5, story: 1 };
 const PRACTICE_KINDS = ["trace", "mekong", "sign", "shadow", "story"];
 const PRACTICE_LOG = { trace: "traces", mekong: "bridge", sign: "signs", shadow: "shadow", story: "reads" };
@@ -4867,7 +4881,7 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
   const bridgeOpen = bridgeAccess(srs, mode, sandbox).open;
   const laws = lawsDue(bridgeSched, now, bridgeOpen);
   const startedGlyphs = traceTargets(mode).some((t) => srs[t.id]);
-  // Street Reader itself opens with Level 7 (Guardian Trials).
+  // Street Reader itself opens with Level 4 (STREET_LEVEL).
   const signsOpen = streetOpen && streetPacks(mode).some((p) => packReady(p, letterGate(srs, mode, sandbox)));
   const dayNo = Math.floor(new Date(todayKey(now)).getTime() / DAY);
   // Shadowing opens tone by tone from the Ear Dojo, so it joins the rotation once one tone is open (ONB-1).
@@ -4908,7 +4922,7 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
  * so a lower step never takes the place of a higher one; only the fillers (Sound it out, Sprint)
  * are skipped past. The rotating practice step goes ahead of the fillers every other day.
  */
-const PLAN_PRIORITY = ["reviews", "trial", "lessons", "ear", "prod", "leech", "lines", "practice", "sprint", "decode"];
+const PLAN_PRIORITY = ["reviews", "trial", "lessons", "plant", "ear", "prod", "leech", "lines", "practice", "sprint", "decode"];
 const PLAN_FILLERS = new Set(["sprint", "decode"]);
 const planRank = (id, practiceLast = false) => {
   const key = id.startsWith("practice-") ? "practice" : id;
@@ -4920,28 +4934,32 @@ const planRank = (id, practiceLast = false) => {
 const STEP_LOG = { lessons: "lessons", leech: "leech", trial: "trial", decode: "decode", sprint: "sprint", prod: "prod", ear: "ear", lines: "lines", "practice-trace": "traces", "practice-mekong": "bridge", "practice-sign": "signs", "practice-shadow": "shadow", "practice-story": "reads" };
 /** The day's plan as it was when the session first opened: which steps, with their labels. */
 const planPinFor = (plan, mode, minutes, now = Date.now()) => ({ day: todayKey(now), mode, minutes, steps: plan.planned.map(({ id, label, short, min, thai }) => ({ id, label, short, min, thai: !!thai })) });
-/** New items a day: fewer on a 5-minute day. */
-const lessonBase = (minutes) => (minutes <= 5 ? 3 : 5);
+/** New items a day by the daily minutes (S2, CUR-6): 3 for 5 minutes, 5 for 12, 10 for 20. */
+const lessonBase = (minutes) => (minutes <= 5 ? 3 : minutes >= 20 ? 10 : 5);
+/** Under 80% this week, lessons slow to this many instead of stopping (CUR-2). */
+const LESSONS_SLOW = 2;
 /**
- * Lessons (S4): paused while catching up, while 30 reviews wait, when the week's course accuracy
- * is under 80%, or when the reviews of the last week already fill the day's minutes. Near that
- * line the batch shrinks instead of switching off.
+ * Lessons (S4): paused while catching up, while 30 reviews wait, or when the reviews of the last
+ * week already fill the day's minutes; near that line the batch shrinks instead of switching off.
+ * Under 80% accuracy over at least 40 reviews this week, lessons slow to 2 rather than stop, so a
+ * shaky first week can't freeze a beginner on five letters (CUR-2).
  */
 function lessonGuard({ reviewCount, log, dailyMinutes, catchUp = false, queueSize = Infinity, now = Date.now() }) {
-  const acc = weekAccuracy(log, now);
+  const acc = weekAccuracy(log, now, 40);
   const budget = reviewBudget(dailyMinutes);
   const load = reviewLoad(log, now);
   const base = Math.min(queueSize, lessonBase(dailyMinutes));
   let note = null;
   if (catchUp) note = "Paused while you catch up";
   else if (reviewCount >= 30) note = "Paused until reviews are under 30";
-  else if (acc != null && acc < 0.8) note = `Paused: ${Math.round(acc * 100)}% this week, aim for 80%`;
   else if (load != null && load >= budget) note = `Paused: about ${Math.round(load)} reviews a day lately, more than ${dailyMinutes} minutes hold`;
   let batch = base;
-  if (!note && load != null && load > budget * 0.8) batch = Math.max(1, Math.min(base, Math.round((base * (budget - load)) / (budget * 0.2))));
-  return { paused: !!note, note, batch, base, acc, load, budget };
+  let slow = null;
+  if (!note && acc != null && acc < 0.8) { batch = Math.min(base, LESSONS_SLOW); slow = `Slowing down: ${batch} new today while accuracy recovers (${Math.round(acc * 100)}% this week)`; }
+  if (!note && load != null && load > budget * 0.8) batch = Math.max(1, Math.min(batch, Math.round((base * (budget - load)) / (budget * 0.2))));
+  return { paused: !!note, note, slow, batch, base, acc, load, budget };
 }
-function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, onReviews, onLessons, onLeech, practice, trial, prod, lines = null, decode = false, sprint = false, pinned = null, comeback = false }) {
+function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, onReviews, onLessons, onLeech, practice, trial, prod, lines = null, plant = null, decode = false, sprint = false, pinned = null, comeback = false }) {
   const today = log[todayKey()] || {};
   const budget = reviewBudget(dailyMinutes);
   // Catch-up (S5): when more than two days' worth is due (or a comeback is still under way), today's
@@ -4964,7 +4982,9 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
   const lessonsDone = today.lessons || 0;
   if (lessonsDone > 0) {
     // Once today's lessons are done the step keeps their number (ONB-8).
-    steps.push({ id: "lessons", label: plural(lessonsDone, "new item"), short: `${lessonsDone} new`, min: 3, done: true, note: `About ${lessonsDone * 8} reviews over the next month`, onClick: onLessons });
+    // More ready? Say so: the Learn tab adds another batch (CUR-6).
+    const more = !lessonsPaused && !guard.slow && lessonQueue.length ? ` · ${lessonQueue.length} more ready in Learn` : "";
+    steps.push({ id: "lessons", label: plural(lessonsDone, "new item"), short: `${lessonsDone} new`, min: 3, done: true, note: `About ${lessonsDone * 8} reviews over the next month${more}`, onClick: onLessons });
   } else if (lessonQueue.length) {
     steps.push({
       id: "lessons",
@@ -4973,11 +4993,13 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
       min: 3,
       done: false,
       // Each new item comes back about 8 times in its first month (SRS-6).
-      note: lessonsPaused ? guard.note : `${lessonBatch < guard.base ? "Fewer today: reviews are near your minutes · " : ""}About ${lessonBatch * 8} reviews over the next month`,
+      note: lessonsPaused ? guard.note : guard.slow || `${lessonBatch < guard.base ? "Fewer today: reviews are near your minutes · " : ""}About ${lessonBatch * 8} reviews over the next month`,
       onClick: onLessons,
       disabled: lessonsPaused,
     });
   }
+  // Lessons ran dry and a garden bed is waiting: planting it is the step (CUR-7).
+  if (plant && !lessonQueue.length && !lessonsDone) steps.push({ id: "plant", label: `Plant a bed: ${plant.title}`, short: "Plant", min: 1, done: false, note: "Its first words join your lessons", onClick: plant.onClick });
   // 0.42 (R2): reading new syllables comes straight after lessons, once there are enough letters for it.
   if (decode) steps.push({ id: "decode", label: `Sound out ${DECODE_DAILY} new syllables`, short: "Sound it out", thai: false, min: 3, done: (today.decode || 0) >= DECODE_DAILY, note: `${Math.min(today.decode || 0, DECODE_DAILY)} / ${DECODE_DAILY} read`, tool: "decode" });
   // 0.43 (R3): one sprint a day.
@@ -5004,7 +5026,8 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
     const live = new Map(steps.map((st) => [st.id, st]));
     planned = pinned.steps.map((p) => {
       if (live.has(p.id)) return live.get(p.id);
-      const ran = (today[STEP_LOG[p.id]] || 0) > 0;
+      // A Plant step goes once a bed is planted, so it counts as done.
+      const ran = p.id === "plant" || (today[STEP_LOG[p.id]] || 0) > 0;
       return { ...p, done: ran, disabled: !ran, note: ran ? "Done today" : "Nothing left for today" };
     });
     if (!planned.some((st) => st.id === "reviews")) planned.unshift(steps[0]);
@@ -5473,6 +5496,44 @@ function RiverButton({ n, tried, onRun, compact }) {
   );
 }
 
+/**
+ * Today's lesson order: open, unstarted, ready items. Letters before words inside a level (CUR-4),
+ * course items interleaved with garden words, the nearest story's words first among the garden
+ * (CUR-9), sign words the learner pinned ahead of all, and a dry day topped up with the next
+ * most-used letters (CUR-3).
+ */
+function lessonOrder({ course, srs = {}, mode = "th", unlockedLevels, chain, boxes = new Set(), garden = [], scriptFirst = false, pinnedIds = [], dailyMinutes = 12, sandbox = false }) {
+  const stageOf = (id) => srs[id]?.stage || 0;
+  const boxOpen = (i) => !i.garden || boxes.has(`${i.garden}:${i.box}`);
+  const fresh = course.filter((i) => unlockedLevels.has(i.level) && stageOf(i.id) === 0 && chain.ready(i) && boxOpen(i));
+  // Inside a level, letters come before its words: the gate counts letters (CUR-4).
+  const tierRank = (i) => (i.tier === "glyph" ? 0 : i.tier === "syllable" ? 1 : 2);
+  let core = fresh.filter((i) => !i.garden).sort((a, b) => a.level - b.level || tierRank(a) - tierRank(b));
+  // Script first: letter cards come in frequency order, from any level, ahead of everything else.
+  if (scriptFirst) {
+    const rank = new Map(scriptOrder(mode).map((it, n) => [it.id, n]));
+    const ahead = scriptFirstLessons(srs, mode);
+    const letters = [...new Set([...ahead, ...core.filter((i) => i.tier === "glyph")])].sort((a, b) => rank.get(a.id) - rank.get(b.id));
+    core = [...letters, ...core.filter((i) => i.tier !== "glyph")];
+  }
+  const order = (i) => { const k = garden.indexOf(i.garden); return k < 0 ? 99 : k; };
+  let words = fresh.filter((i) => i.garden).sort((a, b) => order(a) - order(b));
+  // Words the nearest locked story needs come first (CUR-9).
+  const story = words.length ? nextStory(srs, mode === "lo" ? "lo" : "th") : null;
+  if (story) words = [...words.filter((i) => story.missing.has(i.id)), ...words.filter((i) => !story.missing.has(i.id))];
+  // Words added from a street sign come first, still through their lesson (BUGR-3).
+  const pinned = pinnedIds.map((id) => fresh.find((i) => i.id === id)).filter(Boolean);
+  const queue = [...pinned, ...interleave(core, words, 3, 2).filter((i) => !pinnedIds.includes(i.id))];
+  // A dry day (fewer ready than the day's batch) is topped up with the next most-used letters,
+  // inside Script first's limit of 8 young cards. Letters never open a level (CUR-3).
+  const want = lessonBase(dailyMinutes);
+  if (!scriptFirst && !sandbox && queue.length < want) {
+    const have = new Set(queue.map((i) => i.id));
+    queue.push(...scriptFirstLessons(srs, mode).filter((i) => !have.has(i.id)).slice(0, want - queue.length));
+  }
+  return queue;
+}
+
 function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, renderTool, onGoLearn, sessionOnOpen, onSessionOpened, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack }) {
   const prefs = usePrefs();
   const course = useMemo(() => courseItems(mode), [mode]);
@@ -5523,23 +5584,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   }, [srs, unlockedLevels]); // eslint-disable-line react-hooks/exhaustive-deps
   const currentLevel = Math.max(...COURSE_LEVELS.filter((l) => unlockedLevels.has(l.n)).map((l) => l.n));
   const scriptFirst = !!prefs.scriptFirst && !sandbox;
-  const lessonQueue = useMemo(() => {
-    const fresh = course.filter((i) => unlockedLevels.has(i.level) && stageOf(i.id) === 0 && chain.ready(i) && boxOpen(i));
-    // Script first: letter cards come in frequency order, from any level, ahead of everything else.
-    let core = fresh.filter((i) => !i.garden).sort((a, b) => a.level - b.level);
-    if (scriptFirst) {
-      const rank = new Map(scriptOrder(mode).map((it, n) => [it.id, n]));
-      const ahead = scriptFirstLessons(srs, mode);
-      const letters = [...new Set([...ahead, ...core.filter((i) => i.tier === "glyph")])].sort((a, b) => rank.get(a.id) - rank.get(b.id));
-      core = [...letters, ...core.filter((i) => i.tier !== "glyph")];
-    }
-    const order = (i) => { const k = garden.indexOf(i.garden); return k < 0 ? 99 : k; };
-    const words = fresh.filter((i) => i.garden).sort((a, b) => order(a) - order(b));
-    // Words added from a street sign come first, still through their lesson (BUGR-3).
-    const pinnedIds = prefs.pinnedLessons || [];
-    const pinned = pinnedIds.map((id) => fresh.find((i) => i.id === id)).filter(Boolean);
-    return [...pinned, ...interleave(core, words, 3, 2).filter((i) => !pinnedIds.includes(i.id))];
-  }, [srs, unlockedLevels, course, garden, chain, boxes, scriptFirst, mode, prefs.pinnedLessons]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lessonQueue = useMemo(() => lessonOrder({ course, srs, mode, unlockedLevels, chain, boxes, garden, scriptFirst, pinnedIds: prefs.pinnedLessons || [], dailyMinutes, sandbox }),
+    [srs, unlockedLevels, course, garden, chain, boxes, scriptFirst, mode, prefs.pinnedLessons, dailyMinutes, sandbox]);
   // Unstarted items in open levels still waiting on letters (shown under Lessons).
   const waitingCount = useMemo(() => course.filter((i) => unlockedLevels.has(i.level) && stageOf(i.id) === 0 && !chain.ready(i) && boxOpen(i) && (!i.garden || garden.includes(i.garden))).length, [course, unlockedLevels, chain, garden, boxes]); // eslint-disable-line react-hooks/exhaustive-deps
   const reviewQueue = useMemo(
@@ -5588,6 +5634,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     const due = picks.filter(([k, c]) => sentSrs[c.id]).length;
     return { pat, sent, count: picks.length, due, fresh: picks.length - due };
   })();
+  // The next unplanted Word Garden bed, offered when lessons run dry (CUR-7).
+  const nextBed = gardenOpen && !sandbox ? GARDEN_BEDS.find((b) => !garden.includes(b.id) && !course.some((i) => i.garden === b.id && stageOf(i.id) > 0)) : null;
   const openLines = () => { if (linesToday.count) setLinesRun({ step: linesToday.pat.length ? "pat" : "sent", pat: linesToday.pat, sent: linesToday.sent }); };
   // A story joins the practice rotation once one is 90% known (RDG-5).
   const storyOpen = useMemo(() => !sandbox && Object.values(srs).some((x) => x?.stage >= 1) && LIBRARY.some((st) => storyKnown(st, mode === "lo" ? "lo" : "th", srs) >= LIBRARY_OPEN_AT), [srs, mode, sandbox]);
@@ -5732,10 +5780,11 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     onReviews: () => setReviewOpen(true),
     onLessons: () => setLessonOpen(true),
     onLeech: () => setLeechOpen(true),
-    practice: todayPractice({ srs, mode, bridgeSched, log, sandbox, streetOpen: unlockedLevels.has(7), ear, storyOpen, prefer: pin?.steps.find((p) => p.id.startsWith("practice-"))?.id.slice(9) }),
+    practice: todayPractice({ srs, mode, bridgeSched, log, sandbox, streetOpen: unlockedLevels.has(STREET_LEVEL), ear, storyOpen, prefer: pin?.steps.find((p) => p.id.startsWith("practice-"))?.id.slice(9) }),
     trial: readyTrial ? { label: `Guardian Trial · Level ${readyTrial}`, onClick: () => startTrial(readyTrial) } : null,
     prod: prodStep,
     lines: { ...linesToday, onClick: openLines },
+    plant: nextBed ? { title: nextBed.title, onClick: () => setGarden?.((g) => (g.includes(nextBed.id) ? g : [...g, nextBed.id])) } : null,
     decode: readFaster.decode,
     sprint: readFaster.sprint,
   });
@@ -5777,8 +5826,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   // The next tool to open, so the home screen always says what's coming (D3).
   const nextTool = !sandbox && [
     { open: unlockedLevels.has(3), text: "the Mekong Predictor, with Level 3" },
+    { open: unlockedLevels.has(STREET_LEVEL), text: `Street Reader and Ride the line, with Level ${STREET_LEVEL}` },
     { open: gardenOpen, text: "the Word Garden, when you pass the Level 4 trial" },
-    { open: unlockedLevels.has(7), text: "Street Reader and Ride the line, with Level 7" },
     { open: unlockedLevels.has(8), text: "Talk Paths, with Level 8" },
   ].find((t) => !t.open);
 
@@ -7383,7 +7432,7 @@ function WordGarden({ open, boxes = new Set(), goal, course, planted, setPlanted
         <div>
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-emerald-300">{open ? <Unlock size={13} /> : <Lock size={13} />} Word Garden · Levels {GARDEN_LEVEL0}–{GARDEN_LEVEL0 + GARDEN_BEDS.length - 1}</div>
           <h3 className="text-base font-bold text-white">Everyday words, one bed at a time</h3>
-          <p className="text-xs text-slate-400">{open ? "Plant a bed and its words join your lessons, one small box at a time: the next box opens when 80% of the one before reaches Novice Monk. Each word comes with a short phrase to hear it in." : "Opens when you pass the Level 4 trial."}</p>
+          <p className="text-xs text-slate-400">{open ? "Plant a bed and its words join your lessons, one small box at a time: the next box opens when 80% of the one before is past its first two reviews (4 and 8 hours). Planting two or three beds keeps new words coming every day. Each word comes with a short phrase to hear it in." : "Opens when you pass the Level 4 trial."}</p>
         </div>
       </div>
       <div className="mt-3 space-y-2">
@@ -7434,7 +7483,7 @@ function WordGarden({ open, boxes = new Set(), goal, course, planted, setPlanted
                             </button>
                           ))}
                         </div>
-                        {!isOpen && x.n > 0 && <div className="mt-1 text-[11px] text-slate-500">Opens when 80% of box {x.n} is at Novice Monk.</div>}
+                        {!isOpen && x.n > 0 && <div className="mt-1 text-[11px] text-slate-500">Opens when 80% of box {x.n} is past its first two reviews.</div>}
                       </div>
                     );
                   })}
@@ -13810,11 +13859,33 @@ function storyKnown(story, script, srs) {
   return toks.filter((tk) => (srs[tk.item.id]?.stage || 0) >= 1).length / toks.length;
 }
 const LIBRARY_OPEN_AT = 0.9;
+/**
+ * The locked story closest to opening, and the fewest new words that would open it: the most
+ * used of its unstarted words first (CUR-9). Lessons lean toward these words.
+ */
+function nextStory(srs, script) {
+  let best = null;
+  LIBRARY.forEach((story) => {
+    const toks = storyText(story, script).flatMap((s) => s.tokens).filter((tk) => tk.item);
+    if (!toks.length) return;
+    const has = toks.filter((tk) => (srs[tk.item.id]?.stage || 0) >= 1).length;
+    if (has / toks.length >= LIBRARY_OPEN_AT) return;
+    const count = new Map();
+    toks.forEach((tk) => { if (!((srs[tk.item.id]?.stage || 0) >= 1)) count.set(tk.item.id, (count.get(tk.item.id) || 0) + 1); });
+    const order = [...count.entries()].sort((a, b) => b[1] - a[1]);
+    const need = [];
+    let got = has;
+    for (const [id, n] of order) { if (got / toks.length >= LIBRARY_OPEN_AT) break; need.push(id); got += n; }
+    if (!best || has / toks.length > best.known) best = { story, known: has / toks.length, need, missing: new Set(count.keys()) };
+  });
+  return best;
+}
 
 function LanternLibrary({ mode, srs, sandbox, library = {}, setLibrary, logActivity }) {
   const script = mode === "lo" ? "lo" : "th";
   const prefs = usePrefs();
   const [openId, setOpenId] = useState(null);
+  const near = useMemo(() => (sandbox ? null : nextStory(srs, script)), [srs, script, sandbox]);
   const story = LIBRARY.find((s) => s.id === openId);
   if (story) return <StoryReader story={story} script={script} srs={srs} prefs={prefs} library={library} setLibrary={setLibrary} logActivity={logActivity} onBack={() => setOpenId(null)} />;
   return (
@@ -13835,6 +13906,7 @@ function LanternLibrary({ mode, srs, sandbox, library = {}, setLibrary, logActiv
                 <span className="text-[11px] tabular-nums text-slate-400">{Math.round(pct * 100)}% known</span>
               </div>
               {reads.length > 0 && <div className="mt-1 text-[11px] text-slate-400">Read {reads.length}× · best {Math.max(...reads.map((r) => r.cpm))} letters/min</div>}
+              {!open && near?.story.id === s.id && near.need.length > 0 && <div className="mt-1 text-[11px] font-semibold text-amber-200" data-story-next>Opens in {near.need.length} more word{near.need.length === 1 ? "" : "s"}.</div>}
             </button>
           );
         })}
@@ -15524,12 +15596,12 @@ function SuvarnaKaniApp({ boot }) {
             <SubTabs tabs={READ_TABS} active={readTab} onChange={setReadTab} />
             {readTab === "slicer" && <Slicer mode={mode} font={font} srs={srs} sandbox={sandbox} />}
             {readTab === "decoder" && <Decoder srs={srs} initialText={sharedText} onInspect={setInspect} saved={decoderSaved} setSaved={setDecoderSaved} />}
-            {readTab === "ride" && !levelsOpen.has(7) && <ZoneLock tool="Ride the line" level={7} />}
-            {readTab === "ride" && levelsOpen.has(7) && <RideTheLine mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} srs={srs} sandbox={sandbox} />}
+            {readTab === "ride" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Ride the line" level={STREET_LEVEL} />}
+            {readTab === "ride" && levelsOpen.has(STREET_LEVEL) && <RideTheLine mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} srs={srs} sandbox={sandbox} />}
             {readTab === "library" && <LanternLibrary mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} />}
             {readTab === "fonts" && <FontGauntlet mode={mode} srs={srs} stats={gauntlet} setStats={setGauntlet} />}
-            {readTab === "street" && !levelsOpen.has(7) && <ZoneLock tool="Street Reader" level={7} />}
-            {readTab === "street" && levelsOpen.has(7) && <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} />}
+            {readTab === "street" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Street Reader" level={STREET_LEVEL} />}
+            {readTab === "street" && levelsOpen.has(STREET_LEVEL) && <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} />}
           </>
         )}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-4 text-xs text-slate-400">
@@ -15573,4 +15645,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };

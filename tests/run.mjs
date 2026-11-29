@@ -1510,6 +1510,57 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(story.kind === "story" && !story.done && T.todayPractice({ srs: many, mode: "th", bridgeSched: {}, log: { [T.todayKey(Date.UTC(2026, 10, 2, 12))]: { reads: 1 } }, now: Date.UTC(2026, 10, 2, 12), storyOpen: true, prefer: "story" }).done, "one story read ticks the story step");
 }
 
+// S1, S2 (0.56): a faster first month, new items by the daily minutes.
+{
+  const now = Date.now();
+  eq([5, 12, 20].map(T.lessonBase), [3, 5, 10], "new items a day: 3, 5 or 10 by the daily minutes (CUR-6)");
+  const k = (n) => T.todayKey(T.calendarDay(now, -n));
+  const shaky = T.lessonGuard({ reviewCount: 5, log: { [k(0)]: { reviews: 25, reviewsRight: 17 }, [k(1)]: { reviews: 25, reviewsRight: 18 } }, dailyMinutes: 12, now });
+  check(!shaky.paused && shaky.batch === 2 && /Slowing down: 2 new today/.test(shaky.slow), `under 80% lessons slow to 2 instead of stopping (CUR-2: ${shaky.slow})`);
+  const early = T.lessonGuard({ reviewCount: 5, log: { [k(0)]: { reviews: 30, reviewsRight: 18 } }, dailyMinutes: 12, now });
+  check(!early.paused && early.batch === 5 && !early.slow, "under 40 reviews this week, accuracy doesn't slow anything");
+  const slowPlan = T.planToday({ srs: {}, reviewCount: 5, lessonQueue: Array.from({ length: 9 }, (_, i) => ({ id: "q" + i })), leeches: [], log: { [T.todayKey()]: { reviews: 50, reviewsRight: 30 } }, dailyMinutes: 12 });
+  const ls = slowPlan.planned.find((st) => st.id === "lessons");
+  check(ls.label === "2 new items" && !ls.disabled && /Slowing down/.test(ls.note), `the plan shows the slowdown (${ls.label} · ${ls.note})`);
+  // CUR-4 and CUR-3: letters before words in a level, and dry days topped up with common letters.
+  const course = T.courseItems("th");
+  const chainAll = T.unlockChain({}, "th", true);
+  const q = T.lessonOrder({ course, srs: {}, mode: "th", unlockedLevels: new Set([1, 2, 3, 4]), chain: chainAll, dailyMinutes: 12 });
+  const firstWord = {};
+  q.forEach((it, n) => { if (it.tier !== "glyph" && firstWord[it.level] == null) firstWord[it.level] = n; });
+  check(q.every((it, n) => it.tier !== "glyph" || firstWord[it.level] == null || n < firstWord[it.level]), "inside a level, every letter comes before its first word");
+  const l1 = course.filter((i) => i.level === 1 && i.tier === "glyph");
+  const settled = Object.fromEntries(l1.map((i) => [i.id, { stage: 1, ladder: 2, next: now + 864e5 }]));
+  const dry = T.lessonOrder({ course, srs: settled, mode: "th", unlockedLevels: new Set([1]), chain: T.unlockChain(settled, "th", false), dailyMinutes: 12 });
+  check(dry.length === 5 && dry.some((i) => i.level > 1 && i.tier === "glyph"), `a dry day is topped up with the next common letters (${dry.map((i) => i.th).join(" ")})`);
+  const young = Object.fromEntries(l1.map((i) => [i.id, { stage: 1, ladder: 0, next: now + 4 * 3600e3 }]));
+  check(!T.lessonOrder({ course, srs: young, mode: "th", unlockedLevels: new Set([1]), chain: T.unlockChain(young, "th", false), dailyMinutes: 12 }).some((i) => i.level > 1), "...but never past 8 young letter cards");
+  eq([...T.openLevels(Object.fromEntries(dry.map((i) => [i.id, { stage: 1 }])), "th")], [1], "topped-up letters don't open a level");
+  // CUR-9: the nearest story pulls its words forward.
+  const near = T.nextStory({}, "th");
+  check(near && near.need.length > 0, "there is a nearest story with words to learn");
+  const learned = Object.fromEntries(near.need.map((id) => [id, { stage: 1 }]));
+  check(T.storyKnown(near.story, "th", learned) >= 0.9, `learning its ${near.need.length} words opens it`);
+  const beds = T.GARDEN_BEDS.map((b) => b.id);
+  const qa = T.lessonOrder({ course, srs: {}, mode: "th", unlockedLevels: new Set([...T.COURSE_LEVELS.map((l) => l.n), ...T.GARDEN_BEDS.map((b) => b.level)]), chain: chainAll, boxes: T.gardenBoxes(course, {}, chainAll, true), garden: beds, dailyMinutes: 12 });
+  const gw = qa.filter((i) => i.garden);
+  const firstOther = gw.findIndex((i) => !near.missing.has(i.id));
+  check(gw.length > 0 && firstOther > 0 && gw.slice(firstOther).every((i) => !near.missing.has(i.id)), `garden words the nearest story needs come first (${firstOther} of them)`);
+  // CUR-7: the next box opens once 80% of the box before is past its 4h and 8h reviews.
+  const bed = T.GARDEN_BEDS[0];
+  const box0 = course.filter((i) => i.garden === bed.id && i.box === 0);
+  const nearly = (ladder) => Object.fromEntries(box0.slice(0, Math.ceil(box0.length * 0.8)).map((i) => [i.id, { stage: 1, ladder }]));
+  check(T.gardenBoxes(course, nearly(2), chainAll).has(`${bed.id}:1`) && !T.gardenBoxes(course, nearly(1), chainAll).has(`${bed.id}:1`), "box 2 opens after box 1's 8-hour reviews, not before");
+  const dryPlan = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 12, plant: { title: "Food", onClick() {} } });
+  check(dryPlan.planned.some((st) => st.id === "plant" && st.label === "Plant a bed: Food"), "no lessons left and a bed unplanted: planting it is a step");
+  check(!T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [{ id: "x" }], leeches: [], log: {}, dailyMinutes: 12, plant: { title: "Food", onClick() {} } }).planned.some((st) => st.id === "plant"), "...not while lessons are waiting");
+  const plantPin = T.planPinFor(dryPlan, "th", 12);
+  check(T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [{ id: "x" }], leeches: [], log: {}, dailyMinutes: 12, pinned: plantPin }).planned.find((st) => st.id === "plant").done, "once planted, the pinned step is ticked");
+  const done = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [{ id: "x" }, { id: "y" }], leeches: [], log: { [T.todayKey()]: { lessons: 10 } }, dailyMinutes: 20 });
+  check(/2 more ready in Learn/.test(done.planned.find((st) => st.id === "lessons").note), "after the day's lessons the step says more are ready");
+  eq(T.STREET_LEVEL, 4, "Street Reader and Ride the line open with Level 4 (CUR-5)");
+}
+
 // X11: one rule for a study day, calendar-day streaks, a log that keeps old study days, fair vacations.
 {
   const DAY = 86400000, now = new Date(2026, 10, 17, 12).getTime();
