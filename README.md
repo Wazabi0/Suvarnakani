@@ -6,14 +6,18 @@ A single-file React app for learning to read Thai and Lao script: an SRS "Shrine
 - `SuvarnaKani.jsx`: the React app (hooks, Tailwind, lucide-react). Use it as the default export in any React + Tailwind project.
 - `SuvarnaKani.html`: standalone build. Open it in a browser (internet is needed only for Google Fonts).
 - `tailwind.preset.cjs`: colour tokens. Add it as a Tailwind preset if you use the JSX in another project.
-- `tests/run.mjs`: tone, course and backup checks (`npm test`).
+- `tests/run.mjs`: tone, course and backup checks, plus a render of every screen in each course (`npm test`).
+- `tests/smoke.cjs`: browser smoke test of the built app: every tab and tool, a few drills, then offline (`node tests/smoke.cjs` after a build).
+- `tests/garden-ids.json`: every Word Garden id pinned to its word. After adding words, run `node scripts/pin-garden-ids.mjs`.
 - `NOTES.md`: build notes, feature list and linguistic corrections to the original spec.
 
 ## Build
 ```
-npm install
-npm test        # tone and course checks
-npm run build   # writes SuvarnaKani.html
+npm ci                       # the locked dependencies
+npm test                     # tone, course and screen checks
+npm run build                # writes SuvarnaKani.html and dist/
+node scripts/check-build.mjs # the committed builds match the source
+node tests/smoke.cjs         # browser smoke test (npx playwright install chromium once)
 ```
 
 ## Install on a Galaxy phone

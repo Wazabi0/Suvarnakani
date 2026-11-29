@@ -2,6 +2,7 @@
 // compiled Tailwind CSS inlined. Only Google Fonts load from the network.
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
@@ -159,10 +160,30 @@ self.addEventListener("fetch", (e) => {
   }
 });
 `);
-const appHtml = `${head('<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">\n', fontTag)}
-<body><div id="root"></div><script>${js}</script>
-<script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+const register = `if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
 // Ask Android not to clear saved progress when the phone runs low on space.
-if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});</script></body></html>`;
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});`;
+// Content-Security-Policy: the installed app may only run its own two scripts and may only talk to
+// its own site, so progress and recordings can't be sent anywhere. Google Fonts are allowed only
+// when the build couldn't bundle the fonts.
+const sha = (text) => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
+const remoteFonts = !fontFiles.length;
+const csp = [
+  "default-src 'none'",
+  `script-src 'self' ${sha(js)} ${sha(register)}`,
+  `style-src 'self' 'unsafe-inline'${remoteFonts ? " https://fonts.googleapis.com" : ""}`,
+  `font-src 'self' data:${remoteFonts ? " https://fonts.gstatic.com" : ""}`,
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+].join("; ");
+const appHtml = `${head(`<meta http-equiv="Content-Security-Policy" content="${csp}">\n<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">\n`, fontTag)}
+<body><div id="root"></div><script>${js}</script>
+<script>${register}</script></body></html>`;
 writeFileSync(join(dist, "index.html"), appHtml);
 console.log("dist/ written (installable app)");
