@@ -1237,6 +1237,62 @@ for (const mode of ["th", "lo"]) {
   check(open5.has(5) && open5.has(bed.level), `${mode}: a planted bed opens once Level 5 is open by any route`);
 }
 
+// 0.49 (X12): screens and taps that fit a phone.
+{
+  // VIS-1: every COLORS.x the app uses exists (COLORS.rose was undefined, so traps had no colour).
+  const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
+  const used = [...new Set([...src.matchAll(/\bCOLORS\.(\w+)/g)].map((m) => m[1]))];
+  eq(used.filter((k) => !T.COLORS[k]), [], "every COLORS key the app uses is defined");
+  // VIS-2: class and tone ink on the light theme is readable (4.5:1 on the page and on cards).
+  const lum = (hex) => { const c = hex.replace("#", "").match(/../g).map((x) => parseInt(x, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const inks = [...Object.entries(T.CLASS_INK_LIGHT).map(([k, v]) => [`class ${k}`, v]), ...Object.entries(T.TONES_LIGHT_BASE).map(([k, v]) => [`tone ${k}`, v.ink])];
+  for (const bg of ["#FAF7F0", "#FFFDF8"]) for (const [name, ink] of inks) check(contrast(ink, bg) >= 4.5, `${name} ink ${ink} on ${bg} is ${contrast(ink, bg).toFixed(2)}:1 (needs 4.5)`);
+  // VIS-5: the hero size follows the scripts on screen.
+  const th = T.courseItems("th"), dual = T.courseItems("dual");
+  const rice = th.find((i) => i.th === "ข้าว" && i.tier !== "glyph");
+  check(T.baseLen("ข้าว") === 3 && T.baseLen("ສະບາຍດີ") === 6, "base letters skip marks and vowels above and below");
+  check(!T.heroFit(rice, "th").stack && T.heroFit(rice, "th").size === "text-7xl", "ข้าว in Thai only is a big hero");
+  const hello = dual.find((i) => i.th === "สวัสดี" && i.lo);
+  check(hello && T.heroFit(hello, "dual").stack, "สวัสดี with its Lao twin stacks in Thai+Lao");
+  check(dual.every((i) => /^text-/.test(T.heroFit(i, "dual").size)), "every item gets a hero size");
+  // PRD-1: an octave error on the first frame no longer moves the whole take an octave.
+  const take = [{ hz: 240 }, ...Array.from({ length: 11 }, () => ({ hz: 120 }))];
+  const seg = T.voicedSegment(take);
+  check(seg && Math.abs(seg.hz[6] - 120) < 1, `a doubled first frame still reads 120 Hz (got ${seg?.hz[6]?.toFixed(1)})`);
+  eq(T.octaveAnchor([12, 12, 13, 11]), [0, 0, 1, -1], "octaveAnchor moves the take back by whole octaves");
+  eq(T.octaveAnchor([0, 1, -1]), [0, 1, -1], "octaveAnchor leaves a centred take alone");
+  // CPY-4: microphone errors say what to do where the app runs.
+  const win = globalThis.window;
+  globalThis.window = { top: 1, self: 1 };
+  check(/Site settings/.test(T.micErrorText({ name: "NotAllowedError" })), "a blocked mic says how to allow it in Chrome");
+  check(/No microphone/.test(T.micErrorText({ name: "NotFoundError" })), "a missing mic says so");
+  check(!/Safari|\.html/.test(T.micErrorText({ name: "AbortError" })), "other errors don't send you to Safari or a file");
+  globalThis.window = { top: 1, self: 2 };
+  check(/Previews can't/.test(T.micErrorText({ name: "NotAllowedError" })), "inside a preview the mic error says it's the preview");
+  globalThis.window = win;
+  // CPY-5: no Chao numbers in tone formulas unless Settings asks for them.
+  const before = T.runtimePrefs.pitchNumbers;
+  T.runtimePrefs.pitchNumbers = false;
+  const plain = T.computeTone({ cls: "high", live: false, long: false }).formula;
+  check(/tone$/.test(plain) && !/\(\d+\)/.test(plain), `the formula has no pitch numbers by default (${plain})`);
+  T.runtimePrefs.pitchNumbers = true;
+  check(/\(\d+\)$/.test(T.computeTone({ cls: "high", live: false, long: false }).formula), "with pitch numbers on, the formula ends with them");
+  T.runtimePrefs.pitchNumbers = before;
+  // PRF-4: the word index gives the same lines as scanning the whole pool.
+  const brute = (item, stageOf) => {
+    const word = item.th;
+    return T.examplePool("th").filter((ex) => ex.words.some((w) => w.id === item.id || w.w === word)).length;
+  };
+  let diff = 0;
+  const words = th.filter((i) => i.tier !== "glyph").slice(0, 400);
+  for (const it of words) { const n = brute(it); const got = T.examplesFor(it, "th", () => 0, 99).length; if (got !== n) diff += 1; }
+  eq(diff, 0, "examplesFor finds every line that uses the word");
+  const t0 = Date.now();
+  for (const it of words) T.examplesFor(it, "th", () => 3);
+  check(Date.now() - t0 < 1500, `examplesFor over 400 words runs fast (${Date.now() - t0} ms)`);
+}
+
 // Native recordings off by default (0.44.4), also for saves that had them on.
 {
   eq(T.loadPrefs({}).nativeVoices, false, "new saves use the device voice");

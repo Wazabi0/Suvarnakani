@@ -33,6 +33,7 @@ Progress is stored on the phone, per browser and per web address. Install from o
 For audio, set Settings → General management → Text-to-speech → Preferred engine to Speech Services by Google, then download Thai in that engine's settings.
 
 ## Changelog
+- **0.49.0**: Screens and taps that fit a phone ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X12).
 - **0.48.0**: A fair answer checker and speech that doesn't jam ([Roadmap V](https://claude.ai/artifact/7UjD7XyCwsKA4cB3WihkDT) X6, X10).
   - `normalizeAnswer` keeps ɔ (o), ə (oe), ŋ (ng) and digits; `looseRoman` drops digits, folds final b/d and "or". `romanVariants` adds ee/oo, aw/or, er/ur/u, eu, final b/d and bp/dt spellings as exact matches (`readingKeys`).
   - `answerSplit` builds meanings from `meaningTexts` (a bracket note is never an answer alone), adds a number word's digit (`numberOf`) and files readings by an outline that ignores "or" and kr/pl clusters.
