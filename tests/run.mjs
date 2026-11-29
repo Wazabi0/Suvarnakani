@@ -137,9 +137,15 @@ check(T.GARDEN_ITEMS.length >= 450, `at least 450 garden words (got ${T.GARDEN_I
 eq(T.GARDEN_CHECK, { missing: [], unplaced: [] }, "every garden word sits in exactly one box");
 for (const b of T.GARDEN_BEDS) for (const x of b.boxes) check(x.size >= 5 && x.size <= 15, `box ${b.id}/${x.title} has 5 to 15 words (${x.size})`);
 // Regrouping keeps every 0.27 word's id, so saved progress follows the word to its new box.
-const oldIds = JSON.parse(readFileSync(join(root, "tests/garden-ids-0.27.json"), "utf8"));
-const nowIds = Object.fromEntries(T.GARDEN_ITEMS.map((i) => [i.th, i.id]));
-for (const [th, id] of Object.entries(oldIds)) eq(nowIds[th], id, `garden ${th} keeps its id`);
+// Garden ids are positional, so every id is pinned to its word (tests/garden-ids.json). A moved or
+// deleted line would hand one word's progress to another. New words: run node scripts/pin-garden-ids.mjs.
+{
+  const pinned = JSON.parse(readFileSync(join(root, "tests/garden-ids.json"), "utf8"));
+  const nowById = Object.fromEntries(T.GARDEN_ITEMS.map((i) => [i.id, i.th]));
+  for (const [id, th] of Object.entries(pinned)) check(nowById[id] === th, `garden id ${id} must stay ${th} (now ${nowById[id] ?? "gone"})`);
+  const unpinned = T.GARDEN_ITEMS.filter((i) => pinned[i.id] === undefined).map((i) => i.id);
+  check(!unpinned.length, `new garden ids not pinned yet (${unpinned.slice(0, 5).join(", ")}): run node scripts/pin-garden-ids.mjs`);
+}
 // Boxes open in order: the first at once, the next at 80% Novice Monk; started boxes stay open.
 {
   const course = T.courseItems("th");
@@ -973,6 +979,59 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq(T.loadPrefs({}).nativeVoices, false, "new saves use the device voice");
   eq(T.loadPrefs({ nativeVoices: true }).nativeVoices, false, "old saves are switched off once");
   eq(T.loadPrefs({ nativeVoices: true, nativeOff: true }).nativeVoices, true, "turning them back on in Settings sticks");
+}
+
+// Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
+// in each course, with and without "unlock all", so a crash on one screen fails CI instead of
+// white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
+{
+  const entry = join(tmp, "ssr-entry.jsx");
+  writeFileSync(entry, `import React from "react";
+import { renderToString } from "react-dom/server.browser";
+import App from ${JSON.stringify(join(root, "SuvarnaKani.jsx"))};
+export const render = () => renderToString(React.createElement(App));`);
+  const ssrOut = join(tmp, "ssr.mjs");
+  await build({ entryPoints: [entry], bundle: true, format: "esm", platform: "node", jsx: "automatic", outfile: ssrOut, nodePaths: [join(root, "node_modules")], logLevel: "error", define: { "process.env.NODE_ENV": '"production"' } });
+  const store = {};
+  const noop = () => {};
+  const saved = { window: globalThis.window, speechSynthesis: globalThis.speechSynthesis };
+  globalThis.window = {
+    localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+    location: { search: "", pathname: "/", hash: "", protocol: "file:", reload: noop }, history: { replaceState: noop, pushState: noop, back: noop },
+    addEventListener: noop, removeEventListener: noop, matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
+    speechSynthesis: { getVoices: () => [], addEventListener: noop, removeEventListener: noop, cancel: noop, speak: noop },
+  };
+  globalThis.speechSynthesis = globalThis.window.speechSynthesis;
+  const { render } = await import(pathToFileURL(ssrOut).href);
+  const version = /const APP_VERSION = "([^"]+)"/.exec(readFileSync(join(root, "SuvarnaKani.jsx"), "utf8"))[1];
+  const screens = [["today"], ["learn"], ["me"], ["practice"], ...["dojo", "shadow", "talk", "bank"].map((s) => ["ear", s]), ["tracer"],
+    ...["reactor", "orbit", "bridge", "decode", "tonetaps", "sprint", "passport", "clock", "corral"].map((s) => ["lab", s]),
+    ...["library", "decoder", "slicer", "street", "fonts", "ride"].map((s) => ["read", s])];
+  // A learner well into the course: every item at Naga Adept, so sentences, patterns, production and trials all show.
+  const deep = Object.fromEntries(T.courseItems("dual").map((i) => [i.id, { stage: 3, next: Date.now() + 86400000, ladder: null, grad: true, fsrs: { read: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 }, second: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 } } }]));
+  const profiles = [["new", {}], ["deep", { srs: deep, garden: T.GARDEN_BEDS.map((b) => b.id), prefs: { production: true } }]];
+  let rendered = 0;
+  const renderOne = (label, state) => {
+    store["suvarnakani.v1"] = JSON.stringify(state);
+    try {
+      const html = render();
+      check(html.length > 2000, `${label}: rendered only ${html.length} characters`);
+      rendered += 1;
+    } catch (e) {
+      check(false, `${label}: render threw ${String(e?.message || e).split("\n")[0]}`);
+    }
+  };
+  renderOne("fresh install (onboarding)", {});
+  for (const [pname, extra] of profiles) for (const mode of ["th", "lo", "dual"]) for (const sandbox of [false, true]) for (const [tab, sub] of screens) {
+    renderOne(`${pname} ${mode}${sandbox ? " unlocked" : ""} ${tab}${sub ? "/" + sub : ""}`, { onboarded: true, seenVersion: version, mode, sandbox, tab, earTab: sub, labTab: sub, readTab: sub, ...extra });
+  }
+  console.log(`  screens rendered: ${rendered}`);
+  globalThis.window = saved.window;
+  globalThis.speechSynthesis = saved.speechSynthesis;
+  // One version everywhere: package.json, APP_VERSION and the newest What's new entry.
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  eq(pkg.version, version, "package.json version matches APP_VERSION");
+  eq(/const WHATS_NEW = \[\s*\{ v: "([^"]+)"/.exec(readFileSync(join(root, "SuvarnaKani.jsx"), "utf8"))?.[1], version, "the newest What's new entry is for APP_VERSION");
 }
 
 console.log(`${passed} passed, ${failed} failed`);

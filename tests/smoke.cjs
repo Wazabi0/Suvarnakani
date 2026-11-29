@@ -1,0 +1,124 @@
+// Browser smoke test for the built app (run after `npm run build`): `node tests/smoke.cjs`.
+// Serves dist/ on localhost and opens it on a Galaxy S25-sized screen. It visits every tab,
+// every Practice tool, every Read tab, Settings and the daily session in each course, starts a
+// few drills, then installs the service worker, goes offline and reloads. It fails on any
+// uncaught exception or console error, a blank screen, or a page that scrolls sideways.
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { chromium } = require("playwright");
+
+const root = path.join(__dirname, "..", "dist");
+const KEY = "suvarnakani.v1";
+const VERSION = /const APP_VERSION = "([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, "..", "SuvarnaKani.jsx"), "utf8"))[1];
+const TOOLS = ["dojo", "shadow", "talk", "bank", "write", "reactor", "orbit", "bridge", "decode", "sprint", "passport", "tonetaps", "clock", "corral"];
+const READ = ["Library", "Decoder", "Script Slicer", "Street Reader", "Font Gauntlet", "Ride the line"];
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg" };
+
+const problems = [];
+let visited = 0;
+
+function serve() {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+      if (p.endsWith("/")) p += "index.html";
+      const f = path.join(root, p);
+      if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream", "cache-control": "no-cache" });
+      fs.createReadStream(f).pipe(res);
+    });
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
+async function session(browser, url, label, state, steps) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, serviceWorkers: "block" });
+  if (state) await ctx.addInitScript(([k, s]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem(k, s); sessionStorage.setItem("seeded", "1"); } }, [KEY, JSON.stringify(state)]);
+  const page = await ctx.newPage();
+  let where = "load";
+  page.on("pageerror", (e) => problems.push(`${label} @ ${where}: ${e.message.split("\n")[0]}`));
+  page.on("console", (m) => { if (m.type() === "error") problems.push(`${label} @ ${where}: console.error ${m.text().slice(0, 200)}`); });
+  await page.goto(url);
+  await page.waitForTimeout(800);
+  const step = async (name, fn) => {
+    where = name;
+    try { await fn(); await page.waitForTimeout(300); visited += 1; } catch (e) { problems.push(`${label} @ ${name}: ${e.message.split("\n")[0]}`); }
+    const st = await page.evaluate(() => ({ text: (document.getElementById("root")?.innerText || "").trim().length, sw: document.documentElement.scrollWidth, w: innerWidth }));
+    if (st.text < 20) problems.push(`${label} @ ${name}: the screen is blank`);
+    if (st.sw > st.w + 1) problems.push(`${label} @ ${name}: the page scrolls sideways (${st.sw}px in a ${st.w}px screen)`);
+  };
+  await steps(page, step, label);
+  await ctx.close();
+}
+
+(async () => {
+  const server = await serve();
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch();
+  try {
+    await session(browser, url, "fresh", null, async (page, step) => {
+      await step("onboarding", () => page.getByText(/./).first().waitFor());
+    });
+    const prefs = { toolsSeen: Object.fromEntries(TOOLS.map((t) => [t, true])) };
+    for (const mode of ["th", "lo", "dual"]) {
+      const state = { onboarded: true, sandbox: true, mode, seenVersion: VERSION, prefs, srs: {} };
+      await session(browser, url, mode, state, async (page, step, label) => {
+        for (const t of ["today", "learn", "practice", "read", "me"]) await step(`tab ${t}`, () => page.click(`[data-nav=${t}]`));
+        await step("settings", async () => { await page.click('[aria-label="Settings"]'); await page.waitForTimeout(300); await page.keyboard.press("Escape"); });
+        for (const tool of TOOLS) {
+          await step(`tool ${tool}`, async () => { await page.click("[data-nav=practice]"); await page.click(`[data-tool=${tool}]`); await page.waitForSelector("[data-practice-back]", { timeout: 3000 }); });
+        }
+        // Sprint, Sound it out and Tone in three taps are Thai only for now.
+        const runs = [["sprint", "[data-sprint-start]"], ["decode", "[data-decode-start]"], ["tonetaps", "[data-decode-start]"], ["dojo", "[data-ear-start]"]].filter(([t]) => mode !== "lo" || t === "dojo");
+        for (const [tool, sel] of runs) {
+          await step(`run ${tool}`, async () => {
+            await page.click("[data-nav=practice]");
+            await page.click(`[data-tool=${tool}]`);
+            const b = page.locator(sel).first();
+            if (!(await b.count())) { problems.push(`${label} @ run ${tool}: no ${sel} button`); return; }
+            await b.click({ timeout: 2000 });
+            await page.waitForTimeout(400);
+            for (let i = 0; i < 3; i += 1) {
+              const o = page.locator("[data-sprint-opt],[data-step-opt],[data-read-opt]").first();
+              if (await o.count()) await o.click({ timeout: 1000 }).catch(() => {});
+              await page.waitForTimeout(200);
+            }
+          });
+        }
+        await page.click("[data-nav=read]");
+        for (const r of READ) await step(`read ${r}`, () => page.getByRole("button", { name: r, exact: true }).first().click());
+        await step("daily session", async () => {
+          await page.click("[data-nav=today]");
+          const b = page.locator("[data-start-session]").first();
+          if (await b.count()) await b.click();
+        });
+      });
+    }
+    // Offline: install the service worker, cut the network, reload. The app must still open.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+      await ctx.addInitScript(([k, s]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, s); }, [KEY, JSON.stringify({ onboarded: true, mode: "th", seenVersion: VERSION, srs: {} })]);
+      const page = await ctx.newPage();
+      page.on("pageerror", (e) => problems.push(`offline: ${e.message.split("\n")[0]}`));
+      await page.goto(url);
+      await page.evaluate(async () => { if (!navigator.serviceWorker.controller) await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready; });
+      await page.waitForTimeout(1500);
+      await ctx.setOffline(true);
+      await page.reload();
+      await page.waitForTimeout(1200);
+      const text = await page.evaluate(() => (document.getElementById("root")?.innerText || "").trim().length);
+      if (text < 20) problems.push("offline: the app didn't open without a network");
+      else visited += 1;
+      const csp = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || "");
+      if (!/connect-src 'self'(;|$)/.test(csp)) problems.push("the installed app has no Content-Security-Policy limiting it to its own site");
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(`smoke: ${visited} screens checked`);
+  if (problems.length) { console.error(problems.map((p) => "✗ " + p).join("\n")); process.exit(1); }
+  console.log("smoke: no errors, blank screens or sideways scrolling");
+})();
