@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.74.0";
+const APP_VERSION = "0.75.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -4206,6 +4206,14 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.75.0", title: "Records you can beat", points: [
+    "Sprint: hard mode keeps its own best and its own ghost, so a hard run is no longer measured against your normal record.",
+    "Pick the ghost you race: your all-time best, this week's best or your last run. After five runs short of an all-time ghost, it switches to this week's best by itself.",
+    "A new sprint record gets its own moment, and the daily chart shows your best of the last four weeks as a line.",
+    "Three real-world sprint decks open once Letters is fluent: Signs (words from the signs you can read, in each sign's own colours and lettering), Numbers (Thai digits to their value, or by ear) and Loanwords (to the English word). Thai only for now.",
+    "Ledger → Reading speed: every timed story and sign read in letters a minute, with each week's best as a line and the change against the month before. The session's finish screen shows your fastest read of the day.",
+    "Script passport stamps say what they cover, like gold · 8/42. Once you've met a quarter more letters, the stamp dims with a + and asks you to re-stamp. Gold on every letter of a test is a Full passport seal.",
+  ] },
   { v: "0.74.0", title: "Lamps that last", points: [
     "Your best streak is kept and shown on Me, so a broken chain no longer wipes out the record.",
     "Mends: you earn one for every 30 study days (keep up to 2). When a run of a week or more breaks for 1 to 3 days, Today offers to count those days as rest.",
@@ -5123,7 +5131,7 @@ function LiveRegion() {
   return <div aria-live="polite" role="status" className="sr-only" data-live-region>{msg}</div>;
 }
 function celebrate(m) { momentListeners.forEach((fn) => fn(m)); }
-const MOMENT_HAPTICS = { leaf: [12, 70, 12, 70, 40], gate: [35, 90, 70], lamps: [14, 45, 14, 45, 14, 45, 60] };
+const MOMENT_HAPTICS = { leaf: [12, 70, 12, 70, 40], gate: [35, 90, 70], lamps: [14, 45, 14, 45, 14, 45, 60], record: [18, 40, 18, 40, 80], seal: [40, 110, 70] };
 const STREAK_MILESTONES = [3, 7, 14, 30, 60, 100, 200, 365, 500, 730, 1000];
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -5173,6 +5181,26 @@ function MomentLayer() {
           <div className="absolute inset-0 flex items-end justify-center pb-1">
             <div className="flex min-w-[9rem] max-w-full items-center justify-center rounded-2xl border-2 px-4 py-3 shadow-xl" style={{ background: m.card || "linear-gradient(170deg,#3b2a0c,#1c1406)", borderColor: m.accent || "#F5C542", animation: "sk-rise .6s .15s cubic-bezier(.3,1.4,.5,1) both" }}>
               <span className="truncate text-3xl leading-[1.6]" lang={m.script} style={{ color: m.ink || "#FFE08A", fontFamily: m.font }}>{m.glyph}</span>
+            </div>
+          </div>
+        )}
+        {m.kind === "record" && (
+          <div className="absolute inset-0 flex items-end justify-center pb-1">
+            {[...Array(8)].map((_, i) => (
+              <span key={i} className="absolute bottom-[42px] left-1/2 h-1 w-0 origin-left" style={{ transform: `rotate(${i * 45}deg)` }}>
+                <span className="absolute left-[46px] top-0 h-1 w-5 rounded-full bg-amber-300/80" style={{ animation: `sk-lamp .45s ${0.3 + i * 0.05}s ease-out both` }} />
+              </span>
+            ))}
+            <div className="relative flex h-20 w-20 items-center justify-center rounded-full border-2 border-amber-400/70 bg-gradient-to-b from-amber-300/30 to-amber-700/20 text-amber-200" style={{ animation: "sk-rise .5s .1s cubic-bezier(.3,1.4,.5,1) both" }}>
+              <Timer size={40} />
+            </div>
+          </div>
+        )}
+        {m.kind === "seal" && (
+          <div className="absolute inset-0 flex items-end justify-center pb-1">
+            <div className="flex h-24 w-24 flex-col items-center justify-center rounded-full border-4 border-double border-amber-400 bg-gradient-to-b from-amber-200/30 to-amber-800/30 text-amber-200" style={{ animation: "sk-rise .6s .1s cubic-bezier(.3,1.4,.5,1) both" }}>
+              <Stamp size={34} />
+              <span className="mt-0.5 text-[0.625rem] font-black uppercase tracking-widest">Full</span>
             </div>
           </div>
         )}
@@ -6318,7 +6346,7 @@ function FinishButton({ onClick, className, children }) {
   return <button type="button" onClick={onClick} className={className} data-finish={next ? "next" : "done"}>{next ? <>Next: {next} <ChevronRight size={15} className="inline" /></> : children}</button>;
 }
 
-function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak, tomorrow, letters, nextUp, nextReview, backup = null, toolsSeen = {}, onToolSeen, onSheetStep, goStep = null, levelLine = null }) {
+function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak, tomorrow, letters, nextUp, nextReview, backup = null, toolsSeen = {}, onToolSeen, onSheetStep, goStep = null, levelLine = null, fastRead = 0 }) {
   const [view, setView] = useState({ kind: "list" }); // list | tool
   useBackClose(open, onClose);
   // Android back inside a step goes to the step list first, like the "Steps" arrow (IA-4).
@@ -6404,6 +6432,7 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
                 ...(today.lines ? [["Sentences", `${today.lines} · ${Math.round(((today.linesRight || 0) / today.lines) * 100)}% right`]] : []),
                 ["Streak", `${streak} day${streak === 1 ? "" : "s"}`],
                 ...(today.ups ? [["Moved up", `${today.ups}${today.monk ? ` · ${today.monk} reached Novice Monk` : ""}`]] : []),
+                ...(fastRead ? [["Fastest read today", `${fastRead} letters/min`]] : []),
                 ...(letters && letters.total ? [["Consonants", letters.met > letters.done ? `${letters.met} met · ${letters.done} learned of ${letters.total}` : `${letters.done} learned of ${letters.total}`]] : []),
               ].map(([k, v]) => (
                 <div key={k} className="rounded-2xl bg-white/[0.04] p-3"><div className="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">{k}</div><div className="mt-0.5 font-bold text-white">{v}</div></div>
@@ -6948,7 +6977,7 @@ function lessonOrder({ course, srs = {}, mode = "th", unlockedLevels, chain, box
   return queue;
 }
 
-function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], lookups = {}, trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, shadowBase = null, renderTool, onGoLearn, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null, setDrills, learnPart = "path", setLearnPart, bestStreak = 0, mend = null, onMend }) {
+function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], lookups = {}, trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, shadowBase = null, renderTool, onGoLearn, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null, setDrills, learnPart = "path", setLearnPart, bestStreak = 0, mend = null, onMend, library = EMPTY_MAP }) {
   const prefs = usePrefs();
   const course = useMemo(() => courseItems(mode), [mode]);
   const [trialRun, setTrialRun] = useState(null);
@@ -7118,7 +7147,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     setPracticeRun({ queue, directions: Object.fromEntries(queue.map((i) => [i.id, practiceDirection(srs[i.id], i, prefs.hearIt !== false)])) });
   };
   const ledgerProps = {
-    open: ledgerOpen, onClose: () => setLedgerOpen(false), log, srs, ear, mode, trials, sentSrs, prodSrs, drills, lookups,
+    open: ledgerOpen, onClose: () => setLedgerOpen(false), log, srs, ear, mode, trials, sentSrs, prodSrs, drills, lookups, library,
     onDrillPair: (pair) => { setLedgerOpen(false); setPairDrill(pair); },
     onPractiseIds: practiseIds,
     onPractiseRule: (code) => { setLedgerOpen(false); onPractice?.(`tonetaps:${code}`); },
@@ -7328,7 +7357,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       <LeechDrill open={leechOpen} leeches={leeches} mode={mode} font={font} onClose={() => setLeechOpen(false)} onFinish={finishLeechDrill} />
       <LeechDrill pair open={!!pairDrill} leeches={pairDrill || []} mode={mode} font={font} onClose={() => setPairDrill(null)} onFinish={() => { logActivity({ drills: 1 }); setPairDrill(null); }} />
       <SessionSheet open={!!session} startStep={session?.start} onClose={() => { setSession(null); setSheetStep(null); }} plan={plan} renderTool={renderTool || (() => null)} log={log} streak={streak} tomorrow={tomorrowDue} letters={lettersLearned} nextUp={nextTool?.text} nextReview={nextReview} backup={backup}
-        toolsSeen={prefs.toolsSeen || {}} onToolSeen={(id) => setPref?.("toolsSeen", { ...(prefs.toolsSeen || {}), [id]: true })} onSheetStep={setSheetStep} goStep={sessionGo} levelLine={levelLine} />
+        toolsSeen={prefs.toolsSeen || {}} onToolSeen={(id) => setPref?.("toolsSeen", { ...(prefs.toolsSeen || {}), [id]: true })} onSheetStep={setSheetStep} goStep={sessionGo} levelLine={levelLine} fastRead={session ? readingSpeed(library).todayBest : 0} />
     </SessionNextCtx.Provider>
   );
 
@@ -9535,13 +9564,14 @@ function LoadBars({ load, max, now }) {
   );
 }
 
-function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sentSrs = {}, prodSrs = {}, drills = {}, lookups = {}, onDrillPair, onPractiseIds, onPractiseRule, onSprint }) {
+function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sentSrs = {}, prodSrs = {}, drills = {}, lookups = {}, library = {}, onDrillPair, onPractiseIds, onPractiseRule, onSprint }) {
   const [reviews, setReviews] = useState([]);
   const [dayPick, setDayPick] = useState(null);
   useEffect(() => { if (open) readReviews(Date.now() - 90 * DAY).then(setReviews); }, [open]);
   const course = useMemo(() => courseItems(mode), [mode]);
   if (!open) return null;
   const now = Date.now();
+  const speed = readingSpeed(library, now);
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   // Heatmap: 26 weeks ending this week, Monday rows.
   const weeks = 26;
@@ -9602,6 +9632,19 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sen
             {last30.map((d, k) => <button key={k} type="button" onClick={() => setDayPick(dayPick === k ? null : k)} aria-label={`${d.reviews || 0} reviews`} className="flex h-full flex-1 items-end"><span className={`block w-full rounded-t ${dayPick === k ? "bg-cyan-300" : "bg-cyan-400/70"}`} style={{ height: `${((d.reviews || 0) / revMax) * 100}%`, minHeight: d.reviews ? 2 : 0 }} /></button>)}
           </div>
           <p className="mt-1 min-h-[1.25rem] text-xs text-slate-300">{dayPick != null ? `${new Date(calendarDay(now, dayPick - 29)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}: ${last30[dayPick].reviews || 0} reviews` : "Tap a bar for its day."}</p>
+        </section>
+        <section data-ledger-reading>
+          <div className={label}>Reading speed · letters per minute</div>
+          {speed.points.length ? (
+            <>
+              <div className="mt-2"><ReadingSpeedChart speed={speed} now={now} /></div>
+              <p className="mt-1 text-xs text-slate-300" data-speed-change={speed.change ?? ""}>
+                {speed.recent != null ? `Last 30 days: ${speed.recent} on average` : "No timed read in the last 30 days"}
+                {speed.change != null ? <b className={speed.change >= 0 ? "text-emerald-300" : "text-rose-300"}>{` · ${speed.change >= 0 ? "+" : ""}${speed.change}% vs 30 days ago`}</b> : ""}.
+                {" "}Dots are timed reads (gold for stories, blue for signs); the line is each week's best.
+              </p>
+            </>
+          ) : <p className="mt-1 text-sm text-slate-300">Time a story in the Library or a sign in Street Reader, and your speed shows here.</p>}
         </section>
         <section data-ledger-recall>
           <div className={label}>Recall · line marks the 90% target</div>
@@ -15259,6 +15302,58 @@ const readFloorSecs = (letters) => Math.max(3, (letters / READ_MAX_CPM) * 60);
 /** Story reads that could be real: older saves may hold a double-tap record. */
 const realReads = (reads = []) => reads.filter((r) => r && r.cpm > 0 && r.cpm <= READ_MAX_CPM);
 const STREET_MIN_SECS = 1.5;
+/** Letters on a sign, counted as a story counts them (GAM-9). */
+const packLetters = (pack) => pack.lines.reduce((n, l) => n + [...tokensText(l, pack.script)].filter((c) => /[ก-๛຀-໿]/.test(c)).length, 0);
+/*
+ * Reading speed (GAM-9): every timed story read and sign read, in letters a minute. The weekly
+ * best is the line to watch; "vs 30 days ago" compares the mean of the last 30 days with the
+ * 30 before (each needs a read).
+ */
+const SPEED_WEEKS = 12;
+function readingSpeed(library = {}, now = Date.now()) {
+  const points = [];
+  const add = (reads, kind) => Object.values(reads || {}).forEach((list) => realReads(Array.isArray(list) ? list : []).forEach((r) => { if (Number.isFinite(r.at)) points.push({ at: r.at, cpm: r.cpm, kind }); }));
+  add(library.reads, "story");
+  add(library.signReads, "sign");
+  points.sort((a, b) => a.at - b.at);
+  const weekly = [];
+  for (let w = SPEED_WEEKS - 1; w >= 0; w -= 1) {
+    const end = now - w * 7 * DAY;
+    const inWeek = points.filter((x) => x.at > end - 7 * DAY && x.at <= end);
+    weekly.push(inWeek.length ? Math.max(...inWeek.map((x) => x.cpm)) : null);
+  }
+  const mean = (xs) => (xs.length ? xs.reduce((n, x) => n + x.cpm, 0) / xs.length : null);
+  const recent = mean(points.filter((x) => now - x.at <= 30 * DAY));
+  const before = mean(points.filter((x) => now - x.at > 30 * DAY && now - x.at <= 60 * DAY));
+  const today = todayKey(now);
+  return {
+    points,
+    weekly,
+    recent: recent == null ? null : Math.round(recent),
+    change: recent != null && before ? Math.round(((recent - before) / before) * 100) : null,
+    todayBest: Math.max(0, ...points.filter((x) => todayKey(x.at) === today).map((x) => x.cpm)),
+  };
+}
+/** Dots for each timed read (gold stories, blue signs) and a line for each week's best. */
+function ReadingSpeedChart({ speed, now = Date.now() }) {
+  const W = 280, H = 90;
+  const span = SPEED_WEEKS * 7 * DAY;
+  const pts = speed.points.filter((x) => now - x.at <= span);
+  const max = Math.max(60, ...pts.map((x) => x.cpm)) * 1.15;
+  const xAt = (at) => W - ((now - at) / span) * W;
+  const y = (v) => H - (v / max) * H;
+  const line = speed.weekly.map((v, i) => (v == null ? null : [((i + 0.5) / SPEED_WEEKS) * W, y(v)])).filter(Boolean);
+  return (
+    <svg viewBox={`0 0 ${W} ${H + 14}`} className="w-full" role="img" aria-label={`Reading speed, last ${SPEED_WEEKS} weeks: ${pts.length} timed reads`} data-speed-chart={pts.length}>
+      <line x1="0" x2={W} y1={H} y2={H} stroke="rgb(var(--sk-ink) / 0.15)" strokeWidth="1" />
+      {line.length > 1 && <polyline points={line.map((q) => q.map((v) => v.toFixed(1)).join(",")).join(" ")} fill="none" stroke={ink(COLORS.gold)} strokeWidth="1.5" data-speed-weekly />}
+      {line.map(([cx, cy], i) => <circle key={`w${i}`} cx={cx} cy={cy} r="1.5" fill={ink(COLORS.gold)} />)}
+      {pts.map((x, i) => <circle key={i} cx={xAt(x.at)} cy={y(x.cpm)} r="2.5" fill={ink(x.kind === "sign" ? COLORS.cyan : COLORS.gold)} opacity="0.55" />)}
+      <text x="0" y={H + 11} fontSize="8" fill="rgb(var(--sk-slate-400))">{SPEED_WEEKS} weeks ago</text>
+      <text x={W} y={H + 11} textAnchor="end" fontSize="8" fill="rgb(var(--sk-slate-400))">today</text>
+    </svg>
+  );
+}
 /*
  * Find it (RWB-7): real reading is scanning. Three timed questions per sign, answered by tapping
  * a word or a price: the cheapest or dearest price, and words by meaning. Nothing goes to reviews.
@@ -15292,7 +15387,7 @@ function findQuestions(pack, rnd = Math.random) {
 const REAL_SPACING_AT = 70;
 const streetBestOf = (b) => (Number.isFinite(b) && b >= STREET_MIN_SECS ? b : null);
 
-function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, lessonGate = null, pinned = [], onPin, startId = null, album = {}, onStamp, kept = [] }) {
+function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, lessonGate = null, pinned = [], onPin, startId = null, album = {}, onStamp, kept = [], setLibrary }) {
   const [menuSeed, setMenuSeed] = useState(() => Math.floor(Date.now() / DAY));
   const gate = useMemo(() => letterGate(srs, mode, sandbox), [srs, mode, sandbox]);
   // My signs (RWB-4): lines kept in the Decoder come first, and are always open: you met them.
@@ -15363,6 +15458,12 @@ function StreetReader({ mode, srs, best, setBest, logActivity, sandbox = false, 
     if (secs < STREET_MIN_SECS) return setTimer({ ...timer, quick: true });
     setTimer({ start: null, last: secs });
     logActivity?.({ signs: 1 });
+    // Every timed sign read joins the reading-speed curve in the Ledger (GAM-9).
+    const letters = packLetters(pack);
+    if (letters >= 4 && secs >= readFloorSecs(letters)) {
+      const rid = pack.mine ? "mine" : pack.id;
+      setLibrary?.((l) => ({ ...l, signReads: { ...(l.signReads || {}), [rid]: [...(l.signReads?.[rid] || []), { at: Date.now(), secs: Math.round(secs * 10) / 10, cpm: Math.round(letters / (secs / 60)) }].slice(-20) } }));
+    }
     if (pack.id !== "menu-today" && !pack.mine && knownPct >= ALBUM_STAMP_AT * 100) onStamp?.(`sign:${pack.id}`, secs, { title: pack.title, glyph: tokensText(pack.lines[0], pack.script), script: pack.script, card: style.card, ink: style.ink, accent: style.accent, font });
     const cur = streetBestOf(best[pack.id]);
     if (!cur || secs < cur) {
@@ -17638,7 +17739,36 @@ const SPRINT_DECK_INFO = [
   { id: "marks", label: "Tone marks", target: 30, blurb: "Marked syllable to tone" },
   { id: "syllables", label: "Syllables", target: 25, blurb: "New syllable to reading" },
   { id: "words", label: "Words", target: 20, blurb: "Course word to reading" },
+  // Real-world decks (GAM-8, RWB-9), Thai only: they open beside the ladder once Letters is fluent.
+  { id: "signs", label: "Signs", target: 15, blurb: "Sign word to meaning", side: true, thOnly: true },
+  { id: "numbers", label: "Numbers", target: 20, blurb: "Thai digits to value", side: true, thOnly: true },
+  { id: "loans", label: "Loanwords", target: 15, blurb: "Loanword to English", side: true, thOnly: true },
 ];
+/* The sign deck: words from the signs you can read, each in its sign's own face and colours. */
+function sprintSignItems(srs = {}, sandbox = false) {
+  const gate = letterGate(srs, "th", sandbox);
+  const seen = new Set();
+  const out = [];
+  for (const p of [...STREET_PACKS, ...SIGN_PACKS()].filter((x) => x.script === "th" && packReady(x, gate))) {
+    const style = STREET_STYLES[p.style] || {};
+    for (const tok of p.lines.flat()) {
+      if (tok.price || tok.num) continue;
+      const r = resolveToken(tok, "th");
+      const m = shortMeaning(r.m);
+      if (!r.t || !m || !/^[ก-๛]+$/.test(r.t) || /[๐-๙]/.test(r.t) || r.item?.tier === "glyph" || [...r.t].length > 10 || seen.has(r.t)) continue;
+      seen.add(r.t);
+      out.push({ key: `sg:${r.t}`, text: r.t, answer: m, audio: r.tts || r.t, face: style.font || FONT_STACKS.street.th, card: style.card, ink: style.ink });
+    }
+  }
+  return out;
+}
+/* The number deck: prices and counts written in Thai digits, from the digit cards you've met. */
+const SPRINT_NUMBERS = [3, 5, 7, 9, 10, 12, 15, 18, 20, 24, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 99, 100, 120, 150, 199, 250, 300, 350, 450, 500, 750, 999, 1000, 1200, 2500];
+const thaiNumeral = (n) => String(n).replace(/\d/g, (d) => THAI_DIGITS[d]);
+function sprintNumberItems(srs = {}, sandbox = false) {
+  const known = new Set([..."0123456789"].filter((d) => sandbox || (srs[`n-${d}`]?.stage || 0) >= 1));
+  return SPRINT_NUMBERS.filter((n) => [...String(n)].every((d) => known.has(d))).map((n) => ({ key: `nm:${n}`, text: thaiNumeral(n), answer: String(n), audio: numberWords(n) }));
+}
 const SPRINT_FACES = ["loop", "street", "sarabun", "prompt", "mitr", "chakra", "sriracha", "itim"];
 const sprintFace = (id, script = "th") => (id === "loop" ? FONT_STACKS.loop[script] : id === "street" ? FONT_STACKS.street[script] : GAUNTLET_FACES.find((f) => f.id === id)?.[script] || FONT_STACKS.loop[script]);
 
@@ -17673,7 +17803,10 @@ function sprintDecks(srs = {}, sandbox = false, rnd = Math.random) {
   const syllables = kit.ready ? decodeRound(kit, 60, rnd).map((d) => ({ key: `syl:${plainRoman(d.roman)}`, text: d.text, answer: plainRoman(d.roman), audio: d.text, roman: d.roman })) : [];
   const words = courseItems("th").filter((i) => i.tier !== "glyph" && met(i) && /^[ก-๛]+$/.test(i.th) && [...i.th].length <= 8 && i.thRoman)
     .map((i) => ({ key: i.id, text: i.th, answer: plainRoman(i.thRoman.split(" ·")[0]), audio: i.ttsTh || i.th, roman: i.thRoman.split(" ·")[0], meaning: plainMeaning(i.meaning) }));
-  const lists = { letters, vowels, marks, syllables, words };
+  const signs = sprintSignItems(srs, sandbox);
+  const numbers = sprintNumberItems(srs, sandbox);
+  const loans = loanDeck(srs, sandbox).open.map((l) => ({ key: `ln:${l.id}`, text: l.th, answer: l.meaning, audio: l.tts || l.th }));
+  const lists = { letters, vowels, marks, syllables, words, signs, numbers, loans };
   return SPRINT_DECK_INFO.map((d) => ({ ...d, items: lists[d.id], ready: new Set(lists[d.id].map((x) => x.answer)).size >= 4 || (d.id === "marks" && markSigns.length >= 1) }));
 }
 
@@ -17708,7 +17841,7 @@ function sprintDecksLo(srs = {}, sandbox = false, rnd = Math.random) {
   const words = courseItems("lo").filter((i) => i.tier !== "glyph" && met(i) && /^[\u0E80-\u0EFF]+$/.test(i.lo || "") && [...i.lo].length <= 8 && i.loRoman)
     .map((i) => ({ key: i.id, text: i.lo, answer: plainRoman(i.loRoman.split(" ·")[0]), audio: laoTts(i.lo), roman: i.loRoman.split(" ·")[0], meaning: plainMeaning(i.meaning), lao: true }));
   const lists = { letters, vowels, marks, syllables, words };
-  return SPRINT_DECK_INFO.map((d) => ({ ...d, lao: true, items: lists[d.id], ready: new Set(lists[d.id].map((x) => x.answer)).size >= 4 || (d.id === "marks" && markSigns.length >= 1) }));
+  return SPRINT_DECK_INFO.filter((d) => !d.thOnly).map((d) => ({ ...d, lao: true, items: lists[d.id], ready: new Set(lists[d.id].map((x) => x.answer)).size >= 4 || (d.id === "marks" && markSigns.length >= 1) }));
 }
 
 /**
@@ -17719,7 +17852,9 @@ function sprintOpen(decks, sprint = {}, sandbox = false) {
   const open = new Set();
   decks.forEach((d, i) => {
     if (!d.ready) return;
-    const prev = decks.slice(0, i).reverse().find((x) => x.ready);
+    // A real-world deck sits beside the ladder: it opens once Letters is fluent.
+    if (d.side) { if (sandbox || (sprint.fluent?.letters || []).length >= SPRINT_FLUENT_DAYS) open.add(d.id); return; }
+    const prev = decks.slice(0, i).reverse().find((x) => x.ready && !x.side);
     if (sandbox || !prev || (sprint.fluent?.[prev.id] || []).length >= SPRINT_FLUENT_DAYS) open.add(d.id);
   });
   return open;
@@ -17786,21 +17921,29 @@ function sprintOptions(deck, item, mode, rnd = Math.random) {
   return out.map((x) => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => ({ key: x.key, label: mode === "hear" ? x.text : x.answer, right: mode === "hear" ? x.text === item.text : x.answer === item.answer }));
 }
 
+/** The record key for a run: hard mode keeps its own best and ghost (GAM-7). */
+const sprintRecordKey = (deck, mode, hard = false) => `${deck}:${mode}${hard ? ":hard" : ""}`;
+const SPRINT_RECENT = 14;
 /**
  * Fold one finished run into the saved sprint state. Speeds are kept per deck and mode, each map
  * capped by least recently timed (INS-7, BUGM-5). Say-it bests go to their own chart (PRD-9).
- * `keys` (the deck's item keys) lets an old shared speed map seed See it.
+ * `keys` (the deck's item keys) lets an old shared speed map seed See it. Bests and ghosts are
+ * per record key (hard mode apart), and the last 14 runs are kept for the ghost picker (GAM-7).
  */
-function sprintRecord(state = {}, { deck, mode, score, misses, times, speed = {}, day = todayKey(), target, keys = null, timed = true }) {
+function sprintRecord(state = {}, { deck, mode, score, misses, times, speed = {}, day = todayKey(), target, keys = null, timed = true, hard = false, at = Date.now() }) {
   const key = `${deck}:${mode}`;
+  const rkey = sprintRecordKey(deck, mode, hard);
   const best = { ...(state.best || {}) };
   const ghost = { ...(state.ghost || {}) };
+  const recent = { ...(state.recent || {}) };
   const dayField = mode === "say" ? "sayDays" : "days";
   const days = { ...(state[dayField] || {}) };
   const fluent = { ...(state.fluent || {}) };
   // A relaxed or untimed run (A11Y-12) keeps its letter speeds but sets no best, ghost or fluent day.
   if (timed) {
-    if (score > (best[key] || 0)) { best[key] = score; ghost[key] = times; }
+    if (score > (best[rkey] || 0)) { best[rkey] = score; ghost[rkey] = times; }
+    // The last runs, so the ghost can be this week's best or the last run (GAM-7).
+    recent[rkey] = [...(recent[rkey] || []), { at, score, times }].slice(-SPRINT_RECENT);
     const dd = { ...(days[deck] || {}) };
     dd[day] = Math.max(dd[day] || 0, score);
     days[deck] = Object.fromEntries(Object.entries(dd).sort().slice(-60));
@@ -17811,7 +17954,39 @@ function sprintRecord(state = {}, { deck, mode, score, misses, times, speed = {}
   Object.entries(speed).forEach(([k, v]) => { delete merged[k]; merged[k] = v; });
   const cap = SPRINT_SPEED_CAP[deck] || SPRINT_SPEED_CAP_DEFAULT;
   const speeds = { ...(state.speeds || {}), [key]: Object.fromEntries(Object.entries(merged).slice(-cap)) };
-  return { ...state, best, ghost, [dayField]: days, fluent, speeds, runs: (state.runs || 0) + 1 };
+  return { ...state, best, ghost, recent, [dayField]: days, fluent, speeds, runs: (state.runs || 0) + 1 };
+}
+/*
+ * Which ghost to race (GAM-7): the all-time best, this week's best or the last run. Once the
+ * all-time ghost has gone unbeaten for 5 runs, it defaults to this week's best.
+ */
+const SPRINT_GHOSTS = [["best", "All-time"], ["week", "This week"], ["last", "Last run"]];
+function sprintGhost(sprint = {}, rkey, pick = null, now = Date.now()) {
+  const all = { score: sprint.best?.[rkey] || 0, times: sprint.ghost?.[rkey] || [] };
+  const runs = sprint.recent?.[rkey] || [];
+  const week = runs.filter((r) => now - r.at < 7 * DAY).reduce((a, r) => (r.score > (a?.score ?? -1) ? r : a), null);
+  const last = runs[runs.length - 1] || null;
+  const stale = runs.length >= 5 && runs.slice(-5).every((r) => r.score < all.score);
+  const choice = pick || (stale && week ? "week" : "best");
+  const g = choice === "week" ? week : choice === "last" ? last : all;
+  return { choice, stale, score: g?.score || 0, times: g?.times || [] };
+}
+
+/** Three chips to choose the ghost (GAM-7). A stale all-time ghost says so. */
+function GhostPicker({ ghost, onPick }) {
+  if (!ghost) return null;
+  return (
+    <div className="mt-3" data-ghost-picker={ghost.choice}>
+      <div className="text-xs font-semibold text-slate-400">Race against</div>
+      <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label="Ghost to race">
+        {SPRINT_GHOSTS.map(([id, label]) => <Chip key={id} active={ghost.choice === id} onClick={() => onPick(id)}>{label}</Chip>)}
+      </div>
+      <div className="mt-1 text-xs text-slate-400">
+        {ghost.score ? <>Ghost: <b className="text-slate-200">{ghost.score}</b></> : "No run to race yet."}
+        {ghost.stale && ghost.choice === "week" ? " The all-time ghost has won 5 runs in a row, so you race this week's best." : ""}
+      </div>
+    </div>
+  );
 }
 
 /** Best per day. Green only on a fluent day (the days that move the ladder); Say-it bests are outlines (INS-7). */
@@ -17819,7 +17994,10 @@ function SprintChart({ days = {}, sayDays = {}, fluent = [], target }) {
   const list = [];
   for (let i = 13; i >= 0; i -= 1) { const k = todayKey(Date.now() - i * DAY); list.push([k, days[k] || 0, sayDays[k] || 0]); }
   const fl = new Set(fluent);
-  const max = Math.max(target, ...list.map((x) => Math.max(x[1], x[2]))) * 1.25;
+  // The best of the last four weeks, as a line to beat (GAM-7).
+  const since = todayKey(Date.now() - 27 * DAY);
+  const month = Math.max(0, ...Object.entries(days).filter(([k]) => k >= since).map(([, v]) => v || 0));
+  const max = Math.max(target, month, ...list.map((x) => Math.max(x[1], x[2]))) * 1.25;
   const W = 280, H = 90;
   const bw = W / list.length;
   const y = (v) => H - (v / max) * H;
@@ -17827,6 +18005,12 @@ function SprintChart({ days = {}, sayDays = {}, fluent = [], target }) {
     <svg viewBox={`0 0 ${W} ${H + 14}`} className="w-full" role="img" aria-label="Best score per day, last 14 days" data-sprint-chart>
       <line x1="0" x2={W} y1={y(target)} y2={y(target)} stroke={COLORS.gold} strokeDasharray="4 3" strokeWidth="1" />
       <text x={W} y={y(target) - 3} textAnchor="end" fontSize="8" fill={COLORS.gold}>fluent {target}</text>
+      {month > 0 && month !== target && (
+        <g data-month-best={month}>
+          <line x1="0" x2={W} y1={y(month)} y2={y(month)} stroke="rgb(var(--sk-slate-400))" strokeDasharray="1.5 2.5" strokeWidth="1" />
+          <text x="0" y={y(month) - 3} fontSize="8" fill="rgb(var(--sk-slate-300))">4-week best {month}</text>
+        </g>
+      )}
       {list.map(([k, v, sv], i) => (
         <g key={k}>
           {sv > 0 && <rect x={i * bw + 2.5} y={y(sv)} width={bw - 5} height={H - y(sv)} rx="2" fill="none" stroke="rgb(var(--sk-slate-400))" strokeWidth="1" strokeDasharray="2 1.5" data-say-bar />}
@@ -17875,7 +18059,11 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
   const timers = usePrefs().timers || "normal";
   const runSecs = timerSeconds(SPRINT_SECONDS, timers);
   const left = Math.max(0, runSecs - elapsed);
-  const ghostTimes = timers === "normal" ? sprint.ghost?.[`${deck?.id}:${mode}`] || [] : [];
+  // Hard mode keeps its own record, and the ghost can be this week's best or the last run (GAM-7).
+  const [ghostPick, setGhostPick] = useState(null);
+  const rkey = sprintRecordKey(deck?.id, mode, hard);
+  const ghost = sprintGhost(sprint, rkey, ghostPick);
+  const ghostTimes = timers === "normal" ? ghost.times : [];
   const ghostCount = ghostTimes.filter((t) => t <= elapsed).length;
   useEffect(() => {
     if (!run) return undefined;
@@ -17912,10 +18100,12 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
   const finish = (r) => {
     clearTimeout(playTimer.current);
     getAudio().stopAll();
-    const res = { deck: deck.id, mode, score: r.score, misses: r.misses, times: r.times, speed: r.speed, target: deck.target, bestCombo: r.bestCombo, hard, timed: timers === "normal", timers, prevBest: sprint.best?.[`${deck.id}:${mode}`] || 0, missed: r.missed || [], keys: deck.items.map((x) => x.key) };
+    const res = { deck: deck.id, mode, score: r.score, misses: r.misses, times: r.times, speed: r.speed, target: deck.target, bestCombo: r.bestCombo, hard, timed: timers === "normal", timers, prevBest: sprint.best?.[rkey] || 0, missed: r.missed || [], keys: deck.items.map((x) => x.key) };
     setResult(res);
     setRun(null);
     setDrills?.((d) => ({ ...d, [sKey]: sprintRecord(d[sKey] || {}, res) }));
+    // A new record is worth a moment, not just a line of text (GAM-7).
+    if (res.timed && res.prevBest > 0 && res.score > res.prevBest) celebrate({ kind: "record", label: hard ? "New hard-mode record" : "New sprint record", title: `${deck.label} · ${res.score}${mode === "say" ? " said" : "/min"}`, sub: `${res.score - res.prevBest} more than before · best combo ${r.bestCombo}` });
     logActivity?.({ sprint: 1, drills: 1 });
   };
   useEffect(() => { if (run && left <= 0) finish(run); }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -17978,7 +18168,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     const audio = (key, text) => sprintHearAudio(deck.items.find((x) => x.key === key && x.text === text) || deck.items.find((x) => x.key === key) || { text });
     getAudio().speakSequence([{ th: audio(m.picked, m.pickedText), synth: true }, { th: audio(m.heard, m.heardText), synth: true }], 500);
   };
-  const textSize = (t) => (hard ? "text-5xl" : [...t].length > 4 ? "text-6xl" : "text-8xl");
+  const textSize = (t) => (hard ? "text-5xl" : [...t].length > 7 ? "text-5xl" : [...t].length > 4 ? "text-6xl" : "text-8xl");
   return (
     <div className="space-y-4" data-sprint>
       {result && !run && (
@@ -18025,7 +18215,8 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
         <Card className="p-4" data-sprint-session>
           <div className="text-xs font-bold uppercase tracking-widest text-amber-300">One-minute sprint · {deck.label}</div>
           <p className="mt-1 text-sm text-slate-300">{deck.blurb}. Fluent is {deck.target} a minute with {SPRINT_MAX_MISSES} or fewer misses ({Math.min((sprint.fluent?.[deck.id] || []).length, SPRINT_FLUENT_DAYS)} of {SPRINT_FLUENT_DAYS} days). A miss costs {SPRINT_PENALTY} seconds.</p>
-          <div className="mt-1 text-sm text-slate-300">Best: <b className="text-white">{sprint.best?.[`${deck.id}:${mode}`] || 0}</b></div>
+          <div className="mt-1 text-sm text-slate-300">Best: <b className="text-white">{sprint.best?.[rkey] || 0}</b></div>
+          <GhostPicker ghost={ghost} onPick={setGhostPick} />
           <button type="button" onClick={start} data-sprint-start className="mt-3 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Start: {deck.label}</button>
           <button type="button" data-tool-change onClick={() => setShowAll(true)} className="mt-2 min-h-11 w-full text-sm text-slate-300 underline">Change deck or mode</button>
         </Card>
@@ -18034,28 +18225,34 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
         <Card className="p-4">
           <div className="text-xs font-bold uppercase tracking-widest text-amber-300">One-minute sprint</div>
           <p className="mt-1 text-sm text-slate-300">As many as you can in a minute. A miss costs {SPRINT_PENALTY} seconds. Fluent means reaching the deck's mark with {SPRINT_MAX_MISSES} or fewer misses; do it on {SPRINT_FLUENT_DAYS} days and the next deck opens.</p>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5" data-sprint-decks>
-            {decks.map((d) => {
-              const isOpen = open.has(d.id);
-              const fl = (sprint.fluent?.[d.id] || []).length;
-              return (
-                <button key={d.id} type="button" disabled={!isOpen} onClick={() => setDeckId(d.id)} data-deck={d.id}
-                  className={`rounded-xl border px-2 py-2 text-left text-xs ${deck.id === d.id ? "border-amber-400 bg-amber-500/15" : "border-white/10 bg-white/[0.03]"} ${isOpen ? "" : "opacity-40"}`}>
-                  <div className="font-bold text-white">{isOpen ? null : <Lock size={11} className="mr-1 inline" />}{d.label}</div>
-                  <div className="text-slate-400">{d.blurb}</div>
-                  <div className="mt-0.5 text-[0.625rem] text-slate-400">Fluent {d.target}/min · {Math.min(fl, SPRINT_FLUENT_DAYS)}/{SPRINT_FLUENT_DAYS} days</div>
-                </button>
-              );
-            })}
-          </div>
+          {[decks.filter((d) => !d.side), decks.filter((d) => d.side)].filter((g) => g.length).map((group, gi) => (
+            <div key={gi}>
+              {gi === 1 && <div className="mt-3 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">Real world · open when Letters is fluent</div>}
+              <div className={`${gi ? "mt-1 sm:grid-cols-3" : "mt-3 sm:grid-cols-5"} grid grid-cols-2 gap-2`} data-sprint-decks={gi ? "side" : "ladder"}>
+                {group.map((d) => {
+                  const isOpen = open.has(d.id);
+                  const fl = (sprint.fluent?.[d.id] || []).length;
+                  return (
+                    <button key={d.id} type="button" disabled={!isOpen} onClick={() => setDeckId(d.id)} data-deck={d.id}
+                      className={`rounded-xl border px-2 py-2 text-left text-xs ${deck.id === d.id ? "border-amber-400 bg-amber-500/15" : "border-white/10 bg-white/[0.03]"} ${isOpen ? "" : "opacity-40"}`}>
+                      <div className="font-bold text-white">{isOpen ? null : <Lock size={11} className="mr-1 inline" />}{d.label}</div>
+                      <div className="text-slate-400">{d.blurb}</div>
+                      <div className="mt-0.5 text-[0.625rem] text-slate-400">{isOpen || d.ready ? `Fluent ${d.target}/min · ${Math.min(fl, SPRINT_FLUENT_DAYS)}/${SPRINT_FLUENT_DAYS} days` : d.id === "numbers" ? "Opens with the Thai digits" : "Opens with more letters"}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
           <div className="mt-3 flex flex-wrap gap-2 text-xs">
             {SPRINT_MODES.map((m) => <Chip key={m.id} active={mode === m.id} onClick={() => setMode(m.id)}>{m.label} · {m.note}</Chip>)}
             <Chip active={hard} onClick={() => setHard(!hard)}>{hard ? "Hard mode on: fonts, small, flash" : "Hard mode off"}</Chip>
           </div>
           <div className="mt-3 flex items-center gap-3 text-sm text-slate-300">
-            <span>Best: <b className="text-white">{sprint.best?.[`${deck.id}:${mode}`] || 0}</b></span>
+            <span>Best{hard ? " in hard mode" : ""}: <b className="text-white">{sprint.best?.[rkey] || 0}</b></span>
             {mode === "say" && <span className="text-xs text-slate-400">Say-it runs don't count toward fluent days.</span>}
           </div>
+          <GhostPicker ghost={ghost} onPick={setGhostPick} />
           <button type="button" onClick={start} data-sprint-start className="mt-3 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Start: {deck.label}</button>
         </Card>
       )}
@@ -18078,7 +18275,8 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
             {mode === "hear" ? (
               <button type="button" onClick={() => play(run.item, heardStart(run.card))} data-sprint-replay className={`flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-black ${!run.shownAt && !run.picked && now - run.cueAt > 1200 ? "motion-safe:animate-pulse ring-4 ring-amber-300/60" : ""}`} aria-label={!run.shownAt && now - run.cueAt > 1200 ? "No sound yet: tap to play" : "Play again"}><Volume2 size={32} /></button>
             ) : (
-              <span className={`sk-prompt ${textSize(run.item.text)} leading-[1.5] text-white ${hidden ? "opacity-0" : ""}`} lang={script} translate="no" style={{ fontFamily: hard ? sprintFace(face, script) : FONT_STACKS.loop[script] }} data-sprint-text>{run.item.text}</span>
+              <span className={`sk-prompt ${textSize(run.item.text)} leading-[1.5] ${run.item.card ? "rounded-2xl px-5 py-1 shadow-lg" : "text-white"} ${hidden ? "opacity-0" : ""}`} lang={script} translate="no"
+                style={{ fontFamily: hard ? sprintFace(face, script) : run.item.face || FONT_STACKS.loop[script], ...(run.item.card ? { background: run.item.card, color: run.item.ink } : {}) }} data-sprint-text data-sign-card={run.item.card ? "" : undefined}>{run.item.text}</span>
             )}
           </div>
           {mode === "say" ? (
@@ -18182,11 +18380,48 @@ function passportStamp(test, answers) {
   return { acc, median: Math.round(med * 10) / 10, right, total: answers.length, stamp: acc >= PASSPORT_PASS ? (med <= t.fast ? "gold" : "silver") : null };
 }
 const STAMP_RANK = { gold: 2, silver: 1 };
-function passportRecord(state = {}, test, res, day = todayKey()) {
-  const cur = state[test] || {};
-  const better = (STAMP_RANK[res.stamp] || 0) > (STAMP_RANK[cur.stamp] || 0);
-  return { ...state, [test]: { stamp: better ? res.stamp : cur.stamp || null, stampDay: better ? day : cur.stampDay, last: { ...res, day }, tries: (cur.tries || 0) + 1 } };
+/*
+ * How much a test covers (GAM-10): `pool` is what you have met, `full` the whole set. A stamp
+ * keeps the pool it was earned on, so a gold on 8 consonants reads "gold · 8/42", and goes stale
+ * once the pool has grown by a quarter.
+ */
+let passportFullCache = null;
+function passportPool(test, srs = {}, sandbox = false) {
+  const count = (s, sb) => {
+    if (test === "consonants" || test === "vowels") return sprintDecks(s, sb).find((x) => x.id === (test === "consonants" ? "letters" : "vowels")).items.length;
+    return decodeKit(s, sb).cons.length;
+  };
+  passportFullCache = passportFullCache || {};
+  if (passportFullCache[test] == null) passportFullCache[test] = count({}, true);
+  return { pool: count(srs, sandbox), full: passportFullCache[test] };
 }
+const PASSPORT_STALE = 1.25;
+/** Whether a stamp should be earned again: the pool grew by a quarter since. Old stamps without a pool guess it from the test size. */
+function passportStale(rec, pool) {
+  if (!rec?.stamp || !pool) return { stale: false, gained: 0, was: null };
+  const was = rec.pool ?? (rec.last?.total && rec.last.total < PASSPORT_SIZE ? rec.last.total : null);
+  if (was == null) return { stale: false, gained: 0, was };
+  const gained = Math.max(0, pool.pool - was);
+  return { stale: gained > 0 && pool.pool >= was * PASSPORT_STALE, gained, was };
+}
+/** A gold earned on every item of the test: the Full passport seal. */
+const passportFull = (rec) => rec?.stamp === "gold" && rec.full > 0 && rec.pool >= rec.full;
+/**
+ * Fold a finished test into the passport. A better stamp replaces the old one; so does any stamp
+ * on a pool at least as big when the old one is stale or the same colour (it refreshes the count).
+ */
+function passportRecord(state = {}, test, res, day = todayKey(), pool = null) {
+  const cur = state[test] || {};
+  const rank = STAMP_RANK[res.stamp] || 0;
+  const was = STAMP_RANK[cur.stamp] || 0;
+  const bigger = !pool || pool.pool >= (cur.pool || 0);
+  const replace = rank > was || (rank > 0 && bigger && (rank === was || passportStale(cur, pool).stale));
+  const keep = replace ? { stamp: res.stamp, stampDay: day, ...(pool ? { pool: pool.pool, full: pool.full } : {}) } : { stamp: cur.stamp || null, stampDay: cur.stampDay, ...(cur.pool != null ? { pool: cur.pool, full: cur.full } : {}) };
+  return { ...state, [test]: { ...keep, ...(cur.sealDay ? { sealDay: cur.sealDay } : {}), ...(replace && passportFull({ ...keep }) && !cur.sealDay ? { sealDay: day } : {}), last: { ...res, day, ...(pool ? { pool: pool.pool } : {}) }, tries: (cur.tries || 0) + 1 } };
+}
+
+/** What a test counts: letters for consonants, vowels for vowels, consonants you can sound out for tones and reading. */
+const passportNoun = (test) => (test === "vowels" ? "vowels" : test === "consonants" ? "letters" : "consonants");
 
 function StampBadge({ stamp, size = 16 }) {
   const c = stamp === "gold" ? COLORS.gold : stamp === "silver" ? "#CBD5E1" : "#475569";
@@ -18202,6 +18437,8 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
   const pause = useRef(null);
   useEffect(() => () => clearTimeout(pause.current), []);
   const say = (t) => getAudio().speakHumanVoice(t);
+  // What each open test covers (GAM-10); null while it can't be taken.
+  const pools = useMemo(() => Object.fromEntries(PASSPORT_TESTS.map((t) => [t.id, passportReady(t.id, srs, sandbox) ? passportPool(t.id, srs, sandbox) : null])), [srs, sandbox]);
   if (mode === "lo") return <LetterLock icon={Stamp} title="Script passport" sub="Thai only for now" color="#F5A524" why="The passport tests Thai letters for now. Switch the course to Thai or Thai + Lao in Settings to take it." />;
   const start = (test) => {
     const qs = passportQuestions(test, srs, sandbox);
@@ -18239,9 +18476,13 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
   const done = (test, answers) => {
     const res = passportStamp(test, answers);
     const missed = answers.filter((a) => !a.ok);
-    setResult({ test, ...res, missed, prev: passport[test]?.stamp || null });
+    const pool = passportPool(test, srs, sandbox);
+    const nextRec = passportRecord(passport, test, res, todayKey(), pool)[test];
+    setResult({ test, ...res, missed, prev: passport[test]?.stamp || null, pool, kept: nextRec });
     setRun(null);
-    setDrills?.((d) => ({ ...d, passport: passportRecord(d.passport || {}, test, res) }));
+    setDrills?.((d) => ({ ...d, passport: passportRecord(d.passport || {}, test, res, todayKey(), pool) }));
+    // A gold on every letter is a seal worth a moment (GAM-10).
+    if (nextRec.sealDay && !passport[test]?.sealDay) celebrate({ kind: "seal", label: "Full passport", title: `${testInfo(test).label}: all ${pool.full}`, sub: `Gold on every one, median ${res.median} s` });
     // Missed letter and vowel cards come due now; nothing else about their schedule changes.
     const ids = missed.map((a) => a.id).filter((id) => id && (srs[id]?.stage || 0) >= 1 && srs[id].stage < 5);
     // An item on the ladder re-runs its rung instead of climbing on the next right answer (BUGR-4).
@@ -18256,6 +18497,7 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
           <StampBadge stamp={result.stamp} size={44} />
           <div className="mt-2 text-xl font-black text-white">{testInfo(result.test).label}: {result.stamp === "gold" ? "gold stamp" : result.stamp === "silver" ? "silver stamp" : "not yet"}</div>
           <div className="mt-1 text-sm text-slate-300">{result.right} / {result.total} right ({Math.round(result.acc * 100)}%) · median {result.median} s per question</div>
+          {result.pool && <div className="mt-1 text-xs text-slate-400" data-passport-pool={`${result.pool.pool}/${result.pool.full}`}>Tested on the {result.pool.pool} of {result.pool.full} {passportNoun(result.test)} you've met.{result.kept?.stamp && result.kept.stamp !== result.stamp ? ` Your ${result.kept.stamp} stamp stays.` : ""}</div>}
           <p className="mt-1 text-xs text-slate-400">Silver: {Math.round(PASSPORT_PASS * 100)}% right. Gold: that, with a median under {testInfo(result.test).fast} s.</p>
           {result.missed.length > 0 && (
             <div className="mt-3 text-left">
@@ -18275,14 +18517,21 @@ function ScriptPassport({ mode, srs = {}, setSrs, sandbox = false, drills = {}, 
           <p className="mt-1 text-sm text-slate-300">Four tests that tell you whether you're really reading or just recognising. Silver for {Math.round(PASSPORT_PASS * 100)}% right; gold when you're also fast. Retake any time.</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             {PASSPORT_TESTS.map((t) => {
-              const ready = passportReady(t.id, srs, sandbox);
+              const pool = pools[t.id];
+              const ready = !!pool;
               const p = passport[t.id];
+              const st = passportStale(p, pool);
+              const seal = passportFull(p);
               return (
-                <button key={t.id} type="button" disabled={!ready} onClick={() => start(t.id)} data-passport-test={t.id}
-                  className={`rounded-2xl border p-3 text-left ${ready ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]" : "border-white/5 opacity-40"}`}>
-                  <div className="flex items-center justify-between"><span className="font-bold text-white">{t.label}</span><StampBadge stamp={p?.stamp} /></div>
+                <button key={t.id} type="button" disabled={!ready} onClick={() => start(t.id)} data-passport-test={t.id} data-passport-stale={st.stale ? st.gained : undefined} data-passport-seal={seal ? "" : undefined}
+                  className={`rounded-2xl border p-3 text-left ${seal ? "border-amber-400/60 bg-amber-500/10" : ready ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]" : "border-white/5 opacity-40"}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-white">{t.label}</span>
+                    <span className={`relative ${st.stale ? "opacity-50" : ""}`}><StampBadge stamp={p?.stamp} />{st.stale && <span className="absolute -right-1.5 -top-1.5 rounded-full bg-amber-500 px-1 text-[0.625rem] font-black leading-tight text-black" aria-hidden="true">+</span>}</span>
+                  </div>
                   <div className="text-xs text-slate-400">{t.sub}</div>
-                  <div className="mt-1 text-[0.6875rem] text-slate-400">{!ready ? "Opens with more letters" : p?.last ? `Last: ${Math.round(p.last.acc * 100)}% · ${p.last.median} s` : `Gold under ${t.fast} s`}</div>
+                  {p?.stamp && <div className="mt-1 text-[0.6875rem] font-semibold text-slate-300">{seal ? "Full passport" : `${p.stamp}${st.was != null ? ` · ${st.was}/${pool?.full ?? p.full ?? "?"}` : ""}`}</div>}
+                  <div className="mt-0.5 text-[0.6875rem] text-slate-400">{!ready ? "Opens with more letters" : st.stale ? `Re-stamp: ${st.gained} new ${passportNoun(t.id)}` : p?.last ? `Last: ${Math.round(p.last.acc * 100)}% · ${p.last.median} s` : `Gold under ${t.fast} s`}</div>
                 </button>
               );
             })}
@@ -21864,7 +22113,7 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "mekong") return <MekongPredictor mode={mode} font={font} bridge={bridge} setBridge={setBridge} sched={bridgeSched} setSched={setBridgeSched} logActivity={logActivity} srs={srs} sandbox={sandbox} introSeen={prefs.mekongIntro} onIntroSeen={() => setPrefs((p) => ({ ...p, mekongIntro: true }))} />;
     if (kind === "sprint") return <OneMinuteSprint mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} session={session} />;
     if (kind === "decode") return <SoundItOut mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} session={session} />;
-    if (kind === "sign") return <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} kept={decoderSaved} />;
+    if (kind === "sign") return <StreetReader mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} kept={decoderSaved} setLibrary={setLibrary} />;
     if (kind === "story") return <LanternLibrary mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} onStamp={stampAlbum} lessonGate={lessonGate} pinned={prefs.pinnedLessons || EMPTY_LIST} onPin={pinLesson} saved={decoderSaved} setSaved={setDecoderSaved} />;
     return null;
   };
@@ -22082,7 +22331,7 @@ function SuvarnaKaniApp({ boot }) {
 
       <main className="mx-auto max-w-6xl px-4 py-5">
         {["today", "learn", "me"].includes(tab) && (
-          <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} lookups={library.lookups || EMPTY_MAP} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} shadowBase={shadow.base} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
+          <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} lookups={library.lookups || EMPTY_MAP} library={library} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} shadowBase={shadow.base} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
             comeback={marks.comeback || null} setComeback={(c) => setMarks((m) => ({ ...m, comeback: c }))} welcomeBack={marks.welcomeBack || null}
             onWelcomeBack={(choice, since) => { if (choice === "spread") { shiftAway(since, Date.now()); setMarks((m) => ({ ...m, comeback: null, welcomeBack: todayKey() })); } else setMarks((m) => ({ ...m, welcomeBack: todayKey() })); }}
             renderTool={renderTool} backup={backupNote} setDrills={setDrills} onGoLearn={goLearn} learnPart={learnPart} setLearnPart={setLearnPart} bestStreak={Math.max(marks.bestStreak || 0, computeStreak(log))} mend={mend} onMend={useMend} />
@@ -22156,7 +22405,7 @@ function SuvarnaKaniApp({ boot }) {
             {readTab === "decoder" && <Decoder srs={srs} initialText={sharedText} onInspect={setInspect} saved={decoderSaved} setSaved={setDecoderSaved} />}
             {readTab === "library" && <LanternLibrary key={readStart || "list"} mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} startId={readStart} onStamp={stampAlbum} lessonGate={lessonGate} pinned={prefs.pinnedLessons || EMPTY_LIST} onPin={pinLesson} saved={decoderSaved} setSaved={setDecoderSaved} />}
             {readTab === "street" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Street Reader" level={STREET_LEVEL} />}
-            {readTab === "street" && levelsOpen.has(STREET_LEVEL) && <StreetReader key={readStart || "first"} mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} startId={readStart} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} kept={decoderSaved} />}
+            {readTab === "street" && levelsOpen.has(STREET_LEVEL) && <StreetReader key={readStart || "first"} mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} startId={readStart} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} kept={decoderSaved} setLibrary={setLibrary} />}
           </>
         )}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-4 text-xs text-slate-400">
@@ -22220,4 +22469,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { TRACE_SIZE, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { TRACE_SIZE, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
