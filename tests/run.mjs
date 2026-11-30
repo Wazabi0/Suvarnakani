@@ -2067,7 +2067,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   // Every key the app logs is a study key or a known sub-count.
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
   const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
-  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight"]);
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone"]);
   for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
   // 400 days in a row: the log compacts old days, and the streak keeps counting.
   let log = {};
@@ -3107,6 +3107,50 @@ for (const mode of ["th", "lo"]) {
   check(fakeButtons.every((t) => /tabIndex=\{0\}/.test(t) && /onKeyDown=/.test(t)), "every role=button can be reached and pressed from a keyboard");
 }
 
+// Wave 4, PR 11 (0.74): best streak, mends, weekly lamps, what moved up (G8).
+{
+  const now = new Date(2026, 10, 30, 12).getTime(); // a Monday
+  const k = (n) => T.todayKey(T.calendarDay(now, -n));
+  const days = (from, to, extra = {}) => Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [k(from + i), { reviews: 5, ...extra }]));
+  // Best streak: the longest run in the log, even after it broke.
+  const log = { ...days(1, 3), ...days(10, 49) }; // 40 days, a gap, then 3
+  eq(T.longestStreak(log), 40, "the best streak is the longest run, after it broke");
+  eq(T.computeStreak(log, now, null), 3, "the current streak is only the new run");
+  eq(T.longestStreak({}), 0, "no log, no best streak");
+  // Mends: one per 30 study days, at most 2 kept.
+  eq(T.earnMends(undefined, 29), { n: 0, earned: 0 }, "no mend before 30 study days");
+  eq(T.earnMends({ n: 0, earned: 0 }, 30).n, 1, "a mend at 30 study days");
+  eq(T.earnMends({ n: 2, earned: 2 }, 95), { n: 2, earned: 3 }, "never more than two kept");
+  const had = { n: 1, earned: 1 };
+  check(T.earnMends(had, 45) === had, "nothing changes between mends");
+  // A two-day break after a 20-day run can be mended; a one-day break is the free rest day.
+  const broke = days(3, 22);
+  const offer = T.mendOffer(broke, now, null);
+  check(offer && offer.days.length === 2 && offer.days[0] === k(2) && offer.days[1] === k(1), "the two missed days are offered, oldest first");
+  eq(offer?.streak, 20, "a mend gives the 20-day run back");
+  eq(offer?.before, 0, "without it the streak is 0");
+  eq(T.mendOffer(days(2, 21), now, null), null, "one missed day is already the free rest day");
+  eq(T.mendOffer(days(5, 30), now, null), null, "four missed days can't be mended");
+  eq(T.mendOffer(days(3, 6), now, null), null, "a run under a week isn't offered a mend");
+  const mended = { ...broke, ...Object.fromEntries(offer.days.map((d) => [d, { rest: 1 }])) };
+  eq(T.computeStreak(mended, now, null), 20, "mended days count as rest");
+  eq(T.dayNames(["2026-11-28", "2026-11-29"]), "Sat and Sun", "mended days are named");
+  // Weekly lamps: Monday to Sunday, lit by a full plan.
+  const wed = new Date(2026, 11, 2, 12).getTime();
+  const wk = T.weekLamps({ "2026-11-30": { reviews: 3, planDone: 1 }, "2026-12-01": { reviews: 2 } }, wed);
+  eq(wk.days.map((d) => (d.done ? "L" : d.active ? "d" : d.future ? "f" : ".")).join(""), "Ld.ffff", "lit Monday, dim Tuesday, Wednesday today, the rest ahead");
+  eq(wk.week, "2026-11-30", "the week starts on Monday");
+  const full = (mon) => Object.fromEntries([0, 1, 2, 3, 4].map((i) => [T.todayKey(T.calendarDay(mon, i)), { reviews: 1, planDone: 1 }]));
+  const twoWeeks = { ...full(new Date(2026, 10, 23, 12).getTime()), ...full(new Date(2026, 10, 30, 12).getTime()) };
+  eq(T.weeksAtGoal(twoWeeks, 5, new Date(2026, 11, 6, 12).getTime()), 2, "two weeks in a row at five full days");
+  eq(T.weeksAtGoal(twoWeeks, 6, new Date(2026, 11, 6, 12).getTime()), 0, "not at a goal of six");
+  // Milestones each have a title, and the goal is kept in range.
+  check(T.STREAK_MILESTONES.every((n) => T.STREAK_TITLES[n]), "every streak milestone has its own title");
+  eq(new Set(Object.values(T.STREAK_TITLES)).size, Object.keys(T.STREAK_TITLES).length, "no two milestones share a title");
+  eq(T.loadPrefs({ weeklyGoal: 12 }).weeklyGoal, 7, "the weekly goal is at most 7");
+  eq(T.loadPrefs({ weeklyGoal: "x" }).weeklyGoal, 5, "a broken weekly goal falls back to 5");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
@@ -3191,6 +3235,11 @@ export const render = () => renderToString(React.createElement(App));`);
   const allTrials = Object.fromEntries(T.COURSE_LEVELS.map((l) => [`th:${l.n}`, { passed: true, at: Date.now() - 86400000 }]));
   check(/data-plant-nudge/.test(page({ tab: "today", srs: learned, trials: allTrials, garden: [] })), "Today asks to plant a bed when lessons run out");
   check(!/data-plant-nudge/.test(page({ tab: "today", srs: learned, trials: allTrials, garden: T.GARDEN_BEDS.map((b) => b.id) })), "no plant nudge once every bed is planted");
+  // A broken run with a mend in hand shows the offer on Today; the week's lamps are on the session card (G8).
+  const runDays = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [T.todayKey(T.calendarDay(Date.now(), -(i + 3))), { reviews: 4 }]));
+  check(/data-mend-use/.test(page({ tab: "today", log: runDays, marks: { mends: { n: 1, earned: 1 } } })), "Today offers a mend for a broken run");
+  check(!/data-mend-use/.test(page({ tab: "today", log: runDays, marks: { mends: { n: 0, earned: 1 } } })), "no mend offer without a mend");
+  check(/data-week-lamps/.test(page({ tab: "today", log: runDays })), "the session card shows the week's lamps");
   console.log(`  screens rendered: ${rendered}`);
   globalThis.window = saved.window;
   globalThis.speechSynthesis = saved.speechSynthesis;

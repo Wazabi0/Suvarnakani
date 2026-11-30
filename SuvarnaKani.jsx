@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.73.0";
+const APP_VERSION = "0.74.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -4149,7 +4149,7 @@ function useWakeLock(active) {
 /* ---------------------------------------------------------------------------
  * Preferences shared by many screens.
  * ------------------------------------------------------------------------- */
-const DEFAULT_PREFS = { particle: "male", particleSet: false, textSize: 100, haptics: true, roman: "learner", tint: true, randomFonts: false, theme: "system", trueBlack: false, mekongIntro: false, production: false, voiceGender: "auto", voiceTh: "", voiceLo: "", speakerVoices: true, pitchNumbers: false, toolsSeen: {}, vacation: null, placementAsk: false, nativeVoices: false, hearIt: true, scriptFirst: false, tonePrimerSeen: false, backupAt: null, backupSnooze: null, penOnly: false, tonePatterns: false, timers: "normal" };
+const DEFAULT_PREFS = { particle: "male", particleSet: false, textSize: 100, haptics: true, roman: "learner", tint: true, randomFonts: false, theme: "system", trueBlack: false, mekongIntro: false, production: false, voiceGender: "auto", voiceTh: "", voiceLo: "", speakerVoices: true, pitchNumbers: false, toolsSeen: {}, vacation: null, placementAsk: false, nativeVoices: false, hearIt: true, scriptFirst: false, tonePrimerSeen: false, backupAt: null, backupSnooze: null, penOnly: false, tonePatterns: false, timers: "normal", weeklyGoal: 5 };
 const PrefsContext = React.createContext(DEFAULT_PREFS);
 /** Saved prefs over the defaults. 0.28.1 made ครับ the default: saves from before then hold "unset" only because nobody had picked yet. */
 function loadPrefs(saved) {
@@ -4158,6 +4158,7 @@ function loadPrefs(saved) {
   // 0.44.4: Josh asked for the app's own voice everywhere, so native recordings go off once for every save.
   if (!p.nativeOff) { p.nativeVoices = false; p.nativeOff = true; }
   if (!["normal", "relaxed", "off"].includes(p.timers)) p.timers = "normal";
+  p.weeklyGoal = Math.min(7, Math.max(4, Math.round(Number(p.weeklyGoal)) || 5));
   return p;
 }
 const usePrefs = () => React.useContext(PrefsContext);
@@ -4205,6 +4206,15 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.74.0", title: "Lamps that last", points: [
+    "Your best streak is kept and shown on Me, so a broken chain no longer wipes out the record.",
+    "Mends: you earn one for every 30 study days (keep up to 2). When a run of a week or more breaks for 1 to 3 days, Today offers to count those days as rest.",
+    "Weekly lamps on Today: a day's lamp lights when you finish its whole plan. Reach your goal (5 days, or 4 to 7 in Settings) to light the week. While the streak is at 0, the header shows the week instead.",
+    "Every streak milestone has its own title, from a week of lamps to a year by lamplight.",
+    "Reviews end with what moved up: each item that climbed a stage, with its new stage, and how many went back on the ladder.",
+    "The session's finish screen shows how many items moved up and reached Novice Monk today, and where your level stands.",
+    "Celebrations queue up instead of replacing each other, so a level opening and a streak milestone on the same answer both show.",
+  ] },
   { v: "0.73.0", title: "Easier to see, hear and find", points: [
     "Learn is three parts: Path (your level, lessons and reviews), Garden and Decks. The course map button opens on the level you're at.",
     "Today says when to plant your next Word Garden bed, so new words keep coming.",
@@ -5118,10 +5128,15 @@ const STREAK_MILESTONES = [3, 7, 14, 30, 60, 100, 200, 365, 500, 730, 1000];
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 function MomentLayer() {
-  const [m, setM] = useState(null);
+  // A queue, so two moments in one commit (a level opening and a streak milestone) both show (GAM-12).
+  const [queue, setQueue] = useState([]);
+  const m = queue[0] || null;
+  const setM = (v) => { if (v == null) setQueue((q) => q.slice(1)); };
   useEffect(() => {
+    let n = 0;
     const on = (next) => {
-      setM({ ...next, key: Date.now() });
+      n += 1;
+      setQueue((q) => [...q, { ...next, key: `${Date.now()}-${n}` }].slice(-5));
       announce([next.label, next.title, next.sub].filter(Boolean).join(". "));
       if (runtimePrefs.haptics && navigator.userActivation?.hasBeenActive !== false) { try { navigator.vibrate?.(MOMENT_HAPTICS[next.kind] || 20); } catch { /* not supported */ } }
     };
@@ -5132,7 +5147,7 @@ function MomentLayer() {
     if (!m) return undefined;
     const id = setTimeout(() => setM(null), reducedMotion() ? 2200 : 3200);
     return () => clearTimeout(id);
-  }, [m]);
+  }, [m?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!m) return null;
   return (
     <div key={m.key} data-moment={m.kind} className="sk-moment pointer-events-auto fixed inset-x-0 top-[18vh] z-[60] mx-auto flex w-[min(20rem,calc(100vw-2rem))] flex-col items-center rounded-3xl border border-amber-400/30 bg-sk-panel/95 px-5 pb-5 pt-4 text-center shadow-2xl backdrop-blur" style={{ animation: "sk-rise .35s ease-out both" }} onClick={() => setM(null)}>
@@ -5733,7 +5748,8 @@ const lawShift = (sched, since, now) => Object.fromEntries(Object.entries(sched)
  * What counts as studying (X11): one list for the streak, the Ledger and Today. A day with any of
  * these is a study day. `a` marks a studied day older than a year, kept small (see pruneLog).
  * Not counted: `secs` (time in the app), and sub-counts such as `reviewsRight`, `leech`, `trial`
- * and `lines` (sentence and pattern cards, already inside `reviews`).
+ * and `lines` (sentence and pattern cards, already inside `reviews`), `ups`/`monk`/`downs` (stage
+ * moves, GAM-6) and `planDone` (the whole plan done, GAM-11).
  */
 const ACTIVITY_KEYS = ["reviews", "lessons", "ear", "shadow", "traces", "bridge", "signs", "drills", "reads", "decode", "prod", "sprint", "a"];
 const dayActivity = (d) => (d ? ACTIVITY_KEYS.reduce((n, k) => n + (Number(d[k]) || 0), 0) : 0);
@@ -5763,6 +5779,76 @@ function computeStreak(log, now = Date.now(), vacationSince = runtimePrefs.vacat
   }
   return streak;
 }
+
+/** The longest run of study days in the log, by the streak's own rest-day rules (GAM-5). */
+function longestStreak(log = {}) {
+  const keys = Object.keys(log).filter((k) => /^\d{4}-\d\d-\d\d$/.test(k) && isStudyDay(log[k])).sort();
+  let best = 0;
+  keys.forEach((k, i) => {
+    // Only the last day of each run can end the longest one.
+    const [y, m, d] = k.split("-").map(Number);
+    const noon = new Date(y, m - 1, d, 12).getTime();
+    if (keys[i + 1] === todayKey(calendarDay(noon, 1))) return;
+    best = Math.max(best, computeStreak(log, noon, null));
+  });
+  return best;
+}
+
+/* Mends (GAM-5): one is earned for every 30 study days, and at most 2 are kept. A mend turns
+ * the 1 to 3 days that broke a run of a week or more into rest days. */
+const MEND_EVERY = 30;
+const MEND_CAP = 2;
+function earnMends(m = {}, studyDays = 0) {
+  const earned = Math.floor(studyDays / MEND_EVERY);
+  const had = m?.earned ?? 0;
+  if (earned <= had && m?.earned != null) return m;
+  return { ...(m || {}), n: Math.min(MEND_CAP, (m?.n || 0) + Math.max(0, earned - had)), earned: Math.max(earned, had) };
+}
+/** The missed days just before today that a mend would bridge, and the streak it would give back. */
+function mendOffer(log = {}, now = Date.now(), vacationSince = null) {
+  const gap = [];
+  for (let n = 1; n <= 4; n += 1) {
+    const k = todayKey(calendarDay(now, -n));
+    if (isStudyDay(log[k]) || log[k]?.rest) break;
+    gap.push(k);
+  }
+  if (!gap.length || gap.length > 3) return null;
+  const before = computeStreak(log, now, vacationSince);
+  const mended = { ...log };
+  gap.forEach((k) => { mended[k] = { ...(log[k] || {}), rest: 1 }; });
+  const after = computeStreak(mended, now, vacationSince);
+  if (after < 7 || after <= before) return null;
+  return { days: gap.reverse(), streak: after, before };
+}
+/** Short labels for the mended days: "Sat and Sun". */
+const dayNames = (keys) => {
+  const names = keys.map((k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d, 12).toLocaleDateString("en-GB", { weekday: "short" }); });
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] || "";
+};
+
+/* Weekly lamps (GAM-11): a gentler goal than the daily chain. A day lights its lamp when the whole
+ * plan is done (`planDone`); any study shows it dim. */
+const WEEK_GOAL_DEFAULT = 5;
+function weekLamps(log = {}, now = Date.now()) {
+  const dow = (new Date(now).getDay() + 6) % 7; // Monday is 0
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const k = todayKey(calendarDay(now, i - dow));
+    return { key: k, done: !!log[k]?.planDone, active: isStudyDay(log[k]), future: i > dow, today: i === dow };
+  });
+  return { days, done: days.filter((d) => d.done).length, week: days[0].key };
+}
+/** Weeks in a row at the goal, counting this week once it's reached. */
+function weeksAtGoal(log = {}, goal = WEEK_GOAL_DEFAULT, now = Date.now()) {
+  let n = weekLamps(log, now).done >= goal ? 1 : 0;
+  for (let w = 1; w < 520; w += 1) {
+    if (weekLamps(log, calendarDay(now, -7 * w)).done >= goal) n += 1;
+    else break;
+  }
+  return n;
+}
+
+/** A title for each streak milestone (GAM-5). */
+const STREAK_TITLES = { 3: "Three lamps lit", 7: "A week of lamps", 14: "Two weeks of lamps", 30: "A month of lamps", 60: "Two months of lamps", 100: "A hundred lamps", 200: "Two hundred lamps", 365: "A year by lamplight", 500: "Five hundred lamps", 730: "Two years by lamplight", 1000: "A thousand lamps" };
 
 /**
  * The daily log keeps a full record for a year. Older studied days shrink to { a: 1 } (and rest
@@ -6147,7 +6233,7 @@ function PlanStep({ step, isNext, onRun }) {
 }
 
 /** Home screen (A2): the day's session in one button, with its steps as small chips. */
-function SessionCard({ plan, streak, started, onStart, onRunStep, onExtra, extraCount }) {
+function SessionCard({ plan, streak, started, onStart, onRunStep, onExtra, extraCount, week = null, weekGoal = WEEK_GOAL_DEFAULT }) {
   const { planned, total, doneMin, complete } = plan;
   return (
     <>
@@ -6184,6 +6270,20 @@ function SessionCard({ plan, streak, started, onStart, onRunStep, onExtra, extra
           </button>
         ))}
       </div>
+      {/* The week's lamps (GAM-11): lit for a full day, dim for any study. */}
+      {week && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/5 pt-3" data-week-lamps={week.done}>
+          <div className="flex items-end gap-1.5" role="img" aria-label={`${week.done} of ${weekGoal} full days this week`}>
+            {week.days.map((d, i) => (
+              <span key={d.key} className="flex flex-col items-center" data-lamp={d.done ? "lit" : d.active ? "dim" : "off"}>
+                <span className={d.done ? "" : d.active ? "opacity-70" : d.future ? "opacity-25" : "opacity-40"}><Lantern lit={d.done || d.active} size={d.today ? 22 : 18} /></span>
+                <span className={`text-[0.625rem] ${d.today ? "font-bold text-amber-300" : "text-slate-500"}`}>{"MTWTFSS"[i]}</span>
+              </span>
+            ))}
+          </div>
+          <span className="text-xs text-slate-400">{week.done >= weekGoal ? `This week's lamps are lit: ${week.done} full days` : `${week.done} of ${weekGoal} full days this week`}{streak > 0 ? ` · ${streak}-day streak` : ""}</span>
+        </div>
+      )}
     </Card>
     </>
   );
@@ -6218,7 +6318,7 @@ function FinishButton({ onClick, className, children }) {
   return <button type="button" onClick={onClick} className={className} data-finish={next ? "next" : "done"}>{next ? <>Next: {next} <ChevronRight size={15} className="inline" /></> : children}</button>;
 }
 
-function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak, tomorrow, letters, nextUp, nextReview, backup = null, toolsSeen = {}, onToolSeen, onSheetStep, goStep = null }) {
+function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak, tomorrow, letters, nextUp, nextReview, backup = null, toolsSeen = {}, onToolSeen, onSheetStep, goStep = null, levelLine = null }) {
   const [view, setView] = useState({ kind: "list" }); // list | tool
   useBackClose(open, onClose);
   // Android back inside a step goes to the step list first, like the "Steps" arrow (IA-4).
@@ -6303,11 +6403,13 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
                 ...(earPlanned ? [["Ear trials", String(today.ear || 0)]] : []),
                 ...(today.lines ? [["Sentences", `${today.lines} · ${Math.round(((today.linesRight || 0) / today.lines) * 100)}% right`]] : []),
                 ["Streak", `${streak} day${streak === 1 ? "" : "s"}`],
+                ...(today.ups ? [["Moved up", `${today.ups}${today.monk ? ` · ${today.monk} reached Novice Monk` : ""}`]] : []),
                 ...(letters && letters.total ? [["Consonants", letters.met > letters.done ? `${letters.met} met · ${letters.done} learned of ${letters.total}` : `${letters.done} learned of ${letters.total}`]] : []),
               ].map(([k, v]) => (
                 <div key={k} className="rounded-2xl bg-white/[0.04] p-3"><div className="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">{k}</div><div className="mt-0.5 font-bold text-white">{v}</div></div>
               ))}
             </div>
+            {levelLine && <p className="mt-3 text-sm font-semibold text-amber-200" data-session-level>{levelLine}</p>}
             {letters && letters.total > 0 && (
               <div className="relative mt-3 h-2 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
                 <div className="absolute inset-y-0 left-0 rounded-full bg-amber-400/35" style={{ width: `${((letters.met ?? letters.done) / letters.total) * 100}%` }} />
@@ -6341,8 +6443,10 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
 }
 
 /** Me tab: streak, recall, the week's forecast. Hidden numbers until there is something to count (D3). */
-function StatsCard({ srs, now, log, sentSrs = {}, prodSrs = {}, mode = "th" }) {
+function StatsCard({ srs, now, log, sentSrs = {}, prodSrs = {}, mode = "th", best = 0 }) {
   const streak = computeStreak(log);
+  const goal = usePrefs().weeklyGoal || WEEK_GOAL_DEFAULT;
+  const weeks = weeksAtGoal(log, goal, now);
   const acc = weekAccuracy(log);
   const started = Object.values(srs).some((x) => x?.stage > 0);
   const reads = Object.values(srs).reduce((a, x) => [a[0] + (x?.stats?.read?.[0] || 0), a[1] + (x?.stats?.read?.[1] || 0)], [0, 0]);
@@ -6354,6 +6458,14 @@ function StatsCard({ srs, now, log, sentSrs = {}, prodSrs = {}, mode = "th" }) {
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-400/90">Your progress</p>
         <div className="flex items-center gap-1.5 text-sm"><Flame size={16} className={streak ? "text-amber-400" : "text-slate-400"} /><span className="font-bold text-white">{streak}</span><span className="text-slate-400">day{streak === 1 ? "" : "s"} in a row</span></div>
       </div>
+      {/* The record never goes down (GAM-5), and the weekly goal is kinder than the chain (GAM-11). */}
+      {(best > 0 || weeks > 0) && (
+        <p className="mt-1 text-right text-xs text-slate-400" data-best-streak={best}>
+          {best > 0 && <>Best streak <b className="text-slate-200">{best}</b></>}
+          {best > 0 && weeks > 0 && " · "}
+          {weeks > 0 && <>{weeks} week{weeks === 1 ? "" : "s"} in a row at {goal} full days</>}
+        </p>
+      )}
       {started ? (
         <div className="mt-4 grid gap-4 sm:grid-cols-[1.4fr_1fr]">
           <div>
@@ -6836,7 +6948,7 @@ function lessonOrder({ course, srs = {}, mode = "th", unlockedLevels, chain, box
   return queue;
 }
 
-function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], lookups = {}, trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, shadowBase = null, renderTool, onGoLearn, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null, setDrills, learnPart = "path", setLearnPart }) {
+function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], lookups = {}, trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, shadowBase = null, renderTool, onGoLearn, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null, setDrills, learnPart = "path", setLearnPart, bestStreak = 0, mend = null, onMend }) {
   const prefs = usePrefs();
   const course = useMemo(() => courseItems(mode), [mode]);
   const [trialRun, setTrialRun] = useState(null);
@@ -6987,7 +7099,10 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     // A wrong spelling pick or a reading typed as another card is a pair you mix up (G5).
     const mixed = parts.spell === false ? parts.pick : parts.read === false ? parts.as : null;
     if (mixed && mixed !== id) notePair(id, mixed);
-    logActivity({ reviews: 1, reviewsRight: correct ? 1 : 0 });
+    // What moved up (GAM-6): stage climbs, items reaching Novice Monk, and drops back to the ladder.
+    const before = srs[id]?.stage || 1;
+    const after = scheduleItem(srs[id] || { stage: 1, next: 0 }, { read: grade(parts.read, "read"), second: grade(parts.second, "second"), spell: grade(parts.spell, "spell") }, Date.now(), { ladder: true }).stage;
+    logActivity({ reviews: 1, reviewsRight: correct ? 1 : 0, ...(after > before ? { ups: 1 } : {}), ...(before < 2 && after >= 2 ? { monk: 1 } : {}), ...(after < before ? { downs: 1 } : {}) });
   };
 
   // Extra practice: same cards as reviews, but answers change nothing (no stage, ladder, Ledger or level progress).
@@ -7127,6 +7242,15 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const todayLog = log[todayKey()] || {};
   const startedToday = isStudyDay(todayLog);
   const streak = computeStreak(log);
+  const weekGoal = prefs.weeklyGoal || WEEK_GOAL_DEFAULT;
+  // A day whose whole plan is done lights its lamp (GAM-11). Once a day.
+  const planLit = useRef(null);
+  useEffect(() => {
+    const k = todayKey();
+    if (!plan.complete || !startedToday || todayLog.planDone || planLit.current === k) return;
+    planLit.current = k;
+    logActivity?.({ planDone: 1 });
+  }, [plan.complete, startedToday]); // eslint-disable-line react-hooks/exhaustive-deps
   // Catch-up: the reviews sheet takes the day's budget, most at risk first (S5).
   const reviewSheetOrder = plan.catchUp ? (q) => catchUpOrder(q, srs).slice(0, plan.catchUp.left || plan.catchUp.budget) : (q) => reviewOrder(q, srs);
   // Welcome back (GAM-1): three or more days away with more than two days' reviews waiting.
@@ -7177,6 +7301,10 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const etaFor = (n) => guardianEta(n, course, srs, chain, { now, hours: reviewHours, perDay: lessonBase(dailyMinutes) });
   const currentEta = currentLvl && readyTrial !== currentLvl.n && nextLvl && !unlockedLevels.has(nextLvl.n) ? etaLine(etaFor(currentLvl.n), now) : null;
   // The next tool to open, so the home screen always says what's coming (D3).
+  // Where the level stands, for the session's finish screen (GAM-6).
+  const levelLine = currentLvl && currentGoal && nextLvl && !unlockedLevels.has(nextLvl.n)
+    ? `Level ${currentLvl.n}: ${currentGoal.done} of ${currentGoal.total} ${currentGoal.letters ? "letters" : "items"} learned · the level test opens at ${currentGoal.need}`
+    : null;
   // A bed waits to be planted while lessons run short (IA-8).
   const plantNudge = gardenOpen && lessonQueue.length < (plan.lessonBatch || lessonBase(dailyMinutes)) && GARDEN_BEDS.some((b) => !garden.includes(b.id));
   const nextTool = !sandbox && [
@@ -7193,14 +7321,14 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       <Ledger {...ledgerProps} />
       <LessonModal open={lessonOpen} queue={lessonQueue.slice(0, plan.lessonsPaused ? lessonBase(dailyMinutes) : plan.lessonBatch)} mode={mode} font={font} srs={srs} onClose={() => setLessonOpen(false)} onFinish={finishLessons}
         primer={!prefs.tonePrimerSeen && !sandbox && !Object.values(srs).some((x) => x?.stage > 0)} onPrimerDone={() => setPref?.("tonePrimerSeen", true)} />
-      <ReviewModal open={reviewOpen} queue={reviewQueue} directions={reviewDirections} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={() => setReviewOpen(false)} onAnswer={answer} order={reviewSheetOrder} onEarMiss={setEar ? (k) => setEar((e) => ({ ...e, confusions: { ...(e.confusions || {}), [k]: ((e.confusions || {})[k] || 0) + 1 } })) : null} />
+      <ReviewModal open={reviewOpen} queue={reviewQueue} stageOf={stageOf} directions={reviewDirections} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={() => setReviewOpen(false)} onAnswer={answer} order={reviewSheetOrder} onEarMiss={setEar ? (k) => setEar((e) => ({ ...e, confusions: { ...(e.confusions || {}), [k]: ((e.confusions || {})[k] || 0) + 1 } })) : null} />
       {linesRun?.step === "pat" && <PatternSession onClose={() => setLinesRun((r) => (r?.sent.length ? { ...r, step: "sent" } : null))} queue={linesRun.pat} deck={sentSrs} setDeck={setSentSrs} logActivity={logActivity} stageOf={stageOf} />}
       {linesRun?.step === "sent" && <SentenceSession open onClose={() => setLinesRun(null)} cards={lineCards} queue={linesRun.sent} deck={sentSrs} setDeck={setSentSrs} mode={mode} font={font} logActivity={logActivity} />}
       <ReviewModal practice open={!!practiceRun} queue={practiceRun?.queue || []} directions={practiceRun?.directions || {}} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={closePractice} onAnswer={practiceAnswer} order={(q) => q} />
       <LeechDrill open={leechOpen} leeches={leeches} mode={mode} font={font} onClose={() => setLeechOpen(false)} onFinish={finishLeechDrill} />
       <LeechDrill pair open={!!pairDrill} leeches={pairDrill || []} mode={mode} font={font} onClose={() => setPairDrill(null)} onFinish={() => { logActivity({ drills: 1 }); setPairDrill(null); }} />
       <SessionSheet open={!!session} startStep={session?.start} onClose={() => { setSession(null); setSheetStep(null); }} plan={plan} renderTool={renderTool || (() => null)} log={log} streak={streak} tomorrow={tomorrowDue} letters={lettersLearned} nextUp={nextTool?.text} nextReview={nextReview} backup={backup}
-        toolsSeen={prefs.toolsSeen || {}} onToolSeen={(id) => setPref?.("toolsSeen", { ...(prefs.toolsSeen || {}), [id]: true })} onSheetStep={setSheetStep} goStep={sessionGo} />
+        toolsSeen={prefs.toolsSeen || {}} onToolSeen={(id) => setPref?.("toolsSeen", { ...(prefs.toolsSeen || {}), [id]: true })} onSheetStep={setSheetStep} goStep={sessionGo} levelLine={levelLine} />
     </SessionNextCtx.Provider>
   );
 
@@ -7229,7 +7357,18 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
             </div>
           );
         })()}
-        <SessionCard plan={plan} streak={streak} started={startedToday} onStart={() => openSession(plan.nextStep)} onRunStep={(st) => openSession(st)} onExtra={startPractice} extraCount={practiceN} />
+        {mend && (
+          <Card className="border-amber-400/30 p-4" data-mend>
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-300">Mend the chain</p>
+            <p className="mt-1 text-sm text-slate-200">Your run broke on {dayNames(mend.days)}. Use a mend to count {mend.days.length === 1 ? "that day" : "those days"} as rest and keep a {mend.streak}-day streak.</p>
+            <p className="mt-0.5 text-xs text-slate-400">You have {mend.have} mend{mend.have === 1 ? "" : "s"}. You earn one for every {MEND_EVERY} study days and can keep {MEND_CAP}.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" data-mend-use onClick={() => onMend?.(true)} className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Use a mend</button>
+              <button type="button" data-mend-skip onClick={() => onMend?.(false)} className="rounded-xl border border-white/15 px-4 py-2 text-sm font-semibold text-slate-200">Not now</button>
+            </div>
+          </Card>
+        )}
+        <SessionCard plan={plan} streak={streak} started={startedToday} onStart={() => openSession(plan.nextStep)} onRunStep={(st) => openSession(st)} onExtra={startPractice} extraCount={practiceN} week={weekLamps(log, now)} weekGoal={weekGoal} />
         {currentLvl && (
           <Card className="p-4 sm:p-5" data-home-level>
             <div className="flex items-center gap-4">
@@ -7290,7 +7429,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   if (view === "me") {
     return (
       <div className="space-y-5" data-view="me">
-        <StatsCard srs={srs} now={now} log={log} sentSrs={sentSrs} prodSrs={prodSrs} mode={mode} />
+        <StatsCard srs={srs} now={now} log={log} sentSrs={sentSrs} prodSrs={prodSrs} mode={mode} best={bestStreak} />
       <Card className="p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
@@ -10224,7 +10363,9 @@ function ClassChoice({ onPick, picked, correct, disabled }) {
   );
 }
 
-function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnswer, fontFor, order = shuffle, practice = false, onEarMiss = null }) {
+function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnswer, fontFor, order = shuffle, practice = false, onEarMiss = null, stageOf = null }) {
+  // Stages when the reviews opened, for the "moved up" summary (GAM-6).
+  const startStages = useRef({});
   const [list, setList] = useState([]);
   const [idx, setIdx] = useState(0);
   const [input, setInput] = useState("");
@@ -10272,6 +10413,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     if (open) {
       pending.current = null;
       requeued.current = new Set();
+      startStages.current = stageOf ? Object.fromEntries(queue.map((it) => [it.id, stageOf(it.id)])) : {};
       setList(order(queue));
       setDirs(directions);
       setIdx(0);
@@ -10522,6 +10664,30 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
           ) : (
             <>
               <p className="mt-1 text-sm text-slate-400">{score.wrong ? "Missed items come back in 10 minutes." : "All right. Each one comes back when it's about to slip."}</p>
+              {stageOf && (() => {
+                const seen = [...new Map(list.map((it) => [it.id, it])).values()];
+                const ups = seen.filter((it) => stageOf(it.id) > (startStages.current[it.id] ?? 99));
+                const downs = seen.filter((it) => stageOf(it.id) < (startStages.current[it.id] ?? 0)).length;
+                if (!ups.length && !downs) return null;
+                return (
+                  <div className="mx-auto mt-4 max-w-sm text-left" data-moved-up={ups.length}>
+                    {ups.length > 0 && <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-emerald-300">Moved up · {ups.length}</div>}
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {ups.slice(0, 30).map((it) => {
+                        const to = stageOf(it.id);
+                        return (
+                          <span key={it.id} className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] py-0.5 pl-2 pr-2.5 text-sm text-white" title={`${it.meaning}: ${SRS_STAGES[to].name}`}>
+                            <span {...scriptProps(mode === "lo" ? "lo" : "th", font)}>{mode === "lo" ? it.lo : it.th}</span>
+                            <StageIcon stage={to} size={14} />
+                            <span className="text-[0.6875rem] text-slate-300">{SRS_STAGES[to].name}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    {downs > 0 && <p className="mt-2 text-xs text-slate-400" data-moved-down={downs}>Back on the ladder: {downs}. They come back soon, a step at a time.</p>}
+                  </div>
+                );
+              })()}
               <details className="mx-auto mt-2 max-w-sm text-left text-xs text-slate-400" data-how-scheduling>
                 <summary className="cursor-pointer text-center font-semibold text-slate-300">How scheduling works</summary>
                 <p className="mt-1">Each item's reading and its tone (or class) are scheduled separately, for about 90% recall. New and missed items climb steps of 4 hours, 8 hours, 1 day and 2 days before the memory model takes over; a miss comes back in 10 minutes and drops a step.</p>
@@ -21191,6 +21357,11 @@ function SettingsSheet({ open, onClose, s, getState, onReset, confirmReset }) {
           {[["normal", "Normal"], ["relaxed", "Relaxed ×2"], ["off", "Off"]].map(([k, l]) => <Chip key={k} active={(s.prefs.timers || "normal") === k} onClick={() => s.setPref("timers", k)}>{l}</Chip>)}
         </div>
       </SettingRow>
+      <SettingRow label="Weekly lamps" hint="A day's lamp lights when you finish its whole plan. Pick how many full days a week you aim for; reaching it lights the week.">
+        <div className="flex flex-wrap gap-2" data-week-goal>
+          {[4, 5, 6, 7].map((n) => <Chip key={n} active={(s.prefs.weeklyGoal || 5) === n} onClick={() => s.setPref("weeklyGoal", n)}>{n} days</Chip>)}
+        </div>
+      </SettingRow>
       {s.setDecoderSaved && <MyWordsSetting saved={s.decoderSaved} setSaved={s.setDecoderSaved} />}
       <SettingRow label="Script first" hint="Learn the whole alphabet first, most-used letters first. A new letter card joins whenever fewer than 8 are still new. Words still wait for their letters.">
         <OffOn on={!!s.prefs.scriptFirst} onChange={(v) => s.setPref("scriptFirst", v)} data-script-first />
@@ -21607,14 +21778,37 @@ function SuvarnaKaniApp({ boot }) {
     loadNativeVoices();
     return () => { clearInterval(id); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); };
   }, [logActivity]);
-  // Lamps for streak milestones, once each (V5).
+  // Lamps for streak milestones, once each (V5), the best streak, mends earned and the week's lamps (GAM-5, GAM-11).
   useEffect(() => {
     const streak = computeStreak(log);
+    const best = Math.max(streak, marks.bestStreak ?? longestStreak(log));
+    const mends = earnMends(marks.mends, Object.values(log).filter(isStudyDay).length);
+    const wk = weekLamps(log);
+    const goal = prefs.weeklyGoal || WEEK_GOAL_DEFAULT;
+    const weekLit = wk.done >= goal && marks.weekLit !== wk.week;
     const hit = STREAK_MILESTONES.filter((n) => streak >= n).pop();
-    if (!hit || hit <= (marks.streak || 0)) return;
-    setMarks((m) => ({ ...m, streak: hit }));
-    if (onboarded) celebrate({ kind: "lamps", label: `${hit}-day streak`, title: hit >= 30 ? "A month of lamps lit" : "The lamps are lit", sub: "Every day you study lights one more.", lamps: Math.min(7, Math.ceil(hit / 5) + 2) });
+    const milestone = hit && hit > (marks.streak || 0);
+    if (best !== marks.bestStreak || mends !== marks.mends || weekLit || milestone) {
+      setMarks((m) => ({ ...m, bestStreak: Math.max(best, m.bestStreak || 0), mends: earnMends(m.mends, Object.values(log).filter(isStudyDay).length), ...(weekLit ? { weekLit: wk.week } : {}), ...(milestone ? { streak: hit } : {}) }));
+    }
+    if (!onboarded) return;
+    if (milestone) celebrate({ kind: "lamps", label: `${hit}-day streak`, title: STREAK_TITLES[hit] || "The lamps are lit", sub: "Every day you study lights one more.", lamps: Math.min(7, Math.ceil(hit / 5) + 2) });
+    if (weekLit) celebrate({ kind: "lamps", label: "This week's lamps are lit", title: `${wk.done} full days this week`, sub: `Your goal is ${goal}. Every full day from here is extra.`, lamps: 7 });
   }, [log]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A mend for a run that just broke, offered on Today until used or turned down (GAM-5).
+  const mend = useMemo(() => {
+    if (!(marks.mends?.n > 0)) return null;
+    const offer = mendOffer(log, Date.now(), prefs.vacation ? prefs.vacation.since : null);
+    return offer && marks.mendSkip !== offer.days[offer.days.length - 1] ? { ...offer, have: marks.mends.n } : null;
+  }, [log, marks.mends, marks.mendSkip, prefs.vacation]);
+  const useMend = (yes) => {
+    if (!mend) return;
+    const last = mend.days[mend.days.length - 1];
+    if (!yes) { setMarks((m) => ({ ...m, mendSkip: last })); return; }
+    setLog((l) => ({ ...l, ...Object.fromEntries(mend.days.map((k) => [k, { ...(l[k] || {}), rest: 1 }])) }));
+    setMarks((m) => ({ ...m, mendSkip: last, mends: { ...(m.mends || {}), n: Math.max(0, (m.mends?.n || 0) - 1), used: [...(m.mends?.used || []), { at: todayKey(), days: mend.days }].slice(-10) } }));
+    celebrate({ kind: "lamps", label: "Chain mended", title: `${mend.streak}-day streak`, sub: `${dayNames(mend.days)} count as rest days.`, lamps: 5 });
+  };
   const finishOnboarding = (a) => {
     if (a.skipped) setMode("th");
     if (a.mode) setMode(a.mode);
@@ -21867,8 +22061,8 @@ function SuvarnaKaniApp({ boot }) {
             </div>
           </div>
           {/* The course switch lives in Settings and on the Me tab (D2); the header shows the streak. */}
-          <button type="button" onClick={() => setTab("me")} data-header-streak title="Days in a row" aria-label={`${computeStreak(log)} ${computeStreak(log) === 1 ? "day" : "days"} in a row · ${mode === "dual" ? "Thai and Lao" : mode === "lo" ? "Lao" : "Thai"} course`} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200">
-            <Flame size={14} className={computeStreak(log) ? "text-amber-400" : "text-slate-500"} />{computeStreak(log)}
+          <button type="button" onClick={() => setTab("me")} data-header-streak title="Days in a row" aria-label={`${computeStreak(log) || !weekLamps(log).done ? `${computeStreak(log)} ${computeStreak(log) === 1 ? "day" : "days"} in a row` : `${weekLamps(log).done} of ${prefs.weeklyGoal || WEEK_GOAL_DEFAULT} full days this week`} · ${mode === "dual" ? "Thai and Lao" : mode === "lo" ? "Lao" : "Thai"} course`} className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 text-xs font-semibold text-slate-200">
+            <Flame size={14} className={computeStreak(log) ? "text-amber-400" : "text-slate-500"} />{computeStreak(log) || (weekLamps(log).done ? <span data-header-week>{weekLamps(log).done}/{prefs.weeklyGoal || WEEK_GOAL_DEFAULT}</span> : 0)}
             <span translate="no" className="ml-1 border-l border-white/10 pl-1.5 text-slate-400 max-[340px]:hidden">{mode === "dual" ? <><span lang="th">ไทย</span>·<span lang="lo">ລາວ</span></> : mode === "lo" ? <span lang="lo">ລາວ</span> : <span lang="th">ไทย</span>}</span>
           </button>
           {sandbox && <span title="Test mode: all levels open" className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-2 text-emerald-200"><Unlock size={14} /></span>}
@@ -21891,7 +22085,7 @@ function SuvarnaKaniApp({ boot }) {
           <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} lookups={library.lookups || EMPTY_MAP} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} shadowBase={shadow.base} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
             comeback={marks.comeback || null} setComeback={(c) => setMarks((m) => ({ ...m, comeback: c }))} welcomeBack={marks.welcomeBack || null}
             onWelcomeBack={(choice, since) => { if (choice === "spread") { shiftAway(since, Date.now()); setMarks((m) => ({ ...m, comeback: null, welcomeBack: todayKey() })); } else setMarks((m) => ({ ...m, welcomeBack: todayKey() })); }}
-            renderTool={renderTool} backup={backupNote} setDrills={setDrills} onGoLearn={goLearn} learnPart={learnPart} setLearnPart={setLearnPart} />
+            renderTool={renderTool} backup={backupNote} setDrills={setDrills} onGoLearn={goLearn} learnPart={learnPart} setLearnPart={setLearnPart} bestStreak={Math.max(marks.bestStreak || 0, computeStreak(log))} mend={mend} onMend={useMend} />
         )}
         {tab === "me" && <div className="mt-5"><ReadReach mode={mode} srs={srs} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpenAlbum={() => { setReadStart(null); setReadTab("album"); setTab("read"); window.scrollTo?.(0, 0); }} /></div>}
         {tab === "me" && backupNote && <div className="mt-5"><BackupReminder note={backupNote} /></div>}
@@ -22026,4 +22220,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { TRACE_SIZE, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { TRACE_SIZE, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
