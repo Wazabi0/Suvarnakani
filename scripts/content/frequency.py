@@ -23,7 +23,7 @@ from pythainlp.tokenize import word_tokenize
 import pythainlp
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
-APP = os.path.join(ROOT, "SuvarnaKani.jsx")
+APP = os.path.join(ROOT, "content", "garden-layout.js")  # GARDEN_LAYOUT lives here (T5)
 KEEP_ORDER = {"Count to nine", "Big numbers", "Days of the week", "Months"}
 CORPUS = os.path.join(os.path.dirname(pythainlp.__file__), "corpus")
 
@@ -56,7 +56,7 @@ def score(w):
 
 
 def layout_block(src):
-    m = re.search(r"const GARDEN_LAYOUT = `([^`]*)`", src)
+    m = re.search(r"export const GARDEN_LAYOUT = `([^`]*)`", src)
     return m
 
 

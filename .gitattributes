@@ -1,0 +1,3 @@
+# Built from SuvarnaKani.jsx and content/ by `npm run build` (scripts/check-build.mjs checks it in CI).
+# Rebuild instead of merging it by hand.
+SuvarnaKani.html linguist-generated=true -diff
