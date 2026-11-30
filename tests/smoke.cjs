@@ -11,8 +11,9 @@ const { chromium } = require("playwright");
 const root = path.join(__dirname, "..", "dist");
 const KEY = "suvarnakani.v1";
 const VERSION = /const APP_VERSION = "([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, "..", "SuvarnaKani.jsx"), "utf8"))[1];
-const TOOLS = ["dojo", "shadow", "talk", "bank", "write", "reactor", "orbit", "bridge", "decode", "loans", "sprint", "passport", "tonetaps", "clock", "corral"];
-const READ = ["Library", "Decoder", "Script Slicer", "Street Reader", "Font Gauntlet", "Ride the line"];
+const TOOLS = ["dojo", "shadow", "talk", "bank", "write", "reactor", "orbit", "bridge", "decode", "loans", "sprint", "passport", "tonetaps", "slicer", "fonts", "ride", "clock", "corral"];
+const READ = ["Library", "Street Reader", "Decoder"];
+const LEARN = ["garden", "decks", "path"];
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg" };
 
 const problems = [];
@@ -96,6 +97,8 @@ async function session(browser, url, label, state, steps) {
       const state = { onboarded: true, sandbox: true, mode, seenVersion: VERSION, prefs, srs: {}, ...(ear ? { ear } : {}) };
       await session(browser, url, mode, state, async (page, step, label) => {
         for (const t of ["today", "learn", "practice", "read", "me"]) await step(`tab ${t}`, () => page.click(`[data-nav=${t}]`));
+        await page.click("[data-nav=learn]");
+        for (const l of LEARN) await step(`learn ${l}`, () => page.click(`[data-subtab=${l}]`));
         await step("settings", async () => { await page.click('[aria-label="Settings"]'); await page.waitForTimeout(300); await page.keyboard.press("Escape"); });
         for (const tool of TOOLS) {
           await step(`tool ${tool}`, async () => { await page.click("[data-nav=practice]"); await page.click(`[data-tool=${tool}]`); await page.waitForSelector("[data-practice-back]", { timeout: 3000 }); });

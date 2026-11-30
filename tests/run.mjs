@@ -3067,6 +3067,46 @@ for (const mode of ["th", "lo"]) {
   check(T.DEFAULT_PREFS.penOnly === false, "pen-only starts off until an S Pen touches the square");
 }
 
+// Wave 4, PR 10 (0.73): not by colour alone, and a shorter Learn tab (M4, M6).
+{
+  // Timers (A11Y-12): Relaxed doubles a drill's time, Off has no limit.
+  eq(T.timerSeconds(60, "normal"), 60, "a normal sprint is a minute");
+  eq(T.timerSeconds(60, "relaxed"), 120, "a relaxed sprint is two minutes");
+  check(T.timerSeconds(14, "off") === Infinity, "with timers off a Ride stop never times out");
+  eq(T.loadPrefs({ timers: "fast" }).timers, "normal", "an unknown timer setting falls back to Normal");
+  eq(T.loadPrefs({}).timers, "normal", "timers default to Normal");
+  eq(T.loadPrefs({}).tonePatterns, false, "tone patterns are off by default");
+  // A relaxed or untimed sprint keeps letter speeds but sets no best, ghost or fluent day.
+  const before = { best: { "c:see": 20 }, ghost: { "c:see": [1, 2] }, days: {}, fluent: {}, runs: 3 };
+  const untimed = T.sprintRecord(before, { deck: "c", mode: "see", score: 50, misses: 0, times: [1], speed: { ก: { ms: 800, n: 1 } }, day: "2026-11-30", target: 30, timed: false });
+  eq(untimed.best["c:see"], 20, "an untimed run doesn't set a best");
+  eq(untimed.ghost["c:see"], [1, 2], "an untimed run doesn't replace the ghost");
+  check(!untimed.fluent.c, "an untimed run doesn't count as a fluent day");
+  check(!untimed.days.c, "an untimed run doesn't go on the daily-best chart");
+  eq(untimed.speeds["c:see"].ก.ms, 800, "an untimed run still keeps letter speeds");
+  eq(untimed.runs, 4, "an untimed run still counts as a run");
+  const timed = T.sprintRecord(before, { deck: "c", mode: "see", score: 50, misses: 0, times: [1], speed: {}, day: "2026-11-30", target: 30 });
+  check(timed.best["c:see"] === 50 && timed.fluent.c?.includes("2026-11-30"), "a normal run sets the best and a fluent day");
+  // Language tags (A11Y-10).
+  const lo = T.scriptProps("lo");
+  check(lo.lang === "lo" && lo.translate === "no" && /Noto Serif Lao/.test(lo.style.fontFamily), "scriptProps tags Lao, stops page translation and sets the font");
+  check(/Kanit/.test(T.scriptProps("th", "street").style.fontFamily), "scriptProps uses the street face when asked");
+  // Tone patterns (A11Y-7): five tones, five line styles.
+  eq(new Set(Object.values(T.TONE_DECOR)).size, 5, "each tone has its own line style");
+  eq(T.toneDecor("rising").textDecorationStyle, "wavy", "rising is wavy");
+  // One home per tool (IA-8, IA-9).
+  eq(T.LEARN_PARTS.map((x) => x.id), ["path", "garden", "decks"], "Learn has Path, Garden and Decks");
+  check(!T.READ_TABS.some((x) => T.READ_MOVED.has(x.id)), "Read no longer holds the timed drills");
+  for (const id of ["slicer", "fonts", "ride"]) check(T.PRACTICE_TOOLS.some((t) => t.id === id && t.group === "Read faster" && t.tab === "lab" && t.sub === id && t.intro), `${id} lives in Practice → Read faster with an intro`);
+  eq(T.PRACTICE_TOOLS.find((t) => t.id === "ride").level, T.STREET_LEVEL, "Ride the line stays hidden until its level");
+  eq(new Set(T.PRACTICE_TOOLS.map((t) => t.id)).size, T.PRACTICE_TOOLS.length, "no tool is listed twice");
+  // Pixel-sized text ignored the Text size setting (A11Y-9).
+  const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
+  check(!/text-\[1[0-3]px\]/.test(src), "no pixel-sized text classes are left");
+  const fakeButtons = [...src.matchAll(/role="button"/g)].map((m) => src.slice(m.index, m.index + 500));
+  check(fakeButtons.every((t) => /tabIndex=\{0\}/.test(t) && /onKeyDown=/.test(t)), "every role=button can be reached and pressed from a keyboard");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
@@ -3090,9 +3130,9 @@ export const render = () => renderToString(React.createElement(App));`);
   globalThis.speechSynthesis = globalThis.window.speechSynthesis;
   const { render } = await import(pathToFileURL(ssrOut).href);
   const version = /const APP_VERSION = "([^"]+)"/.exec(readFileSync(join(root, "SuvarnaKani.jsx"), "utf8"))[1];
-  const screens = [["today"], ["learn"], ["me"], ["practice"], ...["dojo", "shadow", "talk", "bank"].map((s) => ["ear", s]), ["tracer"],
-    ...["reactor", "orbit", "bridge", "decode", "loans", "tonetaps", "sprint", "passport", "clock", "corral"].map((s) => ["lab", s]),
-    ...["album", "library", "decoder", "slicer", "street", "fonts", "ride"].map((s) => ["read", s])];
+  const screens = [["today"], ...["path", "garden", "decks"].map((s) => ["learn", s]), ["me"], ["practice"], ...["dojo", "shadow", "talk", "bank"].map((s) => ["ear", s]), ["tracer"],
+    ...["reactor", "orbit", "bridge", "decode", "loans", "tonetaps", "sprint", "passport", "clock", "corral", "slicer", "fonts", "ride"].map((s) => ["lab", s]),
+    ...["album", "library", "decoder", "street", "slicer"].map((s) => ["read", s])];
   // A learner well into the course: every item at Naga Adept, so sentences, patterns, production and trials all show.
   const deep = Object.fromEntries(T.courseItems("dual").map((i) => [i.id, { stage: 3, next: Date.now() + 86400000, ladder: null, grad: true, fsrs: { read: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 }, second: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 } } }]));
   const profiles = [["new", {}], ["deep", { srs: deep, garden: T.GARDEN_BEDS.map((b) => b.id), prefs: { production: true } }]];
@@ -3109,7 +3149,7 @@ export const render = () => renderToString(React.createElement(App));`);
   };
   renderOne("fresh install (onboarding)", {});
   for (const [pname, extra] of profiles) for (const mode of ["th", "lo", "dual"]) for (const sandbox of [false, true]) for (const [tab, sub] of screens) {
-    renderOne(`${pname} ${mode}${sandbox ? " unlocked" : ""} ${tab}${sub ? "/" + sub : ""}`, { onboarded: true, seenVersion: version, mode, sandbox, tab, earTab: sub, labTab: sub, readTab: sub, ...extra });
+    renderOne(`${pname} ${mode}${sandbox ? " unlocked" : ""} ${tab}${sub ? "/" + sub : ""}`, { onboarded: true, seenVersion: version, mode, sandbox, tab, earTab: sub, labTab: sub, readTab: sub, learnPart: sub, ...extra });
   }
   // Damaged saves open the app (with the damage repaired) or the rescue screen, never a blank page (K1).
   const firstId = T.courseItems("dual")[0].id;
@@ -3130,6 +3170,27 @@ export const render = () => renderToString(React.createElement(App));`);
   };
   rescue("unreadable save (cut-off JSON)", '{"onboarded":true,"srs":{"a":');
   rescue("unreadable save (a list)", "[1,2,3]");
+  // Learn's parts, the moved drills and the pressed states (IA-8, IA-9, A11Y-8).
+  const page = (state) => { store["suvarnakani.v1"] = JSON.stringify({ onboarded: true, seenVersion: version, mode: "th", ...state }); return render(); };
+  const path = page({ tab: "learn", learnPart: "path" });
+  check(/data-learn-part="path"/.test(path) && /data-river/.test(path) && !/Everyday words, one bed at a time/.test(path), "Learn opens on the path, without the garden");
+  check(/data-placement/.test(path), "a newcomer sees the skip-ahead test on the path");
+  check(!/data-placement/.test(page({ tab: "learn", learnPart: "path", trials: { "th:1": { passed: true, at: Date.now() } } })), "the skip-ahead test goes once a level test is passed");
+  check(/Trial stamps/.test(path) && !/Level stamps/.test(path), "the stamps row is called Trial stamps");
+  check(!/data-script-stamps/.test(path), "the Script passport row is only in Practice");
+  check(/aria-current="page"[^>]*data-subtab="path"|data-subtab="path"[^>]*aria-current="page"/.test(path), "the open part is marked as current");
+  check(/aria-pressed=/.test(page({ tab: "me" })), "chips say whether they're pressed");
+  const garden = page({ tab: "learn", learnPart: "garden" });
+  check(/Everyday words, one bed at a time/.test(garden) && !/data-river/.test(garden), "Garden shows only the Word Garden");
+  check(/data-learn-part="decks"/.test(page({ tab: "learn", learnPart: "decks" })), "Decks renders");
+  const moved = page({ tab: "read", readTab: "slicer" });
+  check(/data-practice-back/.test(moved) && /Script Slicer/.test(moved), "an old save on Read → Slicer opens the Slicer in Practice");
+  check(/data-live-region/.test(path), "the app has one live region for announcements");
+  // With the course learned and no bed planted, Today says to plant one (IA-8).
+  const learned = Object.fromEntries(T.courseItems("th").filter((i) => !i.garden).map((i) => [i.id, { stage: 3, next: Date.now() + 3 * 86400000, ladder: null, grad: true, fsrs: { read: { S: 20, D: 5, last: Date.now() - 86400000, lapses: 0 } } }]));
+  const allTrials = Object.fromEntries(T.COURSE_LEVELS.map((l) => [`th:${l.n}`, { passed: true, at: Date.now() - 86400000 }]));
+  check(/data-plant-nudge/.test(page({ tab: "today", srs: learned, trials: allTrials, garden: [] })), "Today asks to plant a bed when lessons run out");
+  check(!/data-plant-nudge/.test(page({ tab: "today", srs: learned, trials: allTrials, garden: T.GARDEN_BEDS.map((b) => b.id) })), "no plant nudge once every bed is planted");
   console.log(`  screens rendered: ${rendered}`);
   globalThis.window = saved.window;
   globalThis.speechSynthesis = saved.speechSynthesis;
