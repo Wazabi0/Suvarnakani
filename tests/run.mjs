@@ -1988,7 +1988,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   };
   Object.entries({ CURRICULUM: T.CURRICULUM, LAO_ONLY_ITEMS: T.LAO_ONLY_ITEMS, GARDEN_ITEMS: T.GARDEN_ITEMS, SENTENCES: T.SENTENCES, EAR_SETS: T.EAR_SETS, EAR_WORD_SETS: T.EAR_WORD_SETS, EAR_LAO_SETS: T.EAR_LAO_SETS, SHADOW_DIALOGUES: T.SHADOW_DIALOGUES, LIBRARY: T.LIBRARY, PATTERNS: T.PATTERNS, TALK_PATHS: T.TALK_PATHS, STREET_PACKS: T.STREET_PACKS }).forEach(([k, v]) => scan(k, v));
   check(!lint.length, `content is clean: ${lint.slice(0, 5).join("; ") || "no problems"}`);
-  const vers = [...readFileSync(join(root, "SuvarnaKani.jsx"), "utf8").matchAll(/^  \{ v: "(\d+\.\d+\.\d+)"/gm)].map((m) => m[1]);
+  const vers = [...readFileSync(join(root, "content", "whats-new.js"), "utf8").matchAll(/^  \{ v: "(\d+\.\d+\.\d+)"/gm)].map((m) => m[1]);
   check(vers.length > 20 && vers.every((v, k) => !k || T.verCmp(vers[k - 1], v) > 0), "What's new runs newest first, each version once");
   // TST-10: the watchdogs the app really uses (the tests run them 20 times faster).
   check(SPEECH_REAL.start === 1800 && SPEECH_REAL.slowStart > SPEECH_REAL.start && SPEECH_REAL.stall === 4000, "speech watchdogs: 1.8 s to start, longer after a restart, 4 s for a clip");
@@ -3273,6 +3273,55 @@ for (const mode of ["th", "lo"]) {
   eq(T.missionProgress(null, {}), { n: 0, done: false }, "no mission, no progress");
 }
 
+// Wave 4, PR 14 (0.77): content files, the review write path, named stages (T5, T6).
+{
+  const DAY = 864e5;
+  eq(T.STAGE, { LOCKED: 0, SEED: 1, MONK: 2, NAGA: 3, GUARDIAN: 4, NIRVANA: 5 }, "stages have names");
+  check(T.SRS_STAGES[T.STAGE.MONK].name === "Novice Monk" && T.SRS_STAGES[T.STAGE.NIRVANA].name === "Golden Nirvana", "the names match the stage list");
+  check(T.HEAR_STAGE === T.STAGE.NAGA && T.EXAMPLE_GAP_STAGE === T.STAGE.NAGA && T.PROD_UNLOCK_STAGE === T.STAGE.NAGA, "the three Naga Adept thresholds are one stage");
+  // Content lives in content/*.js and the logic file imports it (T5).
+  const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
+  for (const name of ["CURRICULUM_SRC", "WHATS_NEW", "LETTER_PICS", "GARDEN_SRC", "GARDEN_LAYOUT", "GARDEN_LINES_SRC", "SENTENCES", "PATTERNS_SRC", "LIBRARY_SRC", "BRIDGE_LAWS", "STREET_PACKS", "SIGN_SRC", "SCRIPT_SIGNS_SRC"]) {
+    check(!new RegExp(`^const ${name} = `, "m").test(src), `${name} is not declared in the logic file`);
+  }
+  check(src.length < 1400000, "the logic file stays under 1.4 MB without its content");
+  check(T.CURRICULUM.length > 150 && T.GARDEN_ITEMS.length > 500 && T.LIBRARY.length > 10 && T.SCRIPT_SIGNS.every((x) => x.sign && x.tier === "glyph"), "the imported content still builds the course");
+  // The review write path (ARC-7).
+  const now = Date.UTC(2026, 10, 30, 12);
+  const id = "c-ko-kai";
+  const first = T.applyReview({}, id, { read: true, second: true }, { now });
+  eq(first.grades, { read: 3, second: 3, spell: null }, "a plain right answer grades Good on both parts");
+  eq(first.srs[id].stats, { read: [1, 1], second: [1, 1] }, "right and seen are counted per part");
+  eq(first.moved, { ups: 1, monk: 1, downs: 0 }, "a new card answered right moves up to Novice Monk");
+  eq(T.applyReview({}, id, { read: true, guessed: true }, { now }).grades.read, 2, "a guessed answer grades Hard");
+  eq(T.applyReview({}, id, { read: true, typo: true }, { now }).grades.read, 2, "a mistyped answer grades Hard");
+  eq(T.applyReview({}, id, { read: true }, { now, speed: "fast" }).grades.read, 4, "a fast reading grades Easy");
+  let st = first.srs;
+  for (let i = 1; i <= 4; i += 1) st = T.applyReview(st, id, { read: true, second: true }, { now: now + i * 3 * DAY }).srs;
+  const wrong = T.applyReview(st, id, { read: false, second: true }, { now: now + 30 * DAY });
+  check(wrong.srs[id].stage < st[id].stage && wrong.moved.downs === 1 && wrong.srs[id].ladder != null, "a miss drops the card back onto the ladder and counts as a drop");
+  eq(wrong.srs[id].stats.read, [st[id].stats.read[0], st[id].stats.read[1] + 1], "the miss is counted in the reading stats");
+  const frozen = Object.freeze({ [id]: Object.freeze({ stage: 3, next: 0 }) });
+  check(T.applyReview(frozen, id, { read: true }, { now }).srs !== frozen, "the review write never changes the state it was given");
+  // A trial's writes.
+  const srs = { a: { stage: 3, next: now + DAY, grad: true }, b: { stage: 0 }, c: { stage: 2, next: now } };
+  const res = [{ id: "a", ok: false }, { id: "b", ok: false }, { id: "c", ok: true }];
+  const fail = T.applyTrial({ srs, trials: {} }, { key: "th:2", results: res, now });
+  check(fail.srs.a.stage < 3 && fail.srs.a.ladder != null && fail.srs.b === srs.b && fail.srs.c === srs.c, "a trial miss drops a started item onto the ladder; unstarted and right ones stay");
+  eq([fail.trials["th:2"].failed, fail.trials["th:2"].owed, fail.trials["th:2"].best], [now, ["a", "b"], 1], "a failed trial records what is owed");
+  check(T.applyTrial({ srs, trials: {} }, { key: "th:2", optional: true, results: res, now }).srs === srs, "an optional trial changes nothing in reviews");
+  const pass = T.applyTrial({ trials: fail.trials }, { key: "th:2", passed: true, results: [{ id: "a", ok: true }], now: now + 1 }).trials["th:2"];
+  check(pass.passed === now + 1 && !pass.owed && !pass.failed && pass.best === 1 && pass.gold === false, "a pass clears what was owed and keeps the best score");
+  const gold = T.applyTrial({ trials: { "th:2": pass } }, { key: "th:2", passed: true, gold: true, results: [], now: now + 2 }).trials["th:2"];
+  check(gold.gold && gold.passed === now + 1, "gold is added without moving the pass date");
+  // A deck card's write, shared by sentences and patterns (ARC-6).
+  let d = T.gradeDeck({}, "s1", true, { now });
+  eq([d.s1.reps, d.__new], [1, { day: T.todayKey(now), n: 1 }], "a new deck card counts toward today's new cards");
+  d = T.gradeDeck(d, "s1", false, { now });
+  eq([d.s1.reps, d.__new.n], [2, 1], "a card already in the deck isn't new again");
+  eq(T.gradeDeck({}, "p1", true, { counter: "__pnew", now }).__pnew.n, 1, "patterns keep their own new-card count");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
@@ -3391,7 +3440,7 @@ export const render = () => renderToString(React.createElement(App));`);
   // One version everywhere: package.json, APP_VERSION and the newest What's new entry.
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   eq(pkg.version, version, "package.json version matches APP_VERSION");
-  eq(/const WHATS_NEW = \[\s*\{ v: "([^"]+)"/.exec(readFileSync(join(root, "SuvarnaKani.jsx"), "utf8"))?.[1], version, "the newest What's new entry is for APP_VERSION");
+  eq(/export const WHATS_NEW = \[\s*\{ v: "([^"]+)"/.exec(readFileSync(join(root, "content", "whats-new.js"), "utf8"))?.[1], version, "the newest What's new entry is for APP_VERSION");
 }
 
 console.log(`${passed} passed, ${failed} failed`);

@@ -33,7 +33,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Tone, course and screen tests (a failure stops the deploy)
         run: npm test
-      - name: Check the committed SuvarnaKani.html and dist/ match the source
+      - name: Check the committed SuvarnaKani.html matches the source
         run: node scripts/check-build.mjs
       - run: npm run build
       - name: Check the build bundled the fonts for offline use

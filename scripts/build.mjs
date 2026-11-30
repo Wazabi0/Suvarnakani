@@ -3,7 +3,7 @@
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 
@@ -23,6 +23,8 @@ const result = await build({
   minify: true,
   format: "iife",
   jsx: "automatic",
+  // Thai and Lao as they are, not as \u escapes: about 100 KB smaller (PRF-5).
+  charset: "utf8",
   write: false,
   nodePaths: [join(root, "node_modules")],
   define: { "process.env.NODE_ENV": '"production"' },
@@ -30,7 +32,7 @@ const result = await build({
 const js = result.outputFiles[0].text.replaceAll("</script", "<\\/script");
 
 writeFileSync(join(tmp, "in.css"), "@tailwind base; @tailwind components; @tailwind utilities;");
-writeFileSync(join(tmp, "tailwind.config.cjs"), `module.exports = { presets: [require(${JSON.stringify(join(root, "tailwind.preset.cjs"))})], content: [${JSON.stringify(join(root, "SuvarnaKani.jsx"))}] };`);
+writeFileSync(join(tmp, "tailwind.config.cjs"), `module.exports = { presets: [require(${JSON.stringify(join(root, "tailwind.preset.cjs"))})], content: [${JSON.stringify(join(root, "SuvarnaKani.jsx"))}, ${JSON.stringify(join(root, "content", "*.js"))}] };`);
 execFileSync(join(root, "node_modules/.bin/tailwindcss"), ["-c", join(tmp, "tailwind.config.cjs"), "-i", join(tmp, "in.css"), "-o", join(tmp, "out.css"), "--minify"], { stdio: "inherit" });
 const css = readFileSync(join(tmp, "out.css"), "utf8");
 
@@ -55,6 +57,12 @@ console.log(`SuvarnaKani.html written (${(html.length / 1024).toFixed(0)} KB)`);
 const dist = join(root, "dist");
 mkdirSync(dist, { recursive: true });
 const version = Date.now().toString(36);
+// The installed app loads its script as a file (PRF-5): Chrome keeps compiled code for scripts the
+// service worker cached, so a cold launch skips most of the compile. The name changes with the
+// content, so an update never mixes an old script with a new page.
+const appJs = `app.${createHash("sha256").update(js).digest("hex").slice(0, 12)}.js`;
+for (const f of readdirSync(dist)) if (/^app\.[0-9a-f]+\.js$/.test(f)) rmSync(join(dist, f));
+writeFileSync(join(dist, appJs), js);
 
 // Bundle the fonts into dist/fonts so the installed app (and the Android APK)
 // renders Thai and Lao offline from the very first launch. If the build has no
@@ -134,7 +142,7 @@ const SHELL = "suvarnakani-" + BUILD;
 const FONTS = "suvarnakani-fonts";
 const VOICES = "suvarnakani-voices";
 const OWN = [SHELL, FONTS, VOICES];
-const FILES = ${JSON.stringify(["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "icon-monochrome-512.png", ...fontFiles])};
+const FILES = ${JSON.stringify(["./", "index.html", appJs, "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "icon-monochrome-512.png", ...fontFiles])};
 // Install fetches every file past the browser's HTTP cache (GitHub Pages caches for 10 minutes),
 // and refuses a page from an older build, so "Reload" really opens the new version (K3).
 self.addEventListener("install", (e) => {
@@ -193,14 +201,14 @@ self.addEventListener("fetch", (e) => {
 const register = `if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) navigator.serviceWorker.register("sw.js");
 // Ask Android not to clear saved progress when the phone runs low on space.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});`;
-// Content-Security-Policy: the installed app may only run its own two scripts and may only talk to
-// its own site, so progress and recordings can't be sent anywhere. Google Fonts are allowed only
-// when the build couldn't bundle the fonts.
+// Content-Security-Policy: the installed app may only run its own script file and the inline
+// service-worker line, and may only talk to its own site, so progress and recordings can't be sent
+// anywhere. Google Fonts are allowed only when the build couldn't bundle the fonts.
 const sha = (text) => `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
 const remoteFonts = !fontFiles.length;
 const csp = [
   "default-src 'none'",
-  `script-src 'self' ${sha(js)} ${sha(register)}`,
+  `script-src 'self' ${sha(register)}`,
   `style-src 'self' 'unsafe-inline'${remoteFonts ? " https://fonts.googleapis.com" : ""}`,
   `font-src 'self' data:${remoteFonts ? " https://fonts.gstatic.com" : ""}`,
   "img-src 'self' data: blob:",
@@ -213,7 +221,9 @@ const csp = [
   "object-src 'none'",
 ].join("; ");
 const appHtml = `${head(`<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="sk-build" content="${version}">\n<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">\n`, fontTag)}
-<body><div id="root"></div><script>${js}</script>
+<body><div id="root"></div><script src="${appJs}"></script>
 <script>${register}</script></body></html>`;
 writeFileSync(join(dist, "index.html"), appHtml);
+// SuvarnaKani.html keeps its script inline: the claude.ai preview opens just that one file.
+rmSync(tmp, { recursive: true, force: true });
 console.log("dist/ written (installable app)");

@@ -2,3 +2,5 @@ node_modules/
 voices/targets.json
 voices/th/review.html
 __pycache__/
+# Built by `npm run build` and by CI for GitHub Pages; not committed (T5).
+dist/
