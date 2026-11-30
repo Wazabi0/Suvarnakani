@@ -1475,9 +1475,9 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
 {
   let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const all = T.sprintDecks({}, true, rnd);
-  eq(all.map((d) => d.id), ["letters", "vowels", "marks", "syllables", "words"], "five decks in ladder order");
+  eq(all.map((d) => d.id), ["letters", "vowels", "marks", "syllables", "words", "signs", "numbers", "loans"], "five decks in ladder order, then the three real-world decks (0.75)");
   check(all.every((d) => d.ready && d.items.length >= 4), "sandbox fills every deck");
-  check(T.sprintOpen(all, {}, true).size === 5, "sandbox opens every deck");
+  check(T.sprintOpen(all, {}, true).size === all.length, "sandbox opens every deck");
   const none = T.sprintDecks({}, false, rnd);
   check(!none[0].ready, "no letters, no sprint");
   // Ladder: deck 2 opens after two fluent days on deck 1.
@@ -3151,6 +3151,75 @@ for (const mode of ["th", "lo"]) {
   eq(T.loadPrefs({ weeklyGoal: "x" }).weeklyGoal, 5, "a broken weekly goal falls back to 5");
 }
 
+// Wave 4, PR 12 (0.75): sprint records, real-world decks, reading speed, passport refresh (G9).
+{
+  const DAY = 864e5;
+  const decks = T.sprintDecks({}, true, () => 0.3);
+  const deck = (id) => decks.find((d) => d.id === id);
+  // Real-world decks: Thai only, beside the ladder, open once Letters is fluent.
+  check(["signs", "numbers", "loans"].every((id) => deck(id)?.side && deck(id).ready), "Signs, Numbers and Loanwords decks are ready with every letter");
+  check(T.sprintDecksLo({}, true).every((d) => !d.side), "the Lao sprint has no Thai-only decks");
+  eq([...T.sprintOpen(decks, {}, false)], ["letters"], "only Letters opens at first");
+  const fluentLetters = T.sprintOpen(decks, { fluent: { letters: ["2026-11-01", "2026-11-02"] } }, false);
+  check(["vowels", "signs", "numbers", "loans"].every((id) => fluentLetters.has(id)) && !fluentLetters.has("marks"), "fluent Letters opens Vowels and the real-world decks, not Tone marks");
+  const signs = deck("signs");
+  check(signs.items.length >= 25 && signs.items.every((x) => x.card && x.face && /^[ก-ฮะ-ฺเ-๎]+$/.test(x.text)), "sign words carry their sign's card and font, and no digits");
+  check(signs.items.some((x) => x.text === "ทางออก" && x.answer === "exit"), "ทางออก is on the sign deck as exit");
+  eq(new Set(signs.items.map((x) => x.text)).size, signs.items.length, "each sign word is on the deck once");
+  const opts = T.sprintOptions(signs, signs.items[0], "see", () => 0.4);
+  check(opts.length === 4 && opts.filter((o) => o.right).length === 1 && new Set(opts.map((o) => o.label)).size === 4, "a sign card has four different meanings, one right");
+  const nums = deck("numbers");
+  check(nums.items.every((x) => [...x.text].every((c) => "๐๑๒๓๔๕๖๗๘๙".includes(c)) && T.thaiNumeral(Number(x.answer)) === x.text), "number cards are Thai digits answered with their value");
+  check(nums.items.find((x) => x.answer === "350")?.audio === "สามร้อยห้าสิบ", "Hear it says the number in Thai");
+  eq(T.sprintNumberItems({ "n-1": { stage: 1 }, "n-0": { stage: 1 } }).map((x) => x.answer), ["10", "100", "1000"], "only numbers written with met digits");
+  check(deck("loans").items.every((x) => x.text && x.answer && x.key.startsWith("ln:")), "loanword cards answer with the English word");
+  // Hard mode keeps its own best and ghost; recent runs feed the ghost picker.
+  let sp = T.sprintRecord({}, { deck: "letters", mode: "see", score: 30, misses: 1, times: [1, 2], target: 40 });
+  sp = T.sprintRecord(sp, { deck: "letters", mode: "see", score: 22, misses: 1, times: [1], target: 40, hard: true });
+  eq(sp.best, { "letters:see": 30, "letters:see:hard": 22 }, "a hard run sets its own best and leaves the normal one");
+  eq(T.sprintRecordKey("letters", "see", true), "letters:see:hard", "hard mode has its own record key");
+  for (let i = 0; i < 20; i += 1) sp = T.sprintRecord(sp, { deck: "letters", mode: "see", score: 10, misses: 0, times: [1], target: 40, at: i });
+  eq(sp.recent["letters:see"].length, T.SPRINT_RECENT, "only the last 14 runs are kept");
+  const untimed = T.sprintRecord({}, { deck: "letters", mode: "see", score: 50, misses: 0, times: [1], target: 40, timed: false });
+  check(!untimed.recent?.["letters:see"] && !untimed.best?.["letters:see"], "an untimed run sets no best and no recent run");
+  const now = Date.now();
+  let st = T.sprintRecord({}, { deck: "letters", mode: "see", score: 40, misses: 0, times: [9], target: 40, at: now - 20 * DAY });
+  for (let i = 0; i < 5; i += 1) st = T.sprintRecord(st, { deck: "letters", mode: "see", score: 30 + i, misses: 0, times: [i], target: 40, at: now - (5 - i) * 1000 });
+  const g = T.sprintGhost(st, "letters:see", null, now);
+  check(g.stale && g.choice === "week" && g.score === 34, "after five runs short of the all-time ghost, you race this week's best");
+  eq(T.sprintGhost(st, "letters:see", "best", now).score, 40, "the all-time ghost can still be picked");
+  eq(T.sprintGhost(st, "letters:see", "last", now).times, [4], "the last run's ghost races its own times");
+  eq(T.sprintGhost({}, "letters:see", null, now), { choice: "best", stale: false, score: 0, times: [] }, "no runs, no ghost");
+  // Reading speed: stories and signs, weekly best, and the change against the month before.
+  const D = DAY;
+  const lib = { reads: { a: [{ at: now - 40 * D, cpm: 60 }, { at: now - 35 * D, cpm: 70 }, { at: now - D, cpm: 4000 }], b: [{ at: now - 2 * D, cpm: 80 }, { at: now - 3600e3, cpm: 90 }] }, signReads: { bts: [{ at: now - 1000, cpm: 120 }] } };
+  const speed = T.readingSpeed(lib, now);
+  eq(speed.points.length, 5, "every real timed read is a point (an impossible 4000/min is left out)");
+  eq(speed.recent, 97, "the last 30 days average stories and signs");
+  eq(speed.change, 49, "+49% against the 30 days before");
+  eq(speed.todayBest, 120, "the fastest read today");
+  eq(speed.weekly.length, T.SPEED_WEEKS, "twelve weeks of weekly bests");
+  eq(speed.weekly[T.SPEED_WEEKS - 1], 120, "this week's best is the newest point on the line");
+  eq(T.readingSpeed({ reads: { x: "broken" } }, now).points, [], "a broken read list is skipped");
+  const bts = T.STREET_PACKS.find((p) => p.id === "bts");
+  eq(T.packLetters(bts), [...T.STREET_PACKS.find((p) => p.id === "bts").lines.map((l) => l.map((t) => t.t).join("")).join("")].filter((c) => /[ก-๛]/.test(c)).length, "a sign's letters are counted as a story counts them");
+  // Passport: stamps keep their pool, go stale at +25%, and a full gold is a seal.
+  eq(T.passportPool("consonants", {}, true), { pool: 42, full: 42 }, "the consonant test covers all 42 letters when every letter is met");
+  const gold8 = T.passportRecord({}, "consonants", { stamp: "gold", acc: 1, median: 2, right: 8, total: 8 }, "2026-11-01", { pool: 8, full: 42 });
+  eq([gold8.consonants.pool, gold8.consonants.full], [8, 42], "a stamp keeps the pool it was earned on");
+  eq(T.passportStale(gold8.consonants, { pool: 34, full: 42 }), { stale: true, gained: 26, was: 8 }, "34 letters after a stamp on 8: re-stamp with 26 new");
+  eq(T.passportStale(gold8.consonants, { pool: 9, full: 42 }).stale, false, "one new letter doesn't make a stamp stale");
+  const silver34 = T.passportRecord(gold8, "consonants", { stamp: "silver", acc: 0.9, median: 4, right: 18, total: 20 }, "2026-11-20", { pool: 34, full: 42 });
+  eq([silver34.consonants.stamp, silver34.consonants.pool], ["silver", 34], "a stale gold gives way to a stamp earned on the bigger pool");
+  const kept = T.passportRecord(silver34, "consonants", { stamp: null, acc: 0.5, median: 4, right: 10, total: 20 }, "2026-11-21", { pool: 36, full: 42 });
+  eq(kept.consonants.stamp, "silver", "a failed retake keeps the stamp");
+  const full = T.passportRecord(kept, "consonants", { stamp: "gold", acc: 1, median: 2, right: 20, total: 20 }, "2026-11-25", { pool: 42, full: 42 });
+  check(T.passportFull(full.consonants) && full.consonants.sealDay === "2026-11-25", "gold on all 42 is the Full passport seal");
+  check(!T.passportFull(gold8.consonants), "gold on 8 is not a full passport");
+  eq(T.passportStale({ stamp: "gold", last: { total: 8 } }, { pool: 20, full: 42 }).was, 8, "an old stamp without a pool guesses it from the test size");
+  eq(T.passportStale({ stamp: "gold", last: { total: 20 } }, { pool: 40, full: 42 }).stale, false, "an old full-size stamp isn't guessed stale");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
@@ -3240,6 +3309,16 @@ export const render = () => renderToString(React.createElement(App));`);
   check(/data-mend-use/.test(page({ tab: "today", log: runDays, marks: { mends: { n: 1, earned: 1 } } })), "Today offers a mend for a broken run");
   check(!/data-mend-use/.test(page({ tab: "today", log: runDays, marks: { mends: { n: 0, earned: 1 } } })), "no mend offer without a mend");
   check(/data-week-lamps/.test(page({ tab: "today", log: runDays })), "the session card shows the week's lamps");
+  // Real-world sprint decks and passport stamps that say what they cover (G9).
+  const lettersFluent = { sprint: { fluent: { letters: ["2026-11-01", "2026-11-02"] } } };
+  const sprintPage = page({ tab: "lab", labTab: "sprint", sandbox: true, drills: lettersFluent });
+  check(/data-sprint-decks="side"/.test(sprintPage) && /data-deck="signs"/.test(sprintPage), "the sprint lists the real-world decks");
+  check(/data-ghost-picker/.test(sprintPage), "the sprint offers a ghost to race");
+  const stale = page({ tab: "lab", labTab: "passport", sandbox: true, drills: { passport: { consonants: { stamp: "gold", pool: 8, full: 42, last: { acc: 1, median: 2 } } } } });
+  check(/data-passport-stale="34"/.test(stale) && /Re-stamp: 34 new letters/.test(stale), "a gold on 8 letters asks for a re-stamp with 34 new");
+  check(/gold · 8\/42/.test(stale), "the stamp shows the pool it was earned on");
+  const sealed = page({ tab: "lab", labTab: "passport", sandbox: true, drills: { passport: { consonants: { stamp: "gold", pool: 42, full: 42, sealDay: "2026-11-25", last: { acc: 1, median: 2 } } } } });
+  check(/data-passport-seal/.test(sealed) && /Full passport/.test(sealed), "a gold on all 42 shows the Full passport seal");
   console.log(`  screens rendered: ${rendered}`);
   globalThis.window = saved.window;
   globalThis.speechSynthesis = saved.speechSynthesis;
