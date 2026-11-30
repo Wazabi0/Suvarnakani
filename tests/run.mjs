@@ -3220,6 +3220,59 @@ for (const mode of ["th", "lo"]) {
   eq(T.passportStale({ stamp: "gold", last: { total: 20 } }, { pool: 40, full: 42 }).stale, false, "an old full-size stamp isn't guessed stale");
 }
 
+// Wave 4, PR 13 (0.76): the river through the Word Garden, harvest trials, field missions (G10, G11).
+{
+  const course = T.courseItems("th");
+  const bed = T.GARDEN_BEDS[0];
+  const srs = Object.fromEntries(course.filter((i) => !i.garden).map((i) => [i.id, { stage: 3 }]));
+  const chain = T.unlockChain(srs, "th");
+  let boxes = T.gardenBoxes(course, srs, chain);
+  eq(T.gardenFocus(course, srs, chain, boxes, []), null, "nothing planted, no garden focus");
+  let f = T.gardenFocus(course, srs, chain, boxes, [bed.id]);
+  check(f && f.bed.id === bed.id && f.box.n === 0 && f.goal.done === 0 && !!f.next, "a fresh bed's focus is its first box");
+  course.filter((i) => i.garden === bed.id && i.box === 0).forEach((i) => { srs[i.id] = { stage: 2 }; });
+  boxes = T.gardenBoxes(course, srs, chain);
+  f = T.gardenFocus(course, srs, chain, boxes, [bed.id]);
+  eq(f?.box.n, 1, "once box 1 passes, the focus moves to box 2");
+  const h0 = T.harvestState(bed, course, srs, boxes, {}, "th");
+  check(!h0.ready && !h0.allOpen && h0.need === Math.ceil(h0.total * T.HARVEST_PASS), "no harvest while boxes are still shut");
+  course.filter((i) => i.garden === bed.id).forEach((i) => { srs[i.id] = { stage: 2 }; });
+  boxes = T.gardenBoxes(course, srs, chain);
+  const h1 = T.harvestState(bed, course, srs, boxes, {}, "th");
+  check(h1.ready && h1.allOpen && !h1.passed, "every box open and 90% learned: the harvest trial is ready");
+  eq(T.gardenFocus(course, srs, chain, boxes, [bed.id]), null, "a bed whose boxes have all passed has no focus");
+  const trial = T.buildTrial([], "th", srs, { garden: bed.id, rng: () => 0.5 });
+  check(trial.length === 12 && trial.every((q) => q.item.garden === bed.id), "a harvest trial tests only the bed's own words");
+  check(["recognise", "listen", "read"].every((r) => trial.some((q) => q.round === r)), "a harvest trial has the usual rounds");
+  eq(T.buildTrial([1], "th", srs).filter((q) => q.item.garden).length, 0, "a level trial still leaves garden words out");
+  const h2 = T.harvestState(bed, course, srs, boxes, { [`th:${T.harvestKey(bed.id)}`]: { passed: 1, gold: true } }, "th");
+  check(h2.passed && h2.gold, "a harvest stamp is kept per bed and course");
+  eq(T.harvestKey("food"), "bed:food", "harvest trials are kept as th:bed:<bed>");
+  // Field missions: one a week from what you know.
+  eq(T.missionsOpen({}, {}).map((m) => m.id), ["keep5", "share5"], "a new learner gets only the keep and share missions");
+  eq(T.missionsOpen({}, { sandbox: true }).length, T.FIELD_MISSIONS.length, "every mission is open with every letter");
+  check(T.FIELD_MISSIONS.filter((m) => m.word).every((m) => T.courseIdOf(m.word, "th")), "every mission word is a course word");
+  eq(new Set(T.FIELD_MISSIONS.map((m) => m.id)).size, T.FIELD_MISSIONS.length, "mission ids are unique");
+  const knowHam = T.missionsOpen({ [T.courseIdOf("ห้าม", "th")]: { stage: 1 } }, {}).map((m) => m.id);
+  check(knowHam.includes("ham") && !knowHam.includes("raan"), "a word mission opens once you've met the word");
+  const open = T.missionsOpen({}, { sandbox: true });
+  const wk = "2026-11-30";
+  eq(T.weekMission(wk, open).id, T.weekMission(wk, open).id, "the same week picks the same mission");
+  eq(T.weekMission(wk, open, "keep5").id, "keep5", "a mission picked earlier in the week stays");
+  eq(T.weekMission(wk, []), null, "no open missions, no mission");
+  const since = T.weekStartOf(wk);
+  eq(new Date(since).getDay(), 1, "the week starts on Monday");
+  const shares = [{ at: since + 1000, text: "ห้ามจอด" }, { at: since - 1000, text: "ห้ามเข้า" }, { at: since + 2000, text: "hello" }];
+  const saved = [{ kind: "line", th: "ห้ามสูบบุหรี่", at: since + 5000 }, { th: "ห้าม", src: "ห้ามถ่ายรูป", at: since + 6000 }, { kind: "line", th: "ราคา ๓๕ บาท", at: since + 7000 }];
+  const mission = (id) => T.FIELD_MISSIONS.find((m) => m.id === id);
+  eq(T.missionProgress(mission("ham"), { week: wk, shares, saved }), { n: 3, done: true }, "shared, kept and saved-word lines this week all count, last week's don't");
+  eq(T.missionProgress(mission("keep5"), { week: wk, shares, saved }).n, 2, "kept lines this week count toward keep 5");
+  eq(T.missionProgress(mission("share5"), { week: wk, shares, saved }).n, 1, "only Thai shares this week count");
+  eq(T.missionProgress(mission("digits"), { week: wk, shares, saved }).n, 1, "a text with Thai digits counts for the digits mission");
+  eq(T.missionProgress(mission("signs10"), { week: wk, log: { "2026-11-30": { signs: 4 }, "2026-12-02": { signs: 7 }, "2026-11-29": { signs: 9 } } }), { n: 10, done: true }, "a drill mission sums the week's log, not the Sunday before");
+  eq(T.missionProgress(null, {}), { n: 0, done: false }, "no mission, no progress");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
@@ -3309,6 +3362,19 @@ export const render = () => renderToString(React.createElement(App));`);
   check(/data-mend-use/.test(page({ tab: "today", log: runDays, marks: { mends: { n: 1, earned: 1 } } })), "Today offers a mend for a broken run");
   check(!/data-mend-use/.test(page({ tab: "today", log: runDays, marks: { mends: { n: 0, earned: 1 } } })), "no mend offer without a mend");
   check(/data-week-lamps/.test(page({ tab: "today", log: runDays })), "the session card shows the week's lamps");
+  // After Level 9 the home card follows the garden, and the river runs on through the beds (G10).
+  const gardenSrs = { ...learned, ...Object.fromEntries(T.courseItems("th").filter((i) => i.garden === T.GARDEN_BEDS[0].id && i.box === 0).map((i) => [i.id, { stage: 1, next: Date.now() + 86400000 }])) };
+  const doneHome = page({ tab: "today", srs: gardenSrs, trials: allTrials, garden: [T.GARDEN_BEDS[0].id] });
+  check(new RegExp(`data-home-garden="${T.GARDEN_BEDS[0].id}"`).test(doneHome) && !/data-home-level/.test(doneHome), "after Level 9, Today shows the active bed instead of Level 9");
+  check(/data-garden-box/.test(doneHome) && /Box 1 · /.test(doneHome), "the garden card names the box you're on");
+  const doneMap = page({ tab: "learn", learnPart: "path", srs: gardenSrs, trials: allTrials, garden: [T.GARDEN_BEDS[0].id] });
+  eq((doneMap.match(/data-garden-stop="/g) || []).length, T.GARDEN_BEDS.length, "every bed is a stop on the river");
+  check(new RegExp(`data-garden-stop="${T.GARDEN_BEDS[0].id}" data-current-stop`).test(doneMap), "the planted bed is where you are");
+  check(/data-river-plant=/.test(doneMap) && new RegExp(`data-stamp-bed="${T.GARDEN_BEDS[0].id}"`).test(doneMap), "unplanted beds offer Plant, and the planted bed has a passport stamp");
+  check(/data-garden-downstream/.test(page({ tab: "learn", learnPart: "path" })), "a new learner sees the garden downstream in one line");
+  // A field mission on Today, Thai only (G11).
+  check(/data-field-mission=/.test(page({ tab: "today", sandbox: true })), "Today shows this week's field mission");
+  check(!/data-field-mission=/.test(page({ tab: "today", sandbox: true, mode: "lo" })), "no field missions in the Lao course yet");
   // Real-world sprint decks and passport stamps that say what they cover (G9).
   const lettersFluent = { sprint: { fluent: { letters: ["2026-11-01", "2026-11-02"] } } };
   const sprintPage = page({ tab: "lab", labTab: "sprint", sandbox: true, drills: lettersFluent });

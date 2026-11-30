@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.75.0";
+const APP_VERSION = "0.76.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -2614,6 +2614,34 @@ function gardenBoxes(course, srs = {}, chain, sandbox = false) {
   return open;
 }
 
+/*
+ * Where the garden stands (GAM-3): the first planted bed with an open box that hasn't passed
+ * yet, with that box's goal. Null when nothing is planted or every open box has passed.
+ */
+function gardenFocus(course, srs, chain, boxes, planted = []) {
+  for (const id of planted) {
+    const bed = GARDEN_BEDS.find((b) => b.id === id);
+    if (!bed) continue;
+    for (const x of bed.boxes) {
+      if (!boxes.has(`${bed.id}:${x.n}`)) break;
+      const g = gardenBoxGoal(bed.id, x.n, course, srs, chain);
+      if (g.total && g.done < g.need) return { bed, box: x, goal: g, next: bed.boxes[x.n + 1] || null };
+    }
+  }
+  return null;
+}
+/** A bed's harvest trial (GAM-3): once every box is open and 90% of its words are learned. It gates nothing. */
+const HARVEST_PASS = 0.9;
+const harvestKey = (bedId) => `bed:${bedId}`;
+function harvestState(bed, course, srs, boxes, trials, mode) {
+  const items = course.filter((i) => i.garden === bed.id);
+  const done = items.filter((i) => (srs[i.id]?.stage || 0) >= 2).length;
+  const need = Math.ceil(items.length * HARVEST_PASS);
+  const allOpen = bed.boxes.every((x) => boxes.has(`${bed.id}:${x.n}`));
+  const t = trialOf(trials, mode, harvestKey(bed.id));
+  return { done, need, total: items.length, allOpen, ready: allOpen && items.length > 0 && done >= need, passed: !!t?.passed, gold: !!t?.gold };
+}
+
 /* ---------------------------------------------------------------------------
  * Guardian Trials. Reaching the 90% letter goal no longer opens the next level
  * by itself: it calls the level's guardian, and passing the trial opens the
@@ -2708,9 +2736,10 @@ function trialState(n, mode, srs, trials, chain) {
  * keeps it to items you have had lessons on (a river run tests unstarted ones).
  * Letters weigh most in the first two rounds and words in the last.
  */
-function buildTrial(levels, mode, srs = {}, { size = TRIAL_SIZE, onlyStarted = true, rng = Math.random } = {}) {
+function buildTrial(levels, mode, srs = {}, { size = TRIAL_SIZE, onlyStarted = true, rng = Math.random, garden = null } = {}) {
   const course = courseItems(mode);
-  const pool = course.filter((i) => !i.garden && levels.includes(i.level) && (!onlyStarted || (srs[i.id]?.stage || 0) >= 1));
+  // A harvest trial (GAM-3) draws on one Word Garden bed instead of course levels.
+  const pool = course.filter((i) => (garden ? i.garden === garden : !i.garden && levels.includes(i.level)) && (!onlyStarted || (srs[i.id]?.stage || 0) >= 1));
   if (!pool.length) return [];
   const mix = (arr) => arr.map((x) => [rng(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   const used = new Set();
@@ -4206,6 +4235,13 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.76.0", title: "Down the river, out the door", points: [
+    "After Level 9, the Today card follows the Word Garden: the bed and box you're on, how many words are learned and when the next box opens.",
+    "The course map's river runs on through the garden beds. Planted beds are stops that fill with gold as their words burn, with \"You are here\" on the bed you're working on. Unplanted beds have a Plant button.",
+    "Harvest trials: once every box in a bed is open and 90% of its words are learned, the bed's guardian tests you on its words. It opens nothing, so a miss changes nothing, and the stamp joins your trial stamps.",
+    "A box opening in a planted bed now has its own small moment.",
+    "Field missions: one a week on Today, like \"Share or keep 3 texts with ห้าม\" or \"Time 10 sign reads in Street Reader\". Share Thai from any app to SuvarnaKani, or keep a line in the Decoder, and it counts on this device. Missions use words you've met. Done missions are listed in the Ledger. Thai only for now.",
+  ] },
   { v: "0.75.0", title: "Records you can beat", points: [
     "Sprint: hard mode keeps its own best and its own ghost, so a hard run is no longer measured against your normal record.",
     "Pick the ghost you race: your all-time best, this week's best or your last run. After five runs short of an all-time ghost, it switches to this week's best by itself.",
@@ -5432,7 +5468,7 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
           <div className="grid gap-3" data-trial-result="fail">
             <div className="flex gap-1.5">{Array.from({ length: run.lanterns }, (_, i) => <Lantern key={i} lit={false} />)}</div>
             <div className="text-lg font-black text-white">{run.kind === "river" ? "Not this time" : run.replay ? "No gold this time" : run.optional ? "Not this time" : "The guardian holds the gate"}</div>
-            <p className="text-sm text-slate-400">{run.kind === "river" ? "Nothing is lost. You can run the river again tomorrow." : run.replay ? "Nothing changed: your stamp and your reviews stay as they were. Try for gold again whenever you like." : run.optional ? "Nothing changed in your reviews, and the next level stays open. The guardian returns once these are right in your reviews." : `${missed.length === 1 ? "This one needs" : "These need"} more work. ${missed.length === 1 ? "It's" : "They're"} back on the 8-hour step in your reviews, and the guardian returns once ${missed.length === 1 ? "it is" : "they are"} right there again.`}</p>
+            <p className="text-sm text-slate-400">{run.kind === "river" ? "Nothing is lost. You can run the river again tomorrow." : run.kind === "harvest" ? "Nothing changed in your reviews. Try the harvest again whenever you like." : run.replay ? "Nothing changed: your stamp and your reviews stay as they were. Try for gold again whenever you like." : run.optional ? "Nothing changed in your reviews, and the next level stays open. The guardian returns once these are right in your reviews." : `${missed.length === 1 ? "This one needs" : "These need"} more work. ${missed.length === 1 ? "It's" : "They're"} back on the 8-hour step in your reviews, and the guardian returns once ${missed.length === 1 ? "it is" : "they are"} right there again.`}</p>
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-3">
               {missed.filter(Boolean).map((q, k) => (
                 <div key={k} className="grid grid-cols-[56px_1fr] items-center gap-3 border-t border-white/5 py-2 first:border-t-0">
@@ -5864,6 +5900,72 @@ function weekLamps(log = {}, now = Date.now()) {
     return { key: k, done: !!log[k]?.planDone, active: isStudyDay(log[k]), future: i > dow, today: i === dow };
   });
   return { days, done: days.filter((d) => d.done).length, week: days[0].key };
+}
+/*
+ * Weekly field missions (RWB-10): one a week on Today, picked from templates whose target you
+ * know. Text missions count Thai you share into the app or keep in the Decoder this week, checked
+ * on the device; drill missions count the week's log. Thai only until the Lao check.
+ */
+const FIELD_MISSIONS = [
+  { id: "ham", kind: "text", word: "ห้าม", n: 3, text: "Share or keep 3 texts with ห้าม (don't, no)" },
+  { id: "raan", kind: "text", word: "ร้าน", n: 3, text: "Share or keep 3 texts with ร้าน (shop)" },
+  { id: "thaang", kind: "text", word: "ทาง", n: 3, text: "Share or keep 3 texts with ทาง (way), like ทางออก or ทางเข้า" },
+  { id: "baht", kind: "text", word: "บาท", n: 3, text: "Find 3 prices in บาท and share or keep them" },
+  { id: "naam", kind: "text", word: "น้ำ", n: 3, text: "Share or keep 3 texts with น้ำ (water)" },
+  { id: "lot", kind: "text", word: "ลด", n: 2, text: "Find 2 sales signs with ลด (discount)" },
+  { id: "poet", kind: "text", word: "เปิด", n: 2, text: "Find 2 opening-hours signs with เปิด (open)" },
+  { id: "khrap", kind: "text", word: "ครับ", n: 3, text: "Share 3 chat messages that end in ครับ" },
+  { id: "mai", kind: "text", word: "ไหม", n: 2, text: "Share 2 questions with ไหม" },
+  { id: "hongnaam", kind: "text", word: "ห้องน้ำ", n: 1, text: "Find a toilet sign (ห้องน้ำ) and keep it" },
+  { id: "sathaanii", kind: "text", word: "สถานี", n: 1, text: "Keep a station sign (สถานี)" },
+  { id: "aroi", kind: "text", word: "อร่อย", n: 2, text: "Share 2 reviews or menus with อร่อย (delicious)" },
+  { id: "raakhaa", kind: "text", word: "ราคา", n: 2, text: "Share or keep 2 texts with ราคา (price)" },
+  { id: "khaai", kind: "text", word: "ขาย", n: 2, text: "Share or keep 2 texts with ขาย (sell)" },
+  { id: "digits", kind: "digits", n: 2, level: 7, text: "Find 2 texts with Thai digits (๑ ๒ ๓) and read the numbers" },
+  { id: "keep5", kind: "kept", n: 5, text: "Keep 5 real signs or lines in the Decoder" },
+  { id: "share5", kind: "share", n: 5, text: "Share 5 Thai texts into the app: a chat, a menu, a web page" },
+  { id: "signs10", kind: "log", key: "signs", n: 10, level: 4, text: "Time 10 sign reads in Street Reader" },
+  { id: "reads3", kind: "log", key: "reads", n: 3, level: 2, text: "Time 3 stories in the Library" },
+  { id: "sprint7", kind: "log", key: "sprint", n: 7, sprint: true, text: "Run 7 one-minute sprints" },
+];
+const MISSION_SHARES = 30;
+const weekStartOf = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).getTime(); };
+/** The missions open to you: you know the word, or the tool behind it is open. */
+function missionsOpen(srs = {}, { sandbox = false, levels = new Set([1]), sprint = false } = {}) {
+  return FIELD_MISSIONS.filter((m) => {
+    if (sandbox) return true;
+    if (m.word) { const id = courseIdOf(m.word, "th"); return !!id && (srs[id]?.stage || 0) >= 1; }
+    if (m.level && !levels.has(m.level)) return false;
+    if (m.sprint && !sprint) return false;
+    return true;
+  });
+}
+/** This week's mission: the one already picked, else one from the open list by the week's date. */
+function weekMission(week, open = [], picked = null) {
+  if (picked) return FIELD_MISSIONS.find((m) => m.id === picked) || null;
+  if (!open.length) return null;
+  const h = [...week].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return open[h % open.length];
+}
+/** How far this week's mission is: texts shared or kept since Monday, or the week's log. */
+function missionProgress(m, { week, log = {}, shares = [], saved = [] } = {}) {
+  if (!m) return { n: 0, done: false };
+  const since = weekStartOf(week);
+  let n = 0;
+  if (m.kind === "log") {
+    for (let i = 0; i < 7; i += 1) n += log[todayKey(calendarDay(since + 12 * HOUR, i))]?.[m.key] || 0;
+  } else {
+    const kept = saved.filter((x) => x.kind === "line" && x.at >= since).map((x) => x.th);
+    const shared = shares.filter((x) => x.at >= since && /[ก-๛]/.test(x.text || "")).map((x) => x.text);
+    const words = saved.filter((x) => x.kind !== "line" && x.src && x.at >= since).map((x) => x.src);
+    if (m.kind === "kept") n = new Set(kept).size;
+    else if (m.kind === "share") n = new Set(shared).size;
+    else {
+      const texts = [...new Set([...shared, ...kept, ...words])];
+      n = texts.filter((t) => (m.kind === "digits" ? /[๐-๙]/.test(t) : t.includes(m.word))).length;
+    }
+  }
+  return { n: Math.min(n, m.n), done: n >= m.n };
 }
 /** Weeks in a row at the goal, counting this week once it's reached. */
 function weeksAtGoal(log = {}, goal = WEEK_GOAL_DEFAULT, now = Date.now()) {
@@ -7014,10 +7116,18 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     const burnedIds = course.filter((i) => stageOf(i.id) >= 5).map((i) => i.id);
     const levels = COURSE_LEVELS.filter((l) => unlockedLevels.has(l.n)).map((l) => l.n);
     const prev = seenRef.current;
-    seenRef.current = { burned: new Set(burnedIds), levels: new Set(levels), sandbox };
+    seenRef.current = { burned: new Set(burnedIds), levels: new Set(levels), boxes: new Set(boxes), sandbox };
     if (!prev || prev.sandbox !== sandbox) return;
     const opened = levels.filter((n) => !prev.levels.has(n));
     const fresh = burnedIds.filter((id) => !prev.burned.has(id));
+    // A box opening in a planted bed is a small moment of its own (GAM-3). The first box opens with planting.
+    const newBox = [...boxes].filter((k) => !prev.boxes.has(k) && garden.includes(k.split(":")[0]) && !k.endsWith(":0"));
+    if (newBox.length) {
+      const [bedId, n] = newBox[0].split(":");
+      const bed = GARDEN_BEDS.find((b) => b.id === bedId);
+      const box = bed?.boxes[Number(n)];
+      if (box) celebrate({ kind: "leaf", label: "New box", title: `${bed.title} · ${box.title}`, sub: `${course.filter((i) => i.garden === bedId && i.box === box.n).length} new words join your lessons` });
+    }
     if (opened.length) {
       const lvl = COURSE_LEVELS.find((l) => l.n === opened[0]);
       celebrate({ kind: "gate", label: `Level ${lvl.n} is open`, title: lvl.title, sub: lvl.sub, level: lvl.n });
@@ -7027,6 +7137,34 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     }
   }, [srs, unlockedLevels]); // eslint-disable-line react-hooks/exhaustive-deps
   const currentLevel = Math.max(...COURSE_LEVELS.filter((l) => unlockedLevels.has(l.n)).map((l) => l.n));
+  // After the last course level, the home card and the river follow the Word Garden (GAM-3).
+  const lastLevel = COURSE_LEVELS[COURSE_LEVELS.length - 1].n;
+  const courseDone = useMemo(() => {
+    if (currentLevel !== lastLevel) return false;
+    if (trialPassed(trials, mode, lastLevel)) return true;
+    const g = levelGoal(lastLevel, course, srs, chain);
+    return g.done >= g.need;
+  }, [currentLevel, lastLevel, trials, mode, course, srs, chain]);
+  const focus = useMemo(() => gardenFocus(course, srs, chain, boxes, garden), [course, srs, chain, boxes, garden]);
+  const harvests = useMemo(() => Object.fromEntries(GARDEN_BEDS.map((b) => [b.id, harvestState(b, course, srs, boxes, trials, mode)])), [course, srs, boxes, trials, mode]);
+  // This week's field mission (RWB-10), Thai only. The pick is kept for the week once shown.
+  const missionWeek = weekLamps(EMPTY_MAP, now).week;
+  const missionRec = drills.missions?.[missionWeek] || null;
+  const mission = useMemo(() => {
+    if (mode === "lo") return null;
+    const open = missionsOpen(srs, { sandbox, levels: unlockedLevels, sprint: sprintReady(srs, sandbox) });
+    return weekMission(missionWeek, open, missionRec?.id);
+  }, [mode, srs, sandbox, unlockedLevels, missionWeek, missionRec?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const missionDone = useMemo(() => missionProgress(mission, { week: missionWeek, log, shares: drills.shares || [], saved: decoderSaved }), [mission, missionWeek, log, drills.shares, decoderSaved]);
+  useEffect(() => {
+    if (!mission || !setDrills) return;
+    if (missionRec?.id && (missionRec.done || !missionDone.done)) return;
+    if (missionDone.done && !missionRec?.done) celebrate(mission.word ? { kind: "scroll", label: "Field mission done", title: mission.text, glyph: mission.word, script: "th" } : { kind: "lamps", label: "Field mission done", title: mission.text, lamps: 3 });
+    setDrills((d) => {
+      const all = { ...(d.missions || {}), [missionWeek]: { id: mission.id, ...(missionDone.done ? { done: Date.now() } : {}) } };
+      return { ...d, missions: Object.fromEntries(Object.entries(all).sort().slice(-26)) };
+    });
+  }, [mission?.id, missionDone.done]); // eslint-disable-line react-hooks/exhaustive-deps
   const scriptFirst = !!prefs.scriptFirst && !sandbox;
   const lessonQueue = useMemo(() => lessonOrder({ course, srs, mode, unlockedLevels, chain, boxes, garden, scriptFirst, pinnedIds: prefs.pinnedLessons || [], dailyMinutes, sandbox }),
     [srs, unlockedLevels, course, garden, chain, boxes, scriptFirst, mode, prefs.pinnedLessons, dailyMinutes, sandbox]);
@@ -7147,7 +7285,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     setPracticeRun({ queue, directions: Object.fromEntries(queue.map((i) => [i.id, practiceDirection(srs[i.id], i, prefs.hearIt !== false)])) });
   };
   const ledgerProps = {
-    open: ledgerOpen, onClose: () => setLedgerOpen(false), log, srs, ear, mode, trials, sentSrs, prodSrs, drills, lookups, library,
+    open: ledgerOpen, onClose: () => setLedgerOpen(false), log, srs, ear, mode, trials, sentSrs, prodSrs, drills, lookups, library, mission, missionDone,
     onDrillPair: (pair) => { setLedgerOpen(false); setPairDrill(pair); },
     onPractiseIds: practiseIds,
     onPractiseRule: (code) => { setLedgerOpen(false); onPractice?.(`tonetaps:${code}`); },
@@ -7185,6 +7323,15 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     setTrialRun({ kind: "trial", level: n, replay, optional, prompts, lanterns: TRIAL_LANTERNS, accent: lvl.accent, title: `Guardian Trial · Level ${n} · ${lvl.title}`, stampLevel: n, stampName: lvl.title,
       passNote: replay ? "Stamp updated in your river passport." : nextLvl ? `Level ${nextLvl.n} is open: ${nextLvl.title}. ${nextLvl.sub}.` : "The last gate on the river is stamped." });
   };
+  // A bed's harvest trial (GAM-3): the same four rounds on the bed's words. It gates nothing, so misses change nothing.
+  const startHarvest = (bedId) => {
+    const bed = GARDEN_BEDS.find((b) => b.id === bedId);
+    const prompts = bed ? buildTrial([], mode, srs, { garden: bedId }) : [];
+    if (!prompts.length) return;
+    const replay = trialPassed(trials, mode, harvestKey(bedId));
+    setTrialRun({ kind: "harvest", bed: bedId, level: bed.level, replay, optional: true, prompts, lanterns: TRIAL_LANTERNS, accent: bed.color, title: `Harvest trial · ${bed.title}`, stampLevel: bed.level, stampName: bed.title,
+      passNote: replay ? "Stamp updated in your river passport." : `${bed.title} is harvested. Its stamp joins your river passport.` });
+  };
   // Placement (ONB-3): level by level, one miss allowed in each; every level passed opens the next.
   const startRiver = (target) => {
     const levels = riverLevels(target, unlockedLevels);
@@ -7199,6 +7346,17 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     const now = Date.now();
     const missIds = [...new Set(results.filter((r) => !r.ok).map((r) => r.id))];
     logActivity({ drills: 1, trial: 1 });
+    if (run.kind === "harvest") {
+      const key = trialKey(mode, harvestKey(run.bed));
+      const bed = GARDEN_BEDS.find((b) => b.id === run.bed);
+      if (passed && !trials[key]?.passed) celebrate({ kind: "gate", label: "Bed harvested", title: bed?.title, sub: "Its stamp is in your river passport.", level: run.level });
+      setTrials((prev) => {
+        const cur = prev[key] || {};
+        const best = Math.max(cur.best || 0, results.filter((r) => r.ok).length);
+        return { ...prev, [key]: passed ? { ...cur, passed: cur.passed || now, gold: !!(cur.gold || gold), best } : { ...cur, best } };
+      });
+      return;
+    }
     if (run.kind === "trial") {
       // A miss in a trial counts like a miss in reviews; right answers don't move the ladder.
       // Going back for gold on a level you already passed is optional, so its misses change nothing (GAM-2).
@@ -7398,7 +7556,48 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
           </Card>
         )}
         <SessionCard plan={plan} streak={streak} started={startedToday} onStart={() => openSession(plan.nextStep)} onRunStep={(st) => openSession(st)} onExtra={startPractice} extraCount={practiceN} week={weekLamps(log, now)} weekGoal={weekGoal} />
-        {currentLvl && (
+        {courseDone && (
+          <Card className="p-4 sm:p-5" data-home-garden={focus ? focus.bed.id : ""}>
+            {(() => {
+              const bed = focus?.bed;
+              const h = bed ? harvests[bed.id] : null;
+              const ready = GARDEN_BEDS.find((b) => garden.includes(b.id) && harvests[b.id].ready && !harvests[b.id].passed);
+              const g = focus?.goal;
+              const frac = g && g.need ? Math.min(1, g.done / g.need) : 0;
+              const c = 2 * Math.PI * 24;
+              return (
+                <>
+                  <div className="flex items-center gap-4">
+                    {bed ? (
+                      <svg width="60" height="60" viewBox="0 0 60 60" className="shrink-0" aria-hidden="true">
+                        <circle cx="30" cy="30" r="24" fill="none" stroke="rgb(var(--sk-slate-600) / 0.35)" strokeWidth="7" />
+                        <circle cx="30" cy="30" r="24" fill="none" stroke={bed.color} strokeWidth="7" strokeLinecap="round" strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 30 30)" />
+                        <text x="30" y="35" textAnchor="middle" fontSize="15" fontWeight="800" fill="currentColor" className="text-white">{bed.level}</text>
+                      </svg>
+                    ) : <span className="flex h-[60px] w-[60px] shrink-0 items-center justify-center rounded-full border-[7px] border-emerald-400/30 text-emerald-300" aria-hidden="true"><Sprout size={24} /></span>}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold uppercase tracking-widest" style={{ color: ink(bed?.color || "#34D399") }}>Word Garden{bed ? ` · Level ${bed.level}` : ""}</div>
+                      <h2 className="font-bold text-white">{bed ? <>{bed.title} <span {...scriptProps(mode === "lo" ? "lo" : "th")} className="text-sm font-normal text-slate-400">{mode === "lo" ? bed.lo : bed.th}</span></> : "The course is done. The garden goes on."}</h2>
+                      <p className="text-xs text-slate-400" data-garden-box>
+                        {bed
+                          ? `Box ${focus.box.n + 1} · ${focus.box.title}: ${g.done} of ${g.total} learned${focus.next ? `, the next box opens at ${g.need}` : ", the last box in this bed"}.`
+                          : garden.length ? "Every open box has passed. Plant another bed to keep new words coming." : "Plant a bed and its words join your lessons, one box at a time."}
+                      </p>
+                      {h && <p className="mt-0.5 text-xs text-slate-400">{h.passed ? `Harvested${h.gold ? " · gold" : ""}.` : `${h.done} of ${h.total} words learned · the harvest trial opens at ${h.need} with every box open.`}</p>}
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {ready && <button type="button" data-harvest-start={ready.id} onClick={() => startHarvest(ready.id)} className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Harvest trial: {ready.title}</button>}
+                    <button type="button" onClick={() => onGoLearn?.("garden")} className="rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-white/5">Word Garden <ChevronRight size={14} className="inline" /></button>
+                    <button type="button" onClick={() => onGoLearn?.("path")} className="rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-white/5">Course map <ChevronRight size={14} className="inline" /></button>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-400">{reviewQueue.length ? "Reviews are waiting." : nextReview ? `Next review in ${fmtWait(nextReview)}.` : "Reviews start after your first lesson."}</p>
+                </>
+              );
+            })()}
+          </Card>
+        )}
+        {currentLvl && !courseDone && (
           <Card className="p-4 sm:p-5" data-home-level>
             <div className="flex items-center gap-4">
               {(() => {
@@ -7436,6 +7635,17 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
             <p className="mt-2 text-xs text-slate-400">
               {reviewQueue.length ? "Reviews are waiting." : nextReview ? `Next review in ${fmtWait(nextReview)}.` : "Reviews start after your first lesson."}
             </p>
+          </Card>
+        )}
+        {mission && (
+          <Card className="p-4" data-field-mission={mission.id}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-emerald-300"><MapIcon size={13} /> Field mission · this week</div>
+              <div className="text-xs font-bold text-slate-300" data-mission-progress={`${missionDone.n}/${mission.n}`}>{missionDone.done ? <><Check size={12} className="mr-0.5 inline text-emerald-300" />Done</> : `${missionDone.n} of ${mission.n}`}</div>
+            </div>
+            <p className="mt-1 text-sm font-semibold text-white"><Mixed text={mission.text} /></p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true"><div className="h-full rounded-full bg-emerald-400" style={{ width: `${(missionDone.n / mission.n) * 100}%` }} /></div>
+            <p className="mt-1.5 text-xs text-slate-400">{mission.kind === "log" ? "Counts what you do this week, Monday to Sunday." : "Share Thai text from any app to SuvarnaKani, or keep a line in Read → Decoder. It counts on this device, Monday to Sunday."}</p>
           </Card>
         )}
         {prefs.placementAsk && !sandbox && <PlacementCard mode={mode} locked={COURSE_LEVELS.filter((l) => !unlockedLevels.has(l.n))} triedToday={riverTriedToday} onRun={startRiver} onDismiss={() => setPref?.("placementAsk", false)} />}
@@ -7586,6 +7796,15 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
               className={`flex h-6 w-6 items-center justify-center rounded-full text-[0.625rem] font-black ${t?.gold ? "bg-[#FFD54F] text-black" : stamped ? "border-2 border-amber-400 text-amber-300" : t?.passed ? "border border-amber-400/50 text-amber-300/70" : "border border-dashed border-slate-600 text-slate-500"}`}>{l.n}</span>
           );
         })}
+        {/* Harvest stamps for planted beds (GAM-3). */}
+        {GARDEN_BEDS.filter((b) => garden.includes(b.id) || harvests[b.id].passed).map((b) => {
+          const h = harvests[b.id];
+          return (
+            <span key={b.id} title={`${b.title}: ${h.gold ? "gold harvest" : h.passed ? "harvested" : "not harvested yet"}`} data-stamp-bed={b.id} data-stamp={h.gold ? "gold" : h.passed ? "got" : "none"}
+              className={`flex h-6 w-6 items-center justify-center rounded-full text-[0.625rem] font-black ${h.gold ? "bg-[#FFD54F] text-black" : h.passed ? "border-2" : "border border-dashed opacity-70"}`}
+              style={h.gold ? undefined : { borderColor: b.color, color: ink(b.color) }}>{b.level}</span>
+          );
+        })}
       </div>
 
       {/* The levels as stops down the Mekong (V3): each stop fills with gold as its items burn. */}
@@ -7596,7 +7815,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
           const unlocked = unlockedLevels.has(lvl.n);
           const done = items.filter((i) => stageOf(i.id) >= 2).length;
           const burned = items.filter((i) => stageOf(i.id) >= 5).length;
-          const current = lvl.n === currentLevel;
+          const current = lvl.n === currentLevel && !(courseDone && focus);
           const gate = !unlocked && (k === 0 || unlockedLevels.has(lvl.n - 1));
           const goal = gate && k > 0 ? levelGoal(lvl.n - 1, course, srs, chain) : null;
           return (
@@ -7697,6 +7916,53 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
                 </Card>
               ) : (
                 <div className="flex min-h-[3.25rem] flex-wrap items-center gap-2 pt-4 text-sm text-slate-500"><span className="font-semibold">Level {lvl.n}</span> · {lvl.title}</div>
+              )}
+            </div>
+          );
+        })}
+        {/* The river runs on through the Word Garden (GAM-3): planted beds are open stops, the rest wait to be planted. */}
+        {!gardenOpen ? (
+          <div className="relative mb-4 pl-10" data-garden-downstream>
+            <div className="absolute left-0 top-1 flex h-9 w-9 items-center justify-center rounded-full border-2 border-dashed border-slate-600 bg-sk-bg"><Sprout size={14} className="text-slate-500" /></div>
+            <p className="pt-2 text-sm text-slate-500"><span className="font-semibold">Downstream: the Word Garden.</span> {GARDEN_BEDS.length} beds of everyday words, Levels {GARDEN_LEVEL0} to {GARDEN_LEVEL0 + GARDEN_BEDS.length - 1}. They open when you pass the Level 4 test.</p>
+          </div>
+        ) : GARDEN_BEDS.map((bed) => {
+          const items = course.filter((i) => i.garden === bed.id);
+          const planted = garden.includes(bed.id);
+          const learned = items.filter((i) => stageOf(i.id) >= 2).length;
+          const burned = items.filter((i) => stageOf(i.id) >= 5).length;
+          const openBoxes = bed.boxes.filter((x) => boxes.has(`${bed.id}:${x.n}`)).length;
+          const h = harvests[bed.id];
+          const fb = focus?.bed.id === bed.id ? focus : null;
+          const current = courseDone && !!fb;
+          return (
+            <div key={bed.id} className="relative mb-4 scroll-mt-24 pl-10" data-level-stop={bed.level} data-garden-stop={bed.id} data-current-stop={current ? "" : undefined}>
+              <div className={`absolute left-0 top-3 flex h-9 w-9 items-center justify-center rounded-full border-2 text-xs font-black ${current ? "sk-stop-current" : ""}`} title={`${burned} of ${items.length} burned`}
+                style={{ borderColor: planted ? bed.color : "rgb(var(--sk-slate-600))", borderStyle: planted ? "solid" : "dashed", background: planted ? `conic-gradient(#FFD54F ${(burned / Math.max(1, items.length)) * 360}deg, rgb(var(--sk-bg)) 0)` : "rgb(var(--sk-bg))", boxShadow: current ? `0 0 0 4px ${bed.color}33, 0 0 22px ${bed.color}55` : undefined }}>
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sk-bg" style={{ color: planted ? ink(bed.color) : undefined }}>{bed.level}</span>
+              </div>
+              {planted ? (
+                <Card className="p-3 sm:p-4" style={{ backgroundImage: `linear-gradient(160deg, ${bed.color}22, transparent 70%)` }}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest" style={{ color: ink(bed.color) }}>Level {bed.level} · Word Garden{current && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[0.625rem] text-white">You are here</span>}</div>
+                      <h3 className="text-base font-bold text-white">{bed.title} <span {...scriptProps(mode === "lo" ? "lo" : "th")} className="text-sm font-normal text-slate-400">{mode === "lo" ? bed.lo : bed.th}</span></h3>
+                      <p className="text-xs text-slate-400" data-garden-stop-box>{fb ? `Box ${fb.box.n + 1} · ${fb.box.title}: ${fb.goal.done} of ${fb.goal.total}${fb.next ? `, the next box opens at ${fb.goal.need}` : ""}` : `${openBoxes} of ${bed.boxes.length} boxes open`}</p>
+                    </div>
+                    <div className="shrink-0 text-right text-xs text-slate-400">
+                      <div className="font-bold text-slate-200">{burned ? `${burned}/${items.length} burned` : `${learned}/${items.length}`}</div>
+                      {burned ? `${learned} learned` : "learned"}
+                      {h.passed && <div className={`mt-1 font-bold ${h.gold ? "text-[#FFD54F]" : "text-amber-300"}`}>{h.gold ? "Gold harvest" : "Harvested"}</div>}
+                    </div>
+                  </div>
+                  {h.ready && !h.gold && <button type="button" data-harvest-start={bed.id} onClick={() => startHarvest(bed.id)} className="mt-2 min-h-9 w-full rounded-xl border border-amber-400/50 px-3 py-1.5 text-sm font-semibold text-amber-300">{h.passed ? "Go for a gold harvest" : "Take the harvest trial"}</button>}
+                  {!h.ready && !h.passed && <p className="mt-1 text-[0.6875rem] text-slate-400">The harvest trial opens with every box open and {h.need} of {h.total} words learned.</p>}
+                </Card>
+              ) : (
+                <div className="flex min-h-[3.25rem] flex-wrap items-center gap-2 pt-3 text-sm text-slate-500">
+                  <span className="font-semibold">Level {bed.level}</span> · {bed.title}
+                  <button type="button" data-river-plant={bed.id} onClick={() => setGarden?.((l) => (l.includes(bed.id) ? l : [...l, bed.id]))} className="ml-auto min-h-9 rounded-full border border-emerald-400/40 px-3 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/10">Plant</button>
+                </div>
               )}
             </div>
           );
@@ -9564,7 +9830,7 @@ function LoadBars({ load, max, now }) {
   );
 }
 
-function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sentSrs = {}, prodSrs = {}, drills = {}, lookups = {}, library = {}, onDrillPair, onPractiseIds, onPractiseRule, onSprint }) {
+function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sentSrs = {}, prodSrs = {}, drills = {}, lookups = {}, library = {}, mission = null, missionDone = null, onDrillPair, onPractiseIds, onPractiseRule, onSprint }) {
   const [reviews, setReviews] = useState([]);
   const [dayPick, setDayPick] = useState(null);
   useEffect(() => { if (open) readReviews(Date.now() - 90 * DAY).then(setReviews); }, [open]);
@@ -9646,6 +9912,20 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sen
             </>
           ) : <p className="mt-1 text-sm text-slate-300">Time a story in the Library or a sign in Street Reader, and your speed shows here.</p>}
         </section>
+        {(mission || Object.keys(drills.missions || {}).length > 0) && (() => {
+          const past = Object.entries(drills.missions || {}).filter(([, r]) => r.done).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+          return (
+            <section data-ledger-missions={past.length}>
+              <div className={label}>Field missions · {past.length} done</div>
+              {mission && <p className="mt-1 text-sm text-slate-200">This week: <Mixed text={mission.text} /> <b className={missionDone?.done ? "text-emerald-300" : "text-slate-300"}>{missionDone?.done ? "Done" : `${missionDone?.n || 0} of ${mission.n}`}</b></p>}
+              {past.length > 0 && (
+                <ul className="mt-1 space-y-0.5 text-xs text-slate-400">
+                  {past.slice(0, 8).map(([wk, r]) => <li key={wk}><Check size={11} className="mr-1 inline text-emerald-300" />Week of {new Date(weekStartOf(wk)).toLocaleDateString(undefined, { day: "numeric", month: "short" })}: <Mixed text={FIELD_MISSIONS.find((m) => m.id === r.id)?.text || r.id} /></li>)}
+                </ul>
+              )}
+            </section>
+          );
+        })()}
         <section data-ledger-recall>
           <div className={label}>Recall · line marks the 90% target</div>
           <div className="mt-2 space-y-2">
@@ -21979,6 +22259,11 @@ function SuvarnaKaniApp({ boot }) {
     }
   }, []);
   const [sharedText] = useState(launch.text || "");
+  // Shared Thai is remembered for the week's field mission (RWB-10), on this device only.
+  useEffect(() => {
+    if (!sharedText) return;
+    setDrills((d) => ({ ...d, shares: [...(Array.isArray(d.shares) ? d.shares : []), { at: Date.now(), text: sharedText.slice(0, 400) }].slice(-MISSION_SHARES) }));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [autoReview, setAutoReview] = useState(launch.go === "reviews");
   // Existing users see What's new once after an update; new users start at the current version.
   const [seenVersion, setSeenVersion] = useState(initial.seenVersion || (initial.srs ? "0.19.0" : APP_VERSION));
@@ -22469,4 +22754,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { TRACE_SIZE, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { TRACE_SIZE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
