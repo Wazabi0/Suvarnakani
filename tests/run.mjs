@@ -2856,6 +2856,139 @@ for (const mode of ["th", "lo"]) {
   eq(T.toolWaits({ srs: allLo, mode: "lo" }).passport, "Thai only for now", "the passport stays Thai for now");
 }
 
+// Wave 4, PR 8 (0.71): listening beyond syllables and better speaking feedback (H5, H6).
+{
+  let seed = 20261130;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const jit = (a) => (rnd() - 0.5) * 2 * a;
+  const TONES5 = ["mid", "low", "falling", "high", "rising"];
+  // EAR-10: phrase trials never repeat the last one, and the rising/high alternative is only on the listed words.
+  const trials = T.phraseTrials();
+  check(trials.length > 20, `phrase trials exist (${trials.length})`);
+  check(trials.every((p) => !p.alt || (p.alt === "high" && p.tone === "rising" && T.PHRASE_ALT_HIGH.has(p.word))), "only ฉัน, ไหม and เขา may be heard as High in a line");
+  let prev = null;
+  const used = new Set();
+  let repeats = 0;
+  for (let k = 0; k < 60; k += 1) { const p = T.pickPhraseTrial(trials, {}, used, prev?.key, rnd); if (prev && p.key === prev.key) repeats += 1; used.add(p.word); prev = p; }
+  eq(repeats, 0, "the phrase mix never plays the same line twice in a row");
+  const weak = { tones: { falling: [1, 10] }, recent: { falling: "00000" } };
+  const picks = Array.from({ length: 200 }, () => T.pickPhraseTrial(trials, weak, new Set(), null, rnd).tone);
+  check(picks.filter((t) => t === "falling").length > 200 / 5, "a tone you miss comes up more than its share");
+  // EAR-11: "Which line?" pairs differ in one word, by tone only.
+  const pairs = T.sentencePairs();
+  check(pairs.length >= 20, `sentence pairs exist (${pairs.length})`);
+  check(pairs.every((p) => p.twinTone !== p.realTone && p.real.length === p.twin.length && p.twin.filter((w, k) => w.w !== p.real[k].w).length === 1 && p.twin[p.slot].swapped), "each twin swaps one word for one with another tone");
+  check(T.EAR_DECKS.some((d) => d.id === "pairs"), "Ear Dojo has the Which line? deck");
+  // PRD-2: a take is heard as the tone it follows, and a monotone passes only Mid.
+  for (const tone of TONES5) {
+    const r = T.scoreShadow(tone, { st: T.targetSt(tone, 30).map((x) => x * 0.8 + jit(0.3)) });
+    check(r.heard === tone && r.pass, `a ${tone} take is heard as ${r.heard} and passes`);
+    const flat = T.scoreShadow(tone, { st: Array(30).fill(0) });
+    check(tone === "mid" ? flat.pass : !flat.pass, `a monotone ${tone === "mid" ? "passes" : "fails"} ${tone} (heard ${flat.heard}, ${flat.score})`);
+  }
+  check(T.fitError(T.targetSt("high", 24), T.targetSt("high", 24).map((x) => -x)) > T.fitError(T.targetSt("high", 24), T.targetSt("high", 24).map((x) => x * 0.6)), "a squeezed take fits better than an upside-down one");
+  // PRD-3: correct dialogue takes pass; random tones pass fewer than 20% of lines.
+  const lines = T.SHADOW_DIALOGUES.flatMap((d) => d.lines);
+  const take = (tones) => tones.flatMap((t) => T.targetSt(t, 8 + Math.floor(rnd() * 6)).map((x) => x * (0.7 + rnd() * 0.4) + jit(0.3)));
+  let good = 0;
+  let bad = 0;
+  let n = 0;
+  for (let k = 0; k < 5; k += 1) lines.forEach((line) => {
+    if (T.scorePhrase(line, { st: take(line.tones) }).pass) good += 1;
+    const rt = line.tones.map(() => TONES5[Math.floor(rnd() * 5)]);
+    if (rt.join() === line.tones.join()) return;
+    n += 1;
+    if (T.scorePhrase(line, { st: take(rt) }).pass) bad += 1;
+  });
+  check(good >= lines.length * 5 * 0.85, `correct dialogue takes pass (${good} of ${lines.length * 5})`);
+  check(bad < n * 0.2, `random tones pass under 20% of lines (${bad} of ${n})`);
+  check(lines.every((line) => !T.scorePhrase(line, { st: Array(line.tones.length * 10).fill(0) }).pass), "no line passes said flat");
+  // PRD-4: a quiet, creaky voice is still heard; noise is not.
+  const sr = 48000;
+  const voice = (hz, amp) => { let ph = 0; return Float32Array.from({ length: 2048 }, () => { ph += (2 * Math.PI * hz * (1 + jit(0.02))) / sr; return amp * (Math.sin(ph) + 0.5 * Math.sin(2 * ph) + 0.3 * Math.sin(3 * ph)); }); };
+  let heard = 0;
+  for (let k = 0; k < 60; k += 1) { const g = T.detectPitch(voice(110, 0.008), sr); if (g && Math.abs(g - 110) / 110 < 0.05) heard += 1; }
+  check(heard >= 55, `a quiet 110 Hz voice with jitter is heard at 48 kHz (${heard} of 60)`);
+  let fake = 0;
+  for (let k = 0; k < 200; k += 1) if (T.detectPitch(Float32Array.from({ length: 2048 }, () => jit(0.02)), sr)) fake += 1;
+  eq(fake, 0, "white noise is never voiced");
+  const fr = [...Array(10)].map((_, k) => ({ t: k * 30, hz: 150, rms: 0.05 })).concat([{ t: 300, hz: 140, rms: 0.004 }]);
+  T.gateTake(fr);
+  check(fr[10].hz === null && fr[0].hz === 150, "frames far quieter than the take lose their pitch");
+  const said = (quiet) => [...Array(10)].map((_, k) => ({ t: k * 30, hz: 150 })).concat([...Array(quiet)].map((_, k) => ({ t: 300 + k * 30, hz: null })));
+  check(T.takeFinished(said(25)) && !T.takeFinished(said(10)) && !T.takeFinished([...Array(40)].map((_, k) => ({ t: k * 30, hz: null }))), "a take stops after 700 ms of quiet, once you've spoken");
+  check(T.takeCap(9) > 5250 && T.takeCap(1) >= 3000, "a long line gets more time than before");
+  // PRD-5: your take is trimmed to the voice and lifted to about -3 dB.
+  const d = new Float32Array(16000);
+  for (let i = 4000; i < 8000; i += 1) d[i] = 0.05 * Math.sin(i / 5);
+  const plan = T.levelPlan(d, 16000);
+  check(Math.abs(plan.start - 0.15) < 0.01 && Math.abs(plan.dur - 0.45) < 0.01 && plan.gain === 12, "a quiet take starts 100 ms before the voice and is lifted (at most 12x)");
+  d[5000] = 0.9;
+  check(Math.abs(T.levelPlan(d, 16000).gain - 0.708 / 0.9) < 1e-6, "a loud take is turned down to -3 dB");
+  eq(T.levelPlan(new Float32Array(100), 16000), null, "silence has no plan");
+  // PRD-11: a recording's contour, the tutor line and the Lao check.
+  const glide = new Float32Array(16000 * 0.9);
+  let ph = 0;
+  for (let i = 0; i < glide.length; i += 1) {
+    const tt = i / 16000;
+    if (tt < 0.2 || tt > 0.7) continue;
+    const hz = 200 * 2 ** ((-8 * (tt - 0.2) / 0.5) / 12);
+    ph += (2 * Math.PI * hz) / 16000;
+    glide[i] = 0.3 * Math.sin(ph);
+  }
+  const seg = T.contourOf(glide, 16000);
+  check(seg && seg.st[seg.st.length - 1] - seg.st[0] < -5, `a falling recording measures as falling (${seg && (seg.st[seg.st.length - 1] - seg.st[0]).toFixed(1)} st)`);
+  eq(seg && T.scoreShadow("falling", seg).heard, "falling", "and is heard as Falling");
+  eq(T.tutorShape(T.targetSt("rising", 30), T.targetSt("rising", 30)), 100, "a take shaped like the tutor's scores 100");
+  check(T.tutorShape(T.targetSt("rising", 30), T.targetSt("rising", 30).map((x) => -x)) < 60, "an upside-down take scores low against the tutor");
+  const lo = T.laoToneMismatches([{ id: "a", tone: "lo_high", seg: { st: T.targetSt("lo_highfall", 24) } }, { id: "b", tone: "lo_rising", seg: { st: T.targetSt("lo_rising", 24) } }, { id: "c", tone: "lo_mid", seg: null }]);
+  check(lo.length === 1 && lo[0].id === "a" && lo[0].heard === "lo_highfall", "the Lao check lists a recording that sounds like another Vientiane tone");
+  // PRD-6: production say cards carry their tones and are pitch-checked (Thai only).
+  const th = T.courseItems("th");
+  const srsAll = Object.fromEntries(th.map((i) => [i.id, { stage: 3 }]));
+  const cards = T.prodCards(th, srsAll, "th");
+  check(cards.length > 300 && cards.every((c) => c.tones?.length && c.syl?.length === c.tones.length), "every Thai production card knows its tones and syllables");
+  check(T.prodCards(T.courseItems("lo"), srsAll, "lo").every((c) => !c.tones), "Lao production cards stay self-graded");
+  const frames = (tones, hz = 150) => tones.flatMap((t, s) => T.targetSt(t, 12).map((st, k) => ({ t: (s * 12 + k) * 30, hz: hz * 2 ** (st / 12) })));
+  const rice = cards.find((c) => c.word === "ข้าว");
+  eq(T.prodPitchCheck(rice, frames(["falling"]))?.pitch, "pass", "a falling ข้าว passes the pitch check");
+  const flatRice = T.prodPitchCheck(rice, frames(["mid"]));
+  check(flatRice.pitch === "fail" && /sounded like Mid; the word is Falling/.test(flatRice.text), `a flat ข้าว is "${flatRice.text}"`);
+  eq(T.prodPitchCheck(rice, [])?.pitch, "none", "no voice, no verdict");
+  const two = cards.find((c) => c.tones.length === 2 && c.tones[0] !== c.tones[1]);
+  eq(T.prodPitchCheck(two, frames(two.tones))?.pitch, "pass", `${two.word} said with its tones passes`);
+  const ag = T.prodAgreement([{ track: "produce", dir: "say", self: 3, pitch: "pass" }, { track: "produce", dir: "say", self: 3, pitch: "fail" }, { track: "produce", dir: "say", self: 1, pitch: "fail" }, { track: "produce", dir: "say", self: 3, pitch: "none" }]);
+  check(ag.n === 2 && ag.agreed === 1, "the Ledger counts how often the pitch check agreed with Said it");
+  // PRD-7: the daily cap is what's left, and past it "keep going" opens what's still due.
+  const now = Date.UTC(2026, 10, 30, 12);
+  const day = T.todayKey(now);
+  const deck = Object.fromEntries(cards.slice(0, 15).map((c) => [c.id, { stage: 1, next: now - 1000 }]));
+  eq(T.prodSession(cards, { ...deck, __day: { day, n: 8 } }, now).queue.length, 2, "with 8 done today, 2 more");
+  const capped = T.prodSession(cards, { ...deck, __day: { day, n: 10 } }, now);
+  check(capped.queue.length === 0 && capped.over === 15, "with 10 done, nothing more opens by itself, and 15 still due are counted");
+  eq(T.prodSession(cards, { ...deck, __day: { day, n: 12 } }, now, { more: true }).queue.length, T.PROD_DAILY, "keep going opens the due cards, ten at a time");
+  // PRD-8: tiles test the spelling choices: same-sound consonants and long/short vowels.
+  let withPartner = 0;
+  let gotPartner = 0;
+  th.filter((i) => i.tier !== "glyph").forEach((i) => {
+    const need = [...T.prodNorm(i.th)];
+    const cons = T.prodPartners(need, "th", "cons");
+    if (!cons.length) return;
+    withPartner += 1;
+    const tiles = T.prodTiles(i.th, "th", rnd).map((x) => x.ch);
+    if (cons.some(([, x]) => tiles.includes(x))) gotPartner += 1;
+  });
+  eq(gotPartner, withPartner, `every word with a same-sound partner gets one as a tile (${withPartner})`);
+  const sala = T.prodTiles("ศาลา", "th", rnd).map((x) => x.ch);
+  check(["ส", "ษ", "ซ"].some((x) => sala.includes(x)), "ศาลา offers another s");
+  eq(T.prodSlip("สาลา", "ศาลา", "th")?.kind, "cons", "ส for ศ is named as the same sound");
+  eq(T.prodSlip("ดิ", "ดี", "th")?.kind, "vowel", "a short vowel for a long one is named");
+  eq(T.prodSlip("ข่าว", "ข้าว", "th")?.kind, "mark", "a swapped tone mark is named");
+  eq(T.prodSlip("กิน", "ข้าว", "th"), null, "an unrelated build names nothing");
+  const loTiles = T.prodTiles("ໄປ", "lo", rnd).map((x) => x.ch);
+  check(loTiles.includes("ໃ"), "Lao ໄ offers ໃ as a tile");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.

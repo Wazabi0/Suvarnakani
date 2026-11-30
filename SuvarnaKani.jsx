@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.70.0";
+const APP_VERSION = "0.71.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -3997,6 +3997,75 @@ function playUrl(url, rate = 1) {
   });
 }
 
+/**
+ * Where to start and stop a take, and how loud to play it (PRD-5): trims the
+ * silence at both ends (100 ms kept around the voice) and lifts a quiet take
+ * to about -3 dB, at most 12 times louder.
+ */
+function levelPlan(data, rate) {
+  let peak = 0;
+  for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; }
+  if (!peak || !rate) return null;
+  const gate = peak * 0.06;
+  let first = 0;
+  while (first < data.length && Math.abs(data[first]) < gate) first++;
+  let last = data.length - 1;
+  while (last > first && Math.abs(data[last]) < gate) last--;
+  const pad = Math.round(rate * 0.1);
+  const start = Math.max(0, first - pad);
+  const end = Math.min(data.length, last + 1 + pad);
+  return { start: start / rate, dur: Math.max(0.05, (end - start) / rate), gain: Math.min(12, 0.708 / peak), peak };
+}
+let levelCtx = null;
+/** Fetch and decode a clip (blob: URLs too); old Safari only has the callback form. */
+async function decodeUrl(ctx, url) {
+  const bytes = await (await fetch(url)).arrayBuffer();
+  return new Promise((res, rej) => {
+    const p = ctx.decodeAudioData(bytes, res, rej);
+    if (p && p.then) p.then(res, rej);
+  });
+}
+/** Play your own take trimmed and levelled through Web Audio; falls back to a plain clip. */
+async function playLevelled(url) {
+  if (typeof window === "undefined") return false;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC || typeof fetch === "undefined") return playUrl(url, 1);
+  let buf;
+  try {
+    levelCtx = levelCtx || new AC();
+    if (levelCtx.state === "suspended") await levelCtx.resume();
+    buf = await decodeUrl(levelCtx, url);
+  } catch {
+    return playUrl(url, 1);
+  }
+  const plan = levelPlan(buf.getChannelData(0), buf.sampleRate);
+  if (!plan) return playUrl(url, 1);
+  return new Promise((resolve) => {
+    const ctx = levelCtx;
+    const src = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    src.buffer = buf;
+    gain.gain.value = plan.gain;
+    src.connect(gain).connect(ctx.destination);
+    let done = false;
+    let timer = null;
+    const handle = {};
+    const fin = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { src.disconnect(); gain.disconnect(); } catch { /* ignore */ }
+      if (playUrl.current === handle) playUrl.current = null;
+      resolve(ok);
+    };
+    handle.cancel = () => { try { src.stop(0); } catch { /* not started */ } fin(false); };
+    playUrl.current = handle;
+    src.onended = () => fin(true);
+    timer = setTimeout(() => fin(true), plan.dur * 1000 + 1500);
+    try { src.start(0, plan.start, plan.dur); } catch { fin(false); }
+  });
+}
+
 /* ---------------------------------------------------------------------------
  * Android back gesture. Each open sheet (and leaving the Shrine) pushes one
  * history entry; back pops the top one and closes it instead of leaving the app.
@@ -4131,6 +4200,16 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.71.0", title: "Hear lines, say words", points: [
+    "Ear Dojo hears tones inside lines: a phrase mix that leans on the tones you miss, and \"Which line?\", where a sentence and its tone twin differ by one word.",
+    "Dictation can hide the reading until you've typed it, so you write from the sound alone.",
+    "Shadow Mirror says which tone your take sounded like, and a line now passes only when it beats the same words said flat and most syllables sound like their own tone.",
+    "Your own takes play back trimmed and louder, the best-take label shows the right score, Talk Paths has \"A then B\", and an input meter shows the microphone is hearing you.",
+    "The pitch tracker hears quieter and creakier voices, stops by itself when you finish, and gives long lines more time.",
+    "Production \"say\" cards check your pitch (Thai), offer \"Say it again\" after a miss, and bring missed cards back once at the end. The ten a day stops at ten, with \"keep going\" for anything still due.",
+    "\"Build it\" tiles now include the letter you could mix up (ส for ศ, ิ for ี) and say so when you do.",
+    "A Voice Bank recording of a word becomes a second reference line in Shadow Mirror, and the Lao Voice Bank can check recorded Lao words against their course tones.",
+  ] },
   { v: "0.70.0", title: "Lao drills of its own", points: [
     "Sound it out and Tone in three taps work in the Lao course: Lao syllables, real and made up, with Vientiane tones and Lao closed spellings (ກັນ, ນົກ, ຮຽນ, ຄວນ).",
     "The one-minute sprint has a Lao ladder too: Lao letters, vowels, marked syllables, new syllables and words, with their own bests and fluent days.",
@@ -4670,7 +4749,7 @@ class SuvarnaMobileAudioEngine {
     const token = this.seqToken;
     if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
     if (token !== this.seqToken) return false;
-    return playUrl(url, 1);
+    return playLevelled(url);
   }
   /**
    * Speak with a human voice. `ttsThai` must be Thai script. If `laoRaw` is
@@ -6702,7 +6781,7 @@ function lessonOrder({ course, srs = {}, mode = "th", unlockedLevels, chain, box
   return queue;
 }
 
-function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], lookups = {}, trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, renderTool, onGoLearn, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null, setDrills }) {
+function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, ear, onOpenEar, log, logActivity, dailyMinutes, bridgeSched = {}, onPractice, autoReview, onAutoReviewDone, garden = [], setGarden, sentSrs = {}, setSentSrs, decoderSaved = [], mined = [], lookups = {}, trials = {}, setTrials, prodSrs = {}, setProdSrs, setPref, shadowBase = null, renderTool, onGoLearn, drills = {}, planPin = null, setPlanPin, comeback = null, setComeback, welcomeBack = null, onWelcomeBack, setEar, backup = null, setDrills }) {
   const prefs = usePrefs();
   const course = useMemo(() => courseItems(mode), [mode]);
   const [trialRun, setTrialRun] = useState(null);
@@ -7052,7 +7131,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const modals = (
     <SessionNextCtx.Provider value={sessionNext}>
       <GuardianTrial run={trialRun} mode={mode} font={font} onClose={() => setTrialRun(null)} onFinish={finishTrial} />
-      {prodOpen && prodToday && <ProductionSession open={prodOpen} onClose={() => setProdOpen(false)} queue={prodToday.queue} deck={prodSrs} setDeck={setProdSrs} logActivity={logActivity} />}
+      {prodOpen && prodToday && <ProductionSession open={!!prodOpen} onClose={() => setProdOpen(false)} queue={prodOpen === "more" ? prodSession(prodList, prodSrs, now, { more: true }).queue : prodToday.queue} deck={prodSrs} setDeck={setProdSrs} logActivity={logActivity} shadowBase={shadowBase} />}
       <Ledger {...ledgerProps} />
       <LessonModal open={lessonOpen} queue={lessonQueue.slice(0, plan.lessonsPaused ? lessonBase(dailyMinutes) : plan.lessonBatch)} mode={mode} font={font} srs={srs} onClose={() => setLessonOpen(false)} onFinish={finishLessons}
         primer={!prefs.tonePrimerSeen && !sandbox && !Object.values(srs).some((x) => x?.stage > 0)} onPrimerDone={() => setPref?.("tonePrimerSeen", true)} />
@@ -7259,7 +7338,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
 
       <SentenceDeck mode={mode} font={font} deck={sentSrs} setDeck={setSentSrs} saved={decoderSaved} mined={mined} sandbox={sandbox} logActivity={logActivity} course={course} stageOf={stageOf} />
       {mode !== "lo" && <PatternDeck deck={sentSrs} setDeck={setSentSrs} sandbox={sandbox} logActivity={logActivity} stageOf={stageOf} />}
-      <ProductionCard on={prodOn} onTurnOn={() => setPref?.("production", true)} cards={prodList} deck={prodSrs} sandbox={sandbox} script={prodScript(mode)} closeCount={prodClose} onOpen={() => setProdOpen(true)} />
+      <ProductionCard on={prodOn} onTurnOn={() => setPref?.("production", true)} cards={prodList} deck={prodSrs} sandbox={sandbox} script={prodScript(mode)} closeCount={prodClose} onOpen={(more) => setProdOpen(more === "more" ? "more" : true)} />
 
       {mode !== "lo" && <ScriptPassportRow passport={drills.passport} onOpen={() => onPractice?.("passport")} />}
       {/* River passport: one stamp per Guardian Trial. */}
@@ -8727,20 +8806,33 @@ function prodCards(course = [], srs = {}, mode = "th") {
       id: prodKey(i, script), itemId: i.id, script, word: i[script], meaning: i.meaning,
       reading: script === "lo" ? i.loRoman : i.thRoman,
       tts: script === "lo" ? i.ttsLo || i.ttsTh : i.ttsTh,
+      // The tones to pitch-check a spoken word against (PRD-6): Thai only until the Lao tones are checked.
+      ...prodTones(i, script),
       // Two words with the same meaning: either spelling counts.
       accept: [...new Set([...byMeaning.get(i.meaning.toLowerCase()), ...same(i[script])])].map(prodNorm),
     }));
 }
 
-/** Today's production queue: due cards first, then a few new ones, ten in all. */
-function prodSession(cards, deck = {}, now = Date.now()) {
+function prodTones(i, script) {
+  if (script !== "th" || !Array.isArray(i.tone) || !i.tone.length || !i.tone.every((t) => TONES[t] && !TONES[t].lao)) return {};
+  const syl = String(i.thRoman || "").split(" ·")[0].split(/[\s-]+/).filter(Boolean);
+  return { tones: i.tone, syl: syl.length === i.tone.length ? syl : i.tone.map((t) => TONES[t].name) };
+}
+
+/**
+ * Today's production queue: due cards first, then a few new ones, ten in all. The cap is what's
+ * left of today's ten (PRD-7); past it, `over` counts the cards still due, and `{ more: true }`
+ * opens those on purpose ("keep going").
+ */
+function prodSession(cards, deck = {}, now = Date.now(), opts = {}) {
   const day = todayKey(now);
   const doneToday = deck.__day?.day === day ? deck.__day.n : 0;
   const newToday = deck.__new?.day === day ? deck.__new.n : 0;
   const due = cards.filter((c) => deck[c.id] && deck[c.id].stage < 5 && deck[c.id].next <= Math.min(now, runtimePrefs.vacationSince ?? Infinity)).sort((a, b) => deck[a.id].next - deck[b.id].next);
   const fresh = cards.filter((c) => !deck[c.id]).slice(0, Math.max(0, PROD_NEW_PER_DAY - newToday));
   const left = Math.max(0, PROD_DAILY - doneToday);
-  return { due, fresh, doneToday, queue: [...due, ...fresh].slice(0, left || PROD_DAILY) };
+  const queue = !left && opts?.more ? due.slice(0, PROD_DAILY) : [...due, ...fresh].slice(0, left);
+  return { due, fresh, doneToday, left, over: left ? 0 : due.length, queue };
 }
 
 /** Build first, then alternate: whichever skill is due sooner (saying before you've said it once). */
@@ -8762,7 +8854,35 @@ function prodAnswer(deck, card, dir, g, now = Date.now()) {
   return { ...deck, [card.id]: next, __day: { day, n: n + 1 }, ...(cur ? {} : { __new: { day, n: fresh + 1 } }) };
 }
 
-/** The word's letters plus a few that don't belong: another tone mark and some common letters. */
+/**
+ * Letters that are easy to swap when you spell (PRD-8): the same sound written with another
+ * consonant, and the long or short form of a vowel.
+ */
+const PROD_PARTNERS = {
+  th: {
+    cons: [["ส", "ศ", "ษ", "ซ"], ["ท", "ธ", "ฑ", "ฒ", "ถ"], ["ค", "ฆ", "ข"], ["พ", "ภ", "ผ"], ["ต", "ฏ"], ["ด", "ฎ"], ["น", "ณ"], ["ล", "ฬ"], ["ช", "ฌ", "ฉ"], ["ย", "ญ"], ["ฟ", "ฝ"], ["ห", "ฮ"]],
+    vowel: [["ิ", "ี"], ["ุ", "ู"], ["ึ", "ื"], ["ะ", "า"], ["ั", "า"]],
+  },
+  lo: {
+    cons: [["ຂ", "ຄ"], ["ສ", "ຊ"], ["ຖ", "ທ"], ["ຜ", "ພ"], ["ຝ", "ຟ"], ["ຫ", "ຮ"]],
+    vowel: [["ິ", "ີ"], ["ຸ", "ູ"], ["ຶ", "ື"], ["ະ", "າ"], ["ັ", "າ"], ["ໄ", "ໃ"]],
+  },
+};
+/**
+ * Partners of the word's letters of one kind that aren't in the word: [[letter, partner, group]],
+ * the most often confused groups (the s and th families) first.
+ */
+function prodPartners(need, script, kind) {
+  const out = [];
+  need.forEach((c) => (PROD_PARTNERS[script]?.[kind] || []).forEach((g, gi) => {
+    if (g.includes(c)) g.forEach((x) => { if (x !== c && !need.includes(x) && !out.some((o) => o[1] === x)) out.push([c, x, gi]); });
+  }));
+  return out.sort((a, b) => a[2] - b[2]);
+}
+/**
+ * The word's letters plus a few that don't belong, chosen by rule: the other tone mark, a
+ * consonant with the same sound, the vowel's long or short partner, then common letters.
+ */
 function prodTiles(word, script, rng = Math.random) {
   const need = [...prodNorm(word)];
   const marks = PROD_MARKS[script];
@@ -8770,6 +8890,11 @@ function prodTiles(word, script, rng = Math.random) {
   const usedMark = need.find((c) => marks.includes(c));
   if (usedMark) extra.add(marks[(marks.indexOf(usedMark) + 1) % 2]);
   else extra.add(marks[Math.floor(rng() * 2)]);
+  ["cons", "vowel"].forEach((kind) => {
+    const all = prodPartners(need, script, kind).filter(([, x]) => !extra.has(x));
+    const opts = all.filter((o) => o[2] === all[0]?.[2]);
+    if (opts.length) extra.add(opts[Math.floor(rng() * opts.length)][1]);
+  });
   const fillers = (script === "lo" ? LAO_FILLERS : THAI_FILLERS).filter((f) => !need.includes(f) && !extra.has(f));
   const want = need.length > 6 ? 3 : 4;
   while (extra.size < want && fillers.length) extra.add(fillers.splice(Math.floor(rng() * fillers.length), 1)[0]);
@@ -8778,9 +8903,52 @@ function prodTiles(word, script, rng = Math.random) {
   return tiles;
 }
 const tileFace = (ch) => (COMBINING.test(ch) ? `◌${ch}` : ch);
+/**
+ * What a wrong build swapped, when it was one letter for its partner (PRD-8):
+ * { kind: "cons" | "vowel" | "mark", used, want } or null.
+ */
+function prodSlip(answer, word, script) {
+  const a = [...prodNorm(answer)];
+  const w = [...prodNorm(word)];
+  if (a.length !== w.length) return null;
+  const diff = a.map((c, i) => [c, w[i]]).filter(([x, y]) => x !== y);
+  if (diff.length !== 1) return null;
+  const [used, want] = diff[0];
+  if (PROD_MARKS[script].includes(used) && PROD_MARKS[script].includes(want)) return { kind: "mark", used, want };
+  for (const kind of ["cons", "vowel"]) if ((PROD_PARTNERS[script]?.[kind] || []).some((g) => g.includes(used) && g.includes(want))) return { kind, used, want };
+  return null;
+}
+const PROD_SLIP_TEXT = { cons: "same sound, different letter", vowel: "the long and short vowel are different letters", mark: "a different tone mark" };
+/**
+ * Pitch check for a spoken production card (PRD-6): the take against the word's tones.
+ * { pitch: "pass" | "fail" | "none", text, one?, r?, line? }. Self-grading stays the SRS write.
+ */
+function prodPitchCheck(card, frames, base) {
+  if (!card?.tones || !frames) return null;
+  const line = { tones: card.tones, syl: card.syl || card.tones.map((t) => TONES[t].name) };
+  if (card.tones.length === 1) {
+    const seg = voicedSegment(frames);
+    if (!seg) return { pitch: "none", text: "Pitch check: I couldn't hear a voice in that take." };
+    const tone = card.tones[0];
+    const r = scoreShadow(tone, seg, base);
+    const name = TONES[tone].name;
+    return { pitch: r.pass ? "pass" : "fail", one: true, r, line, text: r.pass ? `Pitch check: ${name} ✓` : `Pitch check: sounded like ${TONES[r.heard].name}; the word is ${name}.` };
+  }
+  const run = voicedRun(frames);
+  if (!run) return { pitch: "none", text: "Pitch check: I couldn't hear the whole word. Say it a little louder." };
+  const r = scorePhrase(line, run, base);
+  const off = r.perSyl.map((p, k) => (p.heard !== p.tone ? `"${line.syl[k]}" like ${TONES[p.heard].name}, not ${TONES[p.tone].name}` : null)).filter(Boolean);
+  return { pitch: r.pass ? "pass" : "fail", r, line, text: r.pass ? `Pitch check: ${line.tones.map((t) => TONES[t].name).join(" + ")} ✓` : `Pitch check: ${off.length ? off.join("; ") : r.tip}.` };
+}
+/** How often the pitch check agreed when you marked a spoken word "Said it" (PRD-6, Ledger). */
+function prodAgreement(reviews = []) {
+  const said = reviews.filter((r) => r.track === "produce" && r.dir === "say" && r.self >= 3 && (r.pitch === "pass" || r.pitch === "fail"));
+  return { n: said.length, agreed: said.filter((r) => r.pitch === "pass").length };
+}
 
 function ProductionCard({ on, onTurnOn, cards, deck, sandbox, script, closeCount = 0, onOpen }) {
-  const { due, fresh, doneToday } = prodSession(cards, deck, Date.now());
+  const { due, fresh, doneToday, left, over } = prodSession(cards, deck, Date.now());
+  const can = left > 0 && (due.length || fresh.length);
   const started = cards.filter((c) => deck[c.id]).length;
   const counts = SRS_STAGES.map((_, k) => cards.filter((c) => (deck[c.id]?.stage || 0) === k && (k > 0 || !deck[c.id])).length);
   return (
@@ -8799,8 +8967,8 @@ function ProductionCard({ on, onTurnOn, cards, deck, sandbox, script, closeCount
         {!on ? (
           <button onClick={onTurnOn} className="shrink-0 rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/15">Turn on</button>
         ) : cards.length ? (
-          <button disabled={!due.length && !fresh.length} onClick={onOpen} className="shrink-0 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-black disabled:bg-white/10 disabled:text-slate-400">
-            {due.length || fresh.length ? `${due.length} due · ${fresh.length} new` : "All done"}
+          <button disabled={!can && !over} onClick={() => onOpen(can ? true : "more")} data-prod-open={can ? "today" : over ? "more" : "done"} className="shrink-0 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-black disabled:bg-white/10 disabled:text-slate-400">
+            {can ? `${due.length} due · ${fresh.length} new` : over ? `${over} more due: keep going` : "All done"}
           </button>
         ) : <Lock size={16} className="shrink-0 text-slate-400" />}
       </div>
@@ -8813,10 +8981,27 @@ function ProductionCard({ on, onTurnOn, cards, deck, sandbox, script, closeCount
   );
 }
 
-function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity }) {
+/** The pitch check under a spoken production card: one line, and the contour when there is one. */
+function ProdPitch({ pitch }) {
+  if (!pitch) return null;
+  const tone = pitch.pitch === "pass" ? "text-emerald-300" : pitch.pitch === "fail" ? "text-amber-200" : "text-slate-400";
+  return (
+    <div className="mt-3" data-prod-pitch={pitch.pitch}>
+      <p className={`text-center text-sm font-semibold ${tone}`}>{pitch.text}</p>
+      {pitch.r && (pitch.one ? <ShadowPlot tone={pitch.line.tones[0]} trace={pitch.r.trace} height={120} /> : <PhrasePlot line={pitch.line} result={pitch.r} height={130} />)}
+      <p className="text-center text-[11px] text-slate-500">The check is a guide. Your own mark below is what counts.</p>
+    </div>
+  );
+}
+
+function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity, shadowBase = null }) {
   const prefs = usePrefs();
-  const [line] = useState(() => queue);
-  const [dirs] = useState(() => queue.map((c) => prodDirection(deck[c.id])));
+  // Missed cards come back once at the end, ungraded (PRD-7), so the list can grow.
+  const [line, setLine] = useState(() => queue);
+  const [dirs, setDirs] = useState(() => queue.map((c) => prodDirection(deck[c.id])));
+  const mic = useMicPitch();
+  const [pitch, setPitch] = useState(null); // the pitch check of your last take (PRD-6)
+  const [again, setAgain] = useState(false); // "Say it again" after a miss: no SRS write
   const [idx, setIdx] = useState(0);
   const [tiles, setTiles] = useState([]);
   const [picked, setPicked] = useState([]); // tile keys in order
@@ -8825,7 +9010,7 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
   const [hint, setHint] = useState(false);
   const [result, setResult] = useState(null); // { ok, g, said }
   const [revealed, setRevealed] = useState(false);
-  const [rec, setRec] = useState(null); // { stop } while recording
+  const [rec, setRec] = useState(false); // recording now
   const [take, setTake] = useState(null); // object URL of your take
   const [micErr, setMicErr] = useState("");
   const card = line[idx];
@@ -8834,7 +9019,7 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
   useEffect(() => {
     if (!card) return;
     setTiles(prodTiles(card.word, card.script));
-    setPicked([]); setTyped(""); setHint(false); setResult(null); setRevealed(false); setTake(null); setMicErr("");
+    setPicked([]); setTyped(""); setHint(false); setResult(null); setRevealed(false); setTake(null); setMicErr(""); setPitch(null); setAgain(false);
   }, [idx]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (take) URL.revokeObjectURL(take); }, [take]);
   if (!open) return null;
@@ -8854,9 +9039,12 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
     const ok = g >= 2;
     setResult({ ok, g, ...extra });
     haptic(ok ? "ok" : "bad");
+    // A retry at the end of the session is practice: nothing is written (PRD-7).
+    if (card.retry) return;
     setDeck?.((d) => prodAnswer(d, card, dir, g));
-    logReview(card.itemId, "produce", g);
+    logReview(card.itemId, "produce", g, { dir, ...(dir === "say" ? { self: g, pitch: pitch?.pitch || "none" } : {}) });
     logActivity?.({ prod: 1, prodRight: ok ? 1 : 0 });
+    if (g === 1) { setLine((l) => [...l, { ...card, retry: true }]); setDirs((d) => [...d, dir]); }
   };
   const check = () => {
     const answer = prodNorm(typing ? typed : built);
@@ -8865,21 +9053,40 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
     say(card);
     grade(ok ? (hint ? 2 : 3) : 1, { answer: typing ? typed : built });
   };
-  const startRec = () => {
+  // Your take, pitch-checked for Thai words; it stops by itself once you finish (PRD-4, PRD-6).
+  const startRec = async (thenPlay = false) => {
     setMicErr("");
+    getAudio().cancelSpeech();
+    setRec(true);
     try {
-      const r = recordClip(3000);
-      setRec(r);
-      r.done.then((blob) => { setRec(null); setTake(URL.createObjectURL(blob)); }).catch(() => { setRec(null); setMicErr("No microphone here. Say it out loud anyway, then check."); });
-    } catch { setMicErr("No microphone here. Say it out loud anyway, then check."); }
+      const frames = await mic.capture(takeCap(card.tones?.length || 2));
+      setRec(false);
+      if (frames.abandoned) return;
+      if (!frames.audio) { setMicErr("That take didn't record. Say it out loud anyway, then check."); return; }
+      const url = URL.createObjectURL(frames.audio);
+      setTake(url);
+      setPitch(prodPitchCheck(card, frames, shadowBase));
+      if (thenPlay) { const a = getAudio(); if (await say(card)) await a.playOwn(url, 350); }
+    } catch (e) {
+      setRec(false);
+      setMicErr(e?.name || e?.message ? `${micErrorText(e)} Say it out loud anyway, then check.` : "No microphone here. Say it out loud anyway, then check.");
+    }
   };
-  const reveal = () => { rec?.stop(); setRevealed(true); say(card); };
-  const next = () => { getAudio().cancelSpeech(); setIdx(idx + 1); };
+  // Showing the word plays the model, then your take if you recorded one.
+  const reveal = async () => {
+    mic.stop();
+    setRevealed(true);
+    const a = getAudio();
+    if ((await say(card)) && take) await a.playOwn(take, 350);
+  };
+  const next = () => { getAudio().cancelSpeech(); mic.stop(); setIdx(idx + 1); };
+  const slip = result && dir === "type" && !result.ok && result.answer ? prodSlip(result.answer, card.word, card.script) : null;
   const btn = "rounded-xl border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-100";
   return (
     <Modal open={open} onClose={onClose} title={`Production · ${idx + 1} / ${line.length}`} dismissible={false}>
       <div className="text-center text-[11px] font-bold uppercase tracking-widest text-slate-400" data-prod-dir={dir}>
         {dir === "type" ? <><Keyboard size={12} className="mr-1 inline" />Build the word</> : <><Mic size={12} className="mr-1 inline" />Say it out loud</>}
+        {card.retry && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[10px] normal-case tracking-normal text-slate-300" data-prod-retry>One more try · not counted</span>}
       </div>
       <div className="mt-3 rounded-3xl bg-white/[0.04] p-5 text-center">
         <div className="text-2xl font-bold text-white" data-prod-meaning>{card.meaning}</div>
@@ -8893,6 +9100,7 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
           <div className="mt-3">
             <div className="text-5xl leading-[1.6] text-white" lang={card.script} style={{ fontFamily: fontFam }} data-prod-answer>{card.word}</div>
             {result && dir === "type" && !result.ok && <div className="mt-1 text-sm text-rose-300">You built <span lang={card.script} style={{ fontFamily: fontFam }}>{result.answer || "nothing"}</span></div>}
+            {slip && <div className="mt-1 text-sm text-amber-200" data-prod-slip={slip.kind}><span lang={card.script} style={{ fontFamily: fontFam }}>{tileFace(slip.used)}</span> for <span lang={card.script} style={{ fontFamily: fontFam }}>{tileFace(slip.want)}</span>: {PROD_SLIP_TEXT[slip.kind]}.</div>}
           </div>
         )}
       </div>
@@ -8926,12 +9134,12 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
         <>
           {!revealed ? (
             <>
-              <p className="mt-4 text-center text-sm text-slate-300">Say the {card.script === "lo" ? "Lao" : "Thai"} word out loud. Record yourself if you like, so you can compare.</p>
+              <p className="mt-4 text-center text-sm text-slate-300">Say the {card.script === "lo" ? "Lao" : "Thai"} word out loud. Record yourself if you like, so you can compare{card.tones ? " and the app can check your pitch" : ""}.</p>
               <div className="mt-3 flex justify-center gap-2">
                 {rec ? (
-                  <button onClick={() => rec.stop()} className="rounded-2xl bg-rose-500 px-4 py-3 text-sm font-bold text-white"><Mic size={15} className="mr-1 inline" />Stop</button>
+                  <button onClick={() => mic.stop()} className="rounded-2xl bg-rose-500 px-4 py-3 text-sm font-bold text-white" data-prod-rec="on"><Mic size={15} className="mr-1 inline" />Stop</button>
                 ) : (
-                  <button onClick={startRec} className="rounded-2xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-100"><Mic size={15} className="mr-1 inline" />{take ? "Record again" : "Record"}</button>
+                  <button onClick={() => startRec()} className="rounded-2xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-100" data-prod-rec="off"><Mic size={15} className="mr-1 inline" />{take ? "Record again" : "Record"}</button>
                 )}
                 {!hint && <button onClick={() => setHint(true)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-200">Hint</button>}
               </div>
@@ -8945,6 +9153,7 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
                 {take && <button onClick={() => getAudio().playOwn(take)} className={btn}>You</button>}
                 {take && <button onClick={async () => { const a = getAudio(); if (await say(card)) await a.playOwn(take, 350); }} className={`${btn} border-amber-400/50 text-amber-200`}>Model then you</button>}
               </div>
+              <ProdPitch pitch={pitch} />
               <p className="mt-3 text-center text-sm text-slate-300">How did you do? Count it right if the word and its tone were there, even if the sounds were rough.</p>
               <div className="mt-3 grid grid-cols-3 gap-2" data-prod-grades>
                 <button onClick={() => grade(1, { said: true })} className="rounded-2xl border border-rose-400/50 bg-rose-500/10 py-3 text-sm font-semibold text-rose-100">Missed it</button>
@@ -8958,10 +9167,18 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity })
 
       {result && (
         <div className="mt-4">
-          <div className={`text-center text-sm font-semibold ${result.ok ? "text-emerald-300" : "text-rose-300"}`}>{result.ok ? (result.g === 2 ? "Right, with help" : "Right") : "Not yet. It comes back soon."}</div>
+          <div className={`text-center text-sm font-semibold ${result.ok ? "text-emerald-300" : "text-rose-300"}`}>{result.ok ? (result.g === 2 ? "Right, with help" : "Right") : card.retry ? "Not yet. It comes back in your reviews." : "Not yet. You get one more try at the end."}</div>
+          {dir === "say" && result.g <= 2 && (
+            <div className="mt-3 rounded-2xl bg-white/[0.04] p-3 text-center" data-prod-again>
+              <p className="text-xs text-slate-400">Say it again while the model is fresh. This take is practice: it changes nothing.</p>
+              <button disabled={rec} onClick={() => { setAgain(true); startRec(true); }} className={`${btn} mt-2 disabled:opacity-50`}><Mic size={13} className="mr-1 inline" />{rec ? "Listening…" : again ? "Say it once more" : "Say it again"}</button>
+              {rec && <button onClick={() => mic.stop()} className={`${btn} ml-2 mt-2`}>Stop</button>}
+              {again && <ProdPitch pitch={pitch} />}
+            </div>
+          )}
           <div className="mt-3 flex gap-2">
             <button onClick={() => say(card)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-200"><Volume2 size={16} /></button>
-            <button onClick={next} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black" data-prod-next>{idx === line.length - 1 ? "Finish" : "Next"}</button>
+            <button onClick={next} disabled={rec} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black disabled:opacity-60" data-prod-next>{idx === line.length - 1 ? "Finish" : "Next"}</button>
           </div>
         </div>
       )}
@@ -9122,6 +9339,7 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sen
   const secsAll = Object.values(log).reduce((s, d) => s + (d.secs || 0), 0);
   const since30 = now - 30 * DAY;
   const rows = recallRows(reviews, srs);
+  const agree = prodAgreement(reviews);
   const rules = toneRuleShares(reviews, since30);
   const grid = earGrid(reviews, since30);
   const gridN = TONE_ORDER.reduce((a, t) => a + TONE_ORDER.reduce((b, u) => b + grid[t][u], 0), 0);
@@ -9186,6 +9404,7 @@ function Ledger({ open, onClose, log = {}, srs = {}, ear, mode, trials = {}, sen
             })}
           </div>
           <p className="mt-1 text-[11px] text-slate-500">{reviews.length ? "Last 90 days. The line is for settled cards; \"new\" is cards still on their 4-hour to 2-day steps." : "From all answers so far."}</p>
+          {agree.n > 0 && <p className="mt-1 text-xs text-slate-300" data-ledger-pitch-agree={`${agree.agreed}/${agree.n}`}>Production: you marked "Said it" {agree.n} time{agree.n === 1 ? "" : "s"} with a recording; the pitch check agreed {agree.agreed}.</p>}
         </section>
         <section data-ledger-memory>
           <div className={label}>Memory model · expected and real recall</div>
@@ -10606,6 +10825,7 @@ const EAR_DECKS = [
   { id: "single", label: "Single syllables", sub: "Minimal sets like มา · ม้า · หมา" },
   { id: "words", label: "Two-syllable words", sub: "Name the tone of each syllable" },
   { id: "phrases", label: "Tones in phrases", sub: "One syllable's tone inside running speech" },
+  { id: "pairs", label: "Which line?", sub: "Hear a line, pick it from its tone twin" },
   { id: "sounds", label: "Sound Dojo", sub: "Puffed or plain, short or long, hidden finals, ง" },
   { id: "lao", label: "Lao sets", sub: "Which Lao word did you hear?" },
 ];
@@ -10672,6 +10892,8 @@ const earEntry = (w, t) => (w.lo
 const talkerLabel = (t) => (t ? `${t.rate}× · pitch ${EAR_PITCH_NAMES[t.talker] ?? "as it is"}${t.voice?.name && getAudio().thaiVoices().length > 1 ? ` · ${t.voice.name}` : ""}` : "");
 
 /* Tones in phrases (D14): three to five words from a slicer line, one target syllable. */
+/* Words whose dictionary tone is Rising but which everyday Bangkok speech often says High (EAR-10). */
+const PHRASE_ALT_HIGH = new Set(["ฉัน", "ไหม", "เขา"]);
 function phraseTrials() {
   const out = [];
   SENTENCES.filter((s) => s.script === "th").forEach((s) => s.words.forEach((w, i) => {
@@ -10679,9 +10901,43 @@ function phraseTrials() {
     const a = Math.max(0, i - 2);
     const win = s.words.slice(a, Math.min(s.words.length, a + 5));
     if (win.length < 3) return;
-    out.push({ key: `${s.id}:${i}`, words: win, target: i - a, tone: w.tone[0], gloss: s.gloss });
+    out.push({ key: `${s.id}:${i}`, words: win, target: i - a, tone: w.tone[0], word: w.w, gloss: s.gloss, ...(PHRASE_ALT_HIGH.has(w.w) && w.tone[0] === "rising" ? { alt: "high" } : {}) });
   }));
   return out;
+}
+/**
+ * The next phrase trial (EAR-10): the tone first, weighted by recent accuracy and how often you
+ * mix it up, then a line with that tone. Never the last trial, and each word once a session.
+ */
+function pickPhraseTrial(all, ear = {}, used = new Set(), prevKey = null, rnd = Math.random) {
+  const tones = TONE_ORDER.filter((t) => all.some((p) => p.tone === t));
+  const conf = (t) => Object.entries(ear.confusions || {}).filter(([k]) => k.startsWith(`${t}>`)).reduce((n, [, v]) => n + v, 0);
+  const w = tones.map((t) => { const a = earRecentAccuracy(ear, t); return 1 + (a == null ? 1 : (1 - a) * 3) + Math.min(2, conf(t) / 4); });
+  let roll = rnd() * w.reduce((a, b) => a + b, 0);
+  const tone = tones.find((_, k) => (roll -= w[k]) <= 0) || tones[0];
+  const fresh = all.filter((p) => p.tone === tone && p.key !== prevKey && !used.has(p.word));
+  const pool = fresh.length ? fresh : all.filter((p) => p.tone === tone && p.key !== prevKey);
+  return pool[Math.floor(rnd() * pool.length)] || all[0];
+}
+
+/*
+ * "Which line did you hear?" (EAR-11): a real sentence and its twin with one word swapped for a
+ * course word that differs only in tone (ม้า วิ่ง เร็ว, หมา วิ่ง เร็ว). One plays; tap the line you heard.
+ */
+let sentencePairCache = null;
+function sentencePairs() {
+  if (sentencePairCache) return sentencePairCache;
+  const out = [];
+  const byTh = new Map(courseItems("th").filter((i) => i.tier !== "glyph").map((i) => [i.th, i]));
+  SENTENCES.filter((s) => s.script === "th" && s.words.length >= 2).forEach((s) => s.words.forEach((w, k) => {
+    const it = (w.id && itemIndex().byId.get(w.id)) || byTh.get(w.w);
+    if (!it || it.tone?.length !== 1) return;
+    tonePartners(it, "th").filter((p) => p.tone?.length === 1 && p.tone[0] !== it.tone[0]).slice(0, 2).forEach((p) => {
+      const twin = s.words.map((x, q) => (q === k ? { w: p.th, r: p.thRoman.split(" ·")[0], tts: p.ttsTh || p.th, m: plainMeaning(p.meaning), swapped: true } : x));
+      out.push({ key: `${s.id}:${k}:${p.id}`, slot: k, gloss: s.gloss, real: s.words, twin, realTone: it.tone[0], twinTone: p.tone[0], realWord: { th: it.th, m: plainMeaning(it.meaning) }, twinWord: { th: p.th, m: plainMeaning(p.meaning) } });
+    });
+  }));
+  return (sentencePairCache = out);
 }
 const stripTone = (r) => (r || "").normalize("NFD").replace(/[̀-ͯ]/g, "").normalize("NFC");
 
@@ -10719,7 +10975,7 @@ function SpeedNote({ ear, setEar, deck }) {
 function EarExtraDeck({ deck, ear, setEar, logActivity }) {
   const audio = getAudio();
   const [run, setRun] = useState(null); // { n, right, trial, pick, talk }
-  const make = () => {
+  const make = (prev) => {
     if (deck === "sounds") {
       const weights = SOUND_SETS.map((s) => { const [r, n] = ear.sounds?.[s.id] || [0, 0]; return 1 + (n ? (1 - r / n) * 3 : 1); });
       let roll = Math.random() * weights.reduce((a, b) => a + b, 0);
@@ -10729,25 +10985,44 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
       let r2 = Math.random() * ww.reduce((a, b) => a + b, 0);
       return { set, word: set.words.find((_, k) => (r2 -= ww[k]) <= 0) || set.words[0] };
     }
-    const all = phraseTrials();
-    const weights = all.map((p) => { const a = earRecentAccuracy(ear, p.tone); return 1 + (a == null ? 1 : (1 - a) * 3); });
-    let roll = Math.random() * weights.reduce((a, b) => a + b, 0);
-    return all.find((_, k) => (roll -= weights[k]) <= 0) || all[0];
+    if (deck === "pairs") {
+      // Tones you get wrong more come up more; either line of the pair can be the one played.
+      const all = sentencePairs();
+      const w = all.map((p) => { const a = earRecentAccuracy(ear, p.realTone); return 1 + (a == null ? 1 : (1 - a) * 3); });
+      let roll = Math.random() * w.reduce((a, b) => a + b, 0);
+      const pr = all.find((_, k) => (roll -= w[k]) <= 0) || all[0];
+      const twinPlays = Math.random() < 0.5;
+      return { ...pr, plays: twinPlays ? "twin" : "real", tone: twinPlays ? pr.twinTone : pr.realTone, words: twinPlays ? pr.twin : pr.real, order: Math.random() < 0.5 ? ["real", "twin"] : ["twin", "real"] };
+    }
+    return pickPhraseTrial(phraseTrials(), ear, prev?.used || new Set(), prev?.trial?.key);
   };
+  const lineText = (ws) => ws.map((w) => w.tts || w.w).join("");
   const play = (tr, t) => {
     if (deck === "sounds") audio.speakSequence([earEntry(tr.word, t)]);
-    else audio.speakSequence([{ ...earEntry({ th: tr.words.map((w) => w.tts || w.w).join("") }, t) }]);
+    else audio.speakSequence([{ ...earEntry({ th: lineText(tr.words) }, t) }]);
   };
   const next = (prev) => {
-    const trial = make();
+    const trial = make(prev);
     const talk = earTalker(audio, ear, deck, deck === "sounds" ? trial.set.words : trial.words.map((w) => ({ th: w.tts || w.w })));
     play(trial, talk);
-    setRun({ n: prev ? prev.n + 1 : 0, right: prev ? prev.right : 0, trial, pick: null, talk });
+    const used = new Set(prev?.used || []);
+    if (trial.word && typeof trial.word === "string") used.add(trial.word);
+    setRun({ n: prev ? prev.n + 1 : 0, right: prev ? prev.right : 0, trial, pick: null, talk, used });
   };
   const answer = (choice) => {
     if (!run || run.pick) return;
     const tr = run.trial;
-    const ok = deck === "sounds" ? choice === tr.word.th : choice === tr.tone;
+    if (deck === "pairs") {
+      const ok = choice === tr.plays;
+      haptic(ok ? "ok" : "bad");
+      setRun({ ...run, pick: choice, right: run.right + (ok ? 1 : 0) });
+      logActivity?.({ ear: 1 });
+      const pickedTone = choice === "real" ? tr.realTone : tr.twinTone;
+      logReview(`${tr.tone}>${pickedTone}`, "ear", ok ? 3 : 1);
+      setEar((e) => { const pp = e.pairs || [0, 0]; return { ...earScore(e, tr.tone, pickedTone), pairs: [pp[0] + (ok ? 1 : 0), pp[1] + 1] }; });
+      return;
+    }
+    const ok = deck === "sounds" ? choice === tr.word.th : choice === tr.tone || choice === tr.alt;
     haptic(ok ? "ok" : "bad");
     setRun({ ...run, pick: choice, right: run.right + (ok ? 1 : 0) });
     logActivity?.({ ear: 1 });
@@ -10756,8 +11031,10 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
       setEar((e) => { const cur = e.sounds?.[tr.set.id] || [0, 0]; const conf = { ...(e.soundConf || {}) }; if (!ok) conf[`${tr.word.th}>${choice}`] = (conf[`${tr.word.th}>${choice}`] || 0) + 1; return { ...e, sounds: { ...(e.sounds || {}), [tr.set.id]: [cur[0] + (ok ? 1 : 0), cur[1] + 1] }, soundConf: conf }; });
       if (!ok) audio.speakSequence([earEntry({ th: choice }, run.talk), earEntry(tr.word, run.talk)], 600);
     } else {
-      logReview(`${tr.tone}>${choice}`, "ear", ok ? 3 : 1);
-      setEar((e) => { const ph = e.phrase || [0, 0]; return { ...earScore(e, tr.tone, choice), phrase: [ph[0] + (ok ? 1 : 0), ph[1] + 1] }; });
+      // An everyday High for ฉัน, ไหม or เขา counts as right, and isn't logged as a confusion.
+      const heard = ok && choice === tr.alt ? choice : tr.tone;
+      logReview(`${heard}>${choice}`, "ear", ok ? 3 : 1);
+      setEar((e) => { const ph = e.phrase || [0, 0]; return { ...earScore(e, heard, choice), phrase: [ph[0] + (ok ? 1 : 0), ph[1] + 1] }; });
       if (ok) audio.playRanatToneChime([tr.tone]);
       else audio.speakSequence([earEntry({ th: tr.words[tr.target].tts || tr.words[tr.target].w }, run.talk)]);
     }
@@ -10779,10 +11056,11 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
     });
     return (
       <Card className="p-5" glow={TONES.rising.color}>
-        <h3 className="text-lg font-bold text-white">{run?.done ? `Session done: ${run.right} / ${EAR_TRIALS}` : deck === "sounds" ? "Hear the sounds that change meaning" : "Hear tones in running speech"}</h3>
+        <h3 className="text-lg font-bold text-white">{run?.done ? `Session done: ${run.right} / ${EAR_TRIALS}` : deck === "sounds" ? "Hear the sounds that change meaning" : deck === "pairs" ? "Which line did you hear?" : "Hear tones in running speech"}</h3>
         <p className="mt-1 max-w-prose text-sm text-slate-300">
-          {deck === "sounds" ? "Each set keeps the tone the same and changes one thing: a puff of air, the vowel's length, a hidden final, or ง at the start. Pick the word you heard." : "A few words from a real line play at speaking speed. Name the tone of the highlighted syllable. Tones are shorter and flatter here than said alone."}
+          {deck === "sounds" ? "Each set keeps the tone the same and changes one thing: a puff of air, the vowel's length, a hidden final, or ง at the start. Pick the word you heard." : deck === "pairs" ? "A whole line plays. Its twin differs in one word, by tone only: ม้า (horse) or หมา (dog). Tap the line you heard." : "A few words from a real line play at speaking speed. Name the tone of the highlighted syllable. Tones are shorter and flatter here than said alone."}
         </p>
+        {deck === "pairs" && ear.pairs && <p className="mt-2 text-sm text-slate-400">Lines so far: {Math.round((ear.pairs[0] / Math.max(1, ear.pairs[1])) * 100)}% of {ear.pairs[1]}.</p>}
         {deck === "sounds" && (
           <div className="mt-3 space-y-1.5 text-sm">
             {kinds.map((x) => <div key={x.k} className="flex justify-between text-slate-300"><span>{x.label}</span><span className="tabular-nums text-slate-400">{x.acc == null ? "–" : `${Math.round(x.acc * 100)}% /${x.n}`}</span></div>)}
@@ -10798,7 +11076,7 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
   return (
     <Card className="mx-auto max-w-xl p-5" glow={TONES.rising.color}>
       <div className="flex items-center justify-between text-xs text-slate-400">
-        <span>{deck === "sounds" ? SOUND_KINDS[tr.set.kind] : "Tones in phrases"}</span>
+        <span>{deck === "sounds" ? SOUND_KINDS[tr.set.kind] : deck === "pairs" ? "Which line?" : "Tones in phrases"}</span>
         <span className="tabular-nums">{run.n + 1} / {EAR_TRIALS}</span>
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400" style={{ width: `${(run.n / EAR_TRIALS) * 100}%` }} /></div>
@@ -10807,13 +11085,29 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
         <div className="text-xs text-slate-400" data-ear-talker>{talkerLabel(run.talk)}</div>
       </div>
       {deck === "phrases" && (
-        <div className="mb-4 text-center text-lg text-slate-200">
+        <div className="mb-4 text-center text-lg text-slate-200" data-phrase-trial={tr.key}>
           {tr.words.map((w, k) => <span key={k} className={k === tr.target ? "mx-1 rounded-md bg-amber-400/25 px-1.5 font-bold text-amber-100" : "mx-1"}>{k === tr.target && !run.pick ? stripTone(w.r) : run.pick ? R(w.r) : stripTone(w.r)}</span>)}
           {run.pick && <div className="mt-1 text-2xl text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>{tr.words.map((w) => w.w).join("")}</div>}
           {run.pick && <div className="text-xs text-slate-400">{tr.gloss}</div>}
         </div>
       )}
-      {deck === "sounds" ? (
+      {deck === "pairs" ? (
+        <div className="space-y-2" data-ear-pairs>
+          {tr.order.map((which) => {
+            const ws = which === "real" ? tr.real : tr.twin;
+            const state = !run.pick ? "idle" : which === tr.plays ? "right" : which === run.pick ? "wrong" : "idle";
+            return (
+              <button key={which} type="button" data-ear-line={which === tr.plays ? "right" : "wrong"} onClick={() => (run.pick ? audio.speakSequence([earEntry({ th: lineText(ws) }, run.talk)]) : answer(which))}
+                className={`w-full rounded-2xl border p-3 text-left ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03]"}`}>
+                <div className="text-2xl leading-[1.6] text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>
+                  {ws.map((w, k) => <span key={k} className={k === tr.slot ? "rounded-md bg-amber-400/25 px-0.5 text-amber-100" : ""}>{w.w}</span>)}
+                </div>
+                {run.pick && <div className="text-xs text-slate-300">{which === "real" ? tr.gloss : `(swapped word: ${tr.twinWord.th}, ${tr.twinWord.m})`}</div>}
+              </button>
+            );
+          })}
+        </div>
+      ) : deck === "sounds" ? (
         <div className={`grid gap-2 ${tr.set.words.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
           {tr.set.words.map((w) => {
             const state = !run.pick ? "idle" : w.th === tr.word.th ? "right" : w.th === run.pick ? "wrong" : "idle";
@@ -10832,8 +11126,14 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
       {run.pick && (
         <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-white/[0.04] p-3 text-sm">
           <span className={(deck === "sounds" ? run.pick === tr.word.th : run.pick === tr.tone) ? "font-semibold text-emerald-300" : "text-rose-200"}>
-            {deck === "sounds" ? (run.pick === tr.word.th ? "Correct. Tap any word to hear it." : `It was ${tr.word.th} (${tr.word.r}). You heard your pick, then the right one; tap any word to hear it.`) : run.pick === tr.tone ? "Correct." : `That syllable is ${TONES[tr.tone].name}.`}
+            {deck === "pairs" ? (run.pick === tr.plays ? `Correct: ${(tr.plays === "real" ? tr.realWord : tr.twinWord).th} is ${TONES[tr.tone].name}. Tap a line to hear it.` : `You heard ${(tr.plays === "real" ? tr.realWord : tr.twinWord).th} (${TONES[tr.tone].name}), not ${(tr.plays === "real" ? tr.twinWord : tr.realWord).th}. Tap a line to hear it.`)
+              : deck === "sounds" ? (run.pick === tr.word.th ? "Correct. Tap any word to hear it." : `It was ${tr.word.th} (${tr.word.r}). You heard your pick, then the right one; tap any word to hear it.`)
+              : run.pick === tr.tone ? "Correct." : tr.alt && run.pick === tr.alt ? "Right for everyday speech." : `That syllable is ${TONES[tr.tone].name}.`}
           </span>
+          {deck === "phrases" && tr.alt && <span className="w-full text-xs text-slate-400" data-phrase-alt>Dictionary tone {TONES[tr.tone].name}; everyday speech often says {tr.word} {TONES[tr.alt].name}, so both count.</span>}
+          {deck === "pairs" && (
+            <button onClick={() => audio.speakSequence([earEntry({ th: lineText(tr.real) }, run.talk), earEntry({ th: lineText(tr.twin) }, run.talk)], 600)} data-ear-compare className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><RotateCcw size={13} className="mr-1 inline" />Compare</button>
+          )}
           {deck === "sounds" && run.pick !== tr.word.th && (
             <button onClick={() => audio.speakSequence([earEntry({ th: run.pick }, run.talk), earEntry(tr.word, run.talk)], 600)} data-ear-compare className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><RotateCcw size={13} className="mr-1 inline" />Compare</button>
           )}
@@ -10855,7 +11155,7 @@ const EAR_TRIALS = 20;
 const emptyEar = () => ({ tones: Object.fromEntries(TONE_ORDER.map((t) => [t, [0, 0]])), confusions: {}, sessions: 0, lao: {} });
 
 function earAccuracy(ear, tone) {
-  const [r, n] = ear.tones[tone] || [0, 0];
+  const [r, n] = ear?.tones?.[tone] || [0, 0];
   return n ? r / n : null;
 }
 /*
@@ -11184,7 +11484,7 @@ function EarDojo({ ear, setEar, logActivity, session: inSession = false }) {
       </div>
     );
   }
-  if (deck === "sounds" || deck === "phrases") {
+  if (deck === "sounds" || deck === "phrases" || deck === "pairs") {
     return (
       <div className="space-y-4">
         <SectionTitle icon={Ear} title="Ear Dojo" sub="Hear a syllable, pick its tone. Many speeds and voices, minimal sets, instant feedback." color={TONES.rising.ink} />
@@ -14595,20 +14895,37 @@ const SHADOW_UNLOCK = { acc: 0.8, trials: 10 };
 
 const emptyShadow = () => ({ base: null, tones: Object.fromEntries(TONE_ORDER.map((t) => [t, { best: 0, tries: 0 }])), lines: {} });
 
-/** YIN pitch estimate for one frame, in Hz, or null when unvoiced. */
-function detectPitch(buf, sr) {
-  let rms = 0;
-  for (let i = 0; i < buf.length; i += 1) rms += buf[i] * buf[i];
-  if (Math.sqrt(rms / buf.length) < 0.01) return null;
-  const minLag = Math.floor(sr / 450);
-  const maxLag = Math.min(Math.floor(sr / 70), Math.floor(buf.length / 2));
-  const w = buf.length - maxLag;
+/**
+ * YIN pitch estimate for one frame, in Hz, or null when unvoiced. Above 32 kHz the frame is
+ * averaged down to about 16 kHz first, which cuts the work about 9 times. The loudness gate is
+ * low (a phone held normally gives about 0.008 RMS); `useMicPitch` sets the real gate per take
+ * from how loud the take was. A frame with no dip under 0.15 falls back to YIN's global minimum
+ * when that is under 0.35, so creaky Low and Falling endings still count (PRD-4).
+ */
+function detectPitch(buf, sr, gate = PITCH_GATE) {
+  let x = buf;
+  let rate = sr;
+  const k = sr >= 32000 ? Math.floor(sr / 16000) : 1;
+  if (k > 1) {
+    const n = Math.floor(buf.length / k);
+    x = new Float32Array(n);
+    for (let i = 0; i < n; i += 1) {
+      let s = 0;
+      for (let j = 0; j < k; j += 1) s += buf[i * k + j];
+      x[i] = s / k;
+    }
+    rate = sr / k;
+  }
+  if (frameRms(x) < gate) return null;
+  const minLag = Math.floor(rate / 450);
+  const maxLag = Math.min(Math.floor(rate / 70), Math.floor(x.length / 2));
+  const w = x.length - maxLag;
   const d = new Float32Array(maxLag + 1);
   for (let tau = 1; tau <= maxLag; tau += 1) {
     let s = 0;
     for (let i = 0; i < w; i += 1) {
-      const x = buf[i] - buf[i + tau];
-      s += x * x;
+      const v = x[i] - x[i + tau];
+      s += v * v;
     }
     d[tau] = s;
   }
@@ -14625,12 +14942,109 @@ function detectPitch(buf, sr) {
       break;
     }
   }
+  if (tau < 0) {
+    let low = 0.35;
+    for (let t = minLag; t < maxLag; t += 1) if (d[t] < low) { low = d[t]; tau = t; }
+  }
   if (tau < 0) return null;
   const a = d[tau - 1];
   const b = d[tau];
   const c = d[tau + 1] ?? b;
   const shift = (a - 2 * b + c) ? (a - c) / (2 * (a - 2 * b + c)) : 0;
-  return sr / (tau + shift);
+  return rate / (tau + shift);
+}
+const PITCH_GATE = 0.002;
+function frameRms(buf) {
+  let s = 0;
+  for (let i = 0; i < buf.length; i += 1) s += buf[i] * buf[i];
+  return buf.length ? Math.sqrt(s / buf.length) : 0;
+}
+/**
+ * After a take, frames much quieter than the take itself are room noise: anything under 15% of
+ * the 90th-percentile loudness (never under 0.002) loses its pitch (PRD-4). Changes `frames`.
+ */
+function gateTake(frames) {
+  const levels = frames.map((f) => f.rms || 0).filter((v) => v > 0).sort((a, b) => a - b);
+  if (!levels.length) return frames;
+  const p90 = levels[Math.min(levels.length - 1, Math.floor(levels.length * 0.9))];
+  const gate = Math.max(PITCH_GATE, 0.15 * p90);
+  frames.forEach((f) => { if (f.hz && f.rms != null && f.rms < gate) f.hz = null; });
+  frames.gate = gate;
+  return frames;
+}
+/** How long a line may take: 2.5 s plus 0.8 s a syllable, since a take now stops once you finish. */
+const takeCap = (syllables) => 2500 + 800 * Math.max(1, syllables || 1);
+/**
+ * The pitch contour of a whole recording (PRD-11): a frame every 20 ms, gated like a live take,
+ * then the longest voiced stretch. Voice Bank clips are measured once and kept by URL.
+ */
+function contourOf(data, sr, hopMs = 20) {
+  const win = Math.round(sr * 0.043);
+  const hop = Math.max(1, Math.round((sr * hopMs) / 1000));
+  const frames = [];
+  for (let i = 0; i + win <= data.length; i += hop) {
+    const b = data.subarray(i, i + win);
+    frames.push({ t: (i / sr) * 1000, hz: detectPitch(b, sr), rms: frameRms(b) });
+  }
+  return voicedSegment(gateTake(frames));
+}
+const clipContours = new Map();
+function clipContour(url) {
+  if (!url || typeof window === "undefined") return Promise.resolve(null);
+  if (!clipContours.has(url)) {
+    clipContours.set(url, (async () => {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC || typeof fetch === "undefined") return null;
+      levelCtx = levelCtx || new AC();
+      const buf = await decodeUrl(levelCtx, url);
+      return contourOf(buf.getChannelData(0), buf.sampleRate);
+    })().catch(() => null));
+  }
+  return clipContours.get(url);
+}
+function useClipContour(url) {
+  const [seg, setSeg] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setSeg(null);
+    clipContour(url).then((c) => live && setSeg(c));
+    return () => { live = false; };
+  }, [url]);
+  return seg;
+}
+/** How a take's shape matches a tutor's recorded contour, 0-100 (shape only, like the templates). */
+function tutorShape(tutorSt, takeSt, n = 24) {
+  if (!tutorSt?.length || !takeSt?.length) return null;
+  return Math.round(Math.max(0, Math.min(100, 100 - fitError(resample(tutorSt, n), resample(takeSt, n)) * 25)));
+}
+/**
+ * Lao recordings in the Voice Bank, checked against the tone the course predicts (PRD-11):
+ * one-syllable words whose recorded contour sounds like another Vientiane tone.
+ */
+function laoToneMismatches(rows) {
+  return rows.filter((r) => r.seg && r.tone && TONES[r.tone]?.lao).map((r) => {
+    const sc = scoreShadow(r.tone, r.seg, null, LAO_TONE_ORDER);
+    return { ...r, heard: sc.heard, score: sc.score };
+  }).filter((r) => r.heard !== r.tone);
+}
+/** A small input meter for the microphone, from the last frame's loudness. */
+function MicLevel({ level }) {
+  const w = Math.min(100, Math.round(Math.sqrt(Math.min(1, (level || 0) / 0.12)) * 100));
+  return (
+    <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-400" data-mic-level={w}>
+      <span>Input</span>
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${w < 15 ? "bg-amber-400" : "bg-emerald-400"}`} style={{ width: `${w}%` }} /></div>
+      {w < 15 && <span>quiet</span>}
+    </div>
+  );
+}
+/** Stop listening once you've finished: 700 ms of quiet after at least four voiced frames. */
+function takeFinished(frames, quietMs = 700) {
+  let voiced = 0;
+  let lastVoiced = null;
+  frames.forEach((f) => { if (f.hz) { voiced += 1; lastVoiced = f.t; } });
+  if (voiced < 4 || lastVoiced == null || !frames.length) return false;
+  return frames[frames.length - 1].t - lastVoiced >= quietMs;
 }
 
 const median = (xs) => {
@@ -14655,7 +15069,8 @@ function voicedSegment(frames) {
     }
   });
   if (cur.length > best.length) best = cur;
-  if (best.length < 6) return null;
+  // Four frames (about 120 ms) is enough for a short dead syllable such as กับ (PRD-4).
+  if (best.length < 4) return null;
   // Octave errors show up as sudden jumps of about 12 semitones between frames.
   const mid = median(best.map((f) => f.hz));
   const fixed = [];
@@ -14697,18 +15112,48 @@ function resample(xs, n) {
 /** Target contour in semitones relative to the mid level (Chao 3). */
 const targetSt = (tone, n = 24) => resample(TONES[tone].chao.split("").map((d) => (Number(d) - 3) * CHAO_ST), n);
 
-function scoreShadow(tone, seg, base) {
-  const n = 24;
-  const T = targetSt(tone, n);
-  const L = resample(base ? seg.hz.map((h) => toSt(h, base)) : seg.st, n);
+/**
+ * How far a take sits from a target once the take's range is fitted to it: L ≈ a·T + b, with
+ * a held to 0.5–1.3, so a tired or narrow voice still matches its tone's shape (PRD-2).
+ */
+function fitError(T, L) {
+  const n = T.length;
+  let mT = 0;
+  let mL = 0;
+  for (let i = 0; i < n; i += 1) { mT += T[i]; mL += L[i]; }
+  mT /= n; mL /= n;
+  let num = 0;
+  let den = 0;
+  for (let i = 0; i < n; i += 1) { num += (T[i] - mT) * (L[i] - mL); den += (T[i] - mT) ** 2; }
+  // A take may move less or more than the template (0.5-1.3 of it), but a take that moves the
+  // other way, or hardly at all, gets no such help: below 0.5 the scale climbs back to 1.
+  const raw = den > 1e-6 ? num / den : 1;
+  const a = raw >= 0.5 ? Math.min(1.3, raw) : raw > 0 ? 1 - raw : 1;
+  let e = 0;
+  for (let i = 0; i < n; i += 1) e += (L[i] - mL - a * (T[i] - mT)) ** 2;
+  return Math.sqrt(e / n);
+}
+/** A take of one syllable against one tone: shape, and height when the voice is set. */
+function rateShadow(tone, L, base) {
+  const T = targetSt(tone, L.length);
   const mean = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
-  const mT = mean(T);
-  const mL = mean(L);
-  const rmse = Math.sqrt(mean(L.map((x, i) => ((x - mL) - (T[i] - mT)) ** 2)));
-  const shape = Math.max(0, Math.min(100, 100 - rmse * 25));
-  const offset = mL - mT;
+  const shape = Math.max(0, Math.min(100, 100 - fitError(T, L) * 25));
+  const offset = mean(L) - mean(T);
   const height = base ? Math.max(0, Math.min(100, 100 - Math.max(0, Math.abs(offset) - 1) * 25)) : null;
-  const score = Math.round(height == null ? shape : 0.6 * shape + 0.4 * height);
+  return { score: Math.round(height == null ? shape : 0.6 * shape + 0.4 * height), shape, height, offset, T };
+}
+/**
+ * Score a take, and say which tone it sounds like (PRD-2): it is scored against every tone, and it
+ * passes only when the target scores 70+ and is the top tone, or within 5 of it.
+ */
+function scoreShadow(tone, seg, base, tones = TONE_ORDER) {
+  const n = 24;
+  const L = resample(base ? seg.hz.map((h) => toSt(h, base)) : seg.st, n);
+  const scores = Object.fromEntries(tones.map((t) => [t, rateShadow(t, L, base).score]));
+  const heard = tones.reduce((b, t) => (scores[t] > scores[b] ? t : b), tones[0]);
+  const { score, shape, height, offset, T } = rateShadow(tone, L, base);
+  const pass = score >= SHADOW_PASS && (heard === tone || scores[heard] - score <= 5);
+  const mean = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
   const third = Math.floor(n / 3);
   const slope = (xs) => mean(xs.slice(-third)) - mean(xs.slice(0, third));
   const sT = slope(T);
@@ -14719,15 +15164,16 @@ function scoreShadow(tone, seg, base) {
   const dipL = dips(L);
   const name = TONES[tone].name;
   let tip;
-  if (dipT && !dipL) tip = `${name} dips before it climbs: let your voice sag first, then lift.`;
+  if (pass) tip = `That matches the ${name} contour.`;
+  else if (dipT && !dipL) tip = `${name} dips before it climbs: let your voice sag first, then lift.`;
   else if (sT <= -2 && sL > -1) tip = `${name} needs a clear drop: start high and let it fall.`;
   else if (sT >= 2 && sL < 1) tip = `${name} has to end higher than it starts: push the pitch up at the end.`;
   else if (Math.abs(sT) < 1.5 && Math.abs(sL) > 2.5) tip = `Keep ${name} level: your pitch ${sL > 0 ? "rose" : "fell"} about ${Math.abs(sL).toFixed(0)} semitones.`;
   else if (height != null && offset > 2) tip = `${shape >= 70 ? "Right shape, but pitched" : "Pitched"} high for ${name}. Relax down toward your normal voice.`;
   else if (height != null && offset < -2) tip = `${shape >= 70 ? "Right shape, but too" : "Too"} low for ${name}. Lift it a little.`;
-  else if (score >= SHADOW_PASS) tip = `That matches the ${name} contour.`;
   else tip = `Close. Listen once more and copy where the pitch starts and ends.`;
-  return { score, shape: Math.round(shape), height: height == null ? null : Math.round(height), trace: L, tip };
+  if (!pass && heard !== tone) tip = `Sounded like ${TONES[heard].name}. ${tip}`;
+  return { score, shape: Math.round(shape), height: height == null ? null : Math.round(height), trace: L, tip, heard, pass, scores };
 }
 
 /** What went wrong with the microphone, in words that fit where the app runs (CPY-4). */
@@ -14745,7 +15191,7 @@ function micErrorText(e) {
 /** Records up to `ms` and calls onFrame with each pitch frame; resolves with all frames. */
 function useMicPitch() {
   const stopRef = useRef(null);
-  const capture = useCallback(async (ms, onFrame) => {
+  const capture = useCallback(async (ms, onFrame, { autoStop = true } = {}) => {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -14780,6 +15226,7 @@ function useMicPitch() {
         const close = () => {
           stream.getTracks().forEach((t) => t.stop());
           ctx.close();
+          gateTake(frames);
           frames.audio = chunks.length ? new Blob(chunks, { type: rec?.mimeType || "audio/webm" }) : null;
           resolve(frames);
         };
@@ -14792,9 +15239,10 @@ function useMicPitch() {
         if (t - lastT >= 30) {
           lastT = t;
           an.getFloatTimeDomainData(buf);
-          const f = { t, hz: detectPitch(buf, ctx.sampleRate) };
+          const f = { t, hz: detectPitch(buf, ctx.sampleRate), rms: frameRms(buf) };
           frames.push(f);
           onFrame?.(frames);
+          if (autoStop && takeFinished(frames)) return finish();
         }
         raf = requestAnimationFrame(step);
         return undefined;
@@ -14807,7 +15255,7 @@ function useMicPitch() {
   return { capture, stop };
 }
 
-function ShadowPlot({ tone, trace, live, height = 200 }) {
+function ShadowPlot({ tone, trace, live, tutor, height = 200 }) {
   const width = 360;
   const pad = { l: 30, r: 12, t: 12, b: 12 };
   const range = 8; // ± semitones shown
@@ -14817,6 +15265,9 @@ function ShadowPlot({ tone, trace, live, height = 200 }) {
   const T = targetSt(tone, 40);
   const t = TONES[tone];
   const liveXs = (live || []).filter((v) => v != null);
+  // A tutor's recorded contour, moved to sit on the target's average height (PRD-11).
+  const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const tutorXs = tutor?.length > 1 ? (() => { const r = resample(tutor, 40); const d = avg(T) - avg(r); return r.map((v) => v + d); })() : null;
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="mx-auto max-h-[260px] w-full" role="img" aria-label={`${t.name} target contour with your pitch`}>
       {[1, 2, 3, 4, 5].map((l) => (
@@ -14833,8 +15284,9 @@ function ShadowPlot({ tone, trace, live, height = 200 }) {
       </defs>
       <path d={path(T)} fill="none" stroke={`url(#shadow-grad-${tone})`} strokeOpacity="0.35" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round" />
       <path d={path(T)} fill="none" stroke={`url(#shadow-grad-${tone})`} strokeWidth="3" strokeDasharray="6 6" strokeLinecap="round" />
-      {trace && <path d={path(trace)} fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 4px #ffffffaa)" }} />}
-      {!trace && liveXs.length > 1 && <path d={path(liveXs)} fill="none" stroke="#fff" strokeOpacity="0.8" strokeWidth="3" strokeLinecap="round" />}
+      {tutorXs && <path data-shadow-tutor d={path(tutorXs)} fill="none" stroke="#67E8F9" strokeWidth="2.5" strokeDasharray="2 5" strokeLinecap="round" />}
+      {trace && <path d={path(trace)} fill="none" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: "rgb(var(--sk-ink))", filter: "drop-shadow(0 0 3px rgb(var(--sk-ink) / 0.45))" }} />}
+      {!trace && liveXs.length > 1 && <path d={path(liveXs)} fill="none" strokeOpacity="0.8" strokeWidth="3" strokeLinecap="round" style={{ stroke: "rgb(var(--sk-ink))" }} />}
     </svg>
   );
 }
@@ -14950,12 +15402,12 @@ function TalkPaths({ mode, shadow, logActivity }) {
     setErr(null);
     setPhase("recording");
     try {
-      const frames = await mic.capture(1200 + line.tones.length * 450);
+      const frames = await mic.capture(takeCap(line.tones.length));
       // The app was hidden mid-take: neither score nor keep it (SEC-8).
       if (frames.abandoned) { setPhase("idle"); return; }
       const run = voicedRun(frames);
       if (!run) setErr("I couldn't hear the line. Say it a little louder.");
-      else { const r = scorePhrase(line, run, shadow?.base); setState((s) => ({ ...s, result: r })); logActivity?.({ shadow: 1 }); haptic(r.score >= SHADOW_PASS ? "ok" : "bad"); }
+      else { const r = scorePhrase(line, run, shadow?.base); setState((s) => ({ ...s, result: r, take: frames.audio || null })); logActivity?.({ shadow: 1 }); haptic(r.pass ? "ok" : "bad"); }
     } catch (e) {
       setErr(micErrorText(e));
     }
@@ -15027,7 +15479,8 @@ function TalkPaths({ mode, shadow, logActivity }) {
               <div className="text-sm text-slate-200">{lao ? state.chosen[1] : R(shownMine(state.chosen).r)}</div>
               {state.chosen[4] && <p className="mt-1 text-xs text-amber-200">{state.chosen[4]}</p>}
               {!lao && <PhrasePlot line={mine(state.chosen)} result={state.result} live={null} height={150} />}
-              {state.result && <p className="mt-1 text-sm text-slate-200"><b className={state.result.score >= SHADOW_PASS ? "text-emerald-300" : "text-amber-300"}>{state.result.score}</b> · {state.result.tip}</p>}
+              {state.result && <p className="mt-1 text-sm text-slate-200"><b className={state.result.pass ? "text-emerald-300" : "text-amber-300"}>{state.result.score}</b> · {state.result.tip}</p>}
+              {state.result && state.take && <TakeAB take={state.take} takeKey={`talk:${mine(state.chosen).th}`} onModel={() => speak(mine(state.chosen).th, true)} score={null} best={null} />}
               {err && <p className="mt-2 text-xs text-rose-200">{err}</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button onClick={() => speak(mine(state.chosen).th, true)} className="rounded-xl border border-white/15 px-3 py-2 text-sm text-slate-100"><Volume2 size={14} className="mr-1 inline" />Hear it</button>
@@ -15119,7 +15572,38 @@ function VoiceBank({ mode }) {
         </Card>
       )}
       <p className="text-xs text-slate-400">{total} recording{total === 1 ? "" : "s"} on this phone. A Lao speaker reading the Lao course would also give its Vientiane tones the native check they still need.</p>
+      {list.id === "lo-course" && <LaoToneCheck bank={bank} />}
     </div>
+  );
+}
+/**
+ * Lao tone check (PRD-11): measure each recorded one-syllable Lao word and list the ones whose
+ * pitch sounds like another Vientiane tone than the course says. A list to bring to the Lao
+ * check sheet, not a verdict: one speaker on one day can be off too.
+ */
+function LaoToneCheck({ bank }) {
+  const [state, setState] = useState(null); // null | "busy" | { n, off: [...] }
+  const run = async () => {
+    setState("busy");
+    const items = courseItems("lo").filter((i) => !i.garden && i.tier !== "glyph" && Array.isArray(i.tone) && i.tone.length === 1 && bank.get(voiceKey("lo", i.lo)));
+    const rows = [];
+    for (const i of items) rows.push({ id: i.id, lo: i.lo, r: i.loRoman, tone: i.tone[0], seg: await clipContour(bank.get(voiceKey("lo", i.lo))) });
+    setState({ n: rows.filter((r) => r.seg).length, off: laoToneMismatches(rows) });
+  };
+  return (
+    <Card className="p-4" data-lao-tone-check>
+      <div className="text-sm font-semibold text-white">Check the Lao tones</div>
+      <p className="mt-1 text-xs text-slate-400">Measures the pitch of each recorded one-syllable Lao word and lists the ones that sound like a different Vientiane tone from the one the course teaches.</p>
+      <button disabled={state === "busy"} onClick={run} className="mt-2 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{state === "busy" ? "Measuring…" : "Check recordings"}</button>
+      {state && state !== "busy" && (
+        <div className="mt-2 text-xs text-slate-300" data-lao-tone-off={state.off.length}>
+          {!state.n ? "No one-syllable Lao words recorded yet." : !state.off.length ? `All ${state.n} measured words match their course tone.` : `${state.off.length} of ${state.n} sound like another tone:`}
+          <ul className="mt-1 space-y-0.5">
+            {state.off.map((r) => <li key={r.id}><span lang="lo" style={{ fontFamily: FONT_STACKS.loop.lo }}>{r.lo}</span> {r.r}: course {TONES[r.tone].name}, recording sounds {TONES[r.heard].name}</li>)}
+          </ul>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -15168,26 +15652,29 @@ function voicedRun(frames) {
 /**
  * Score a spoken line against the chained Chao contours of its syllables. Dynamic time
  * warping lines the two up, since nobody gives every syllable the same length; each
- * syllable is then scored by how far your warped pitch sits from its own contour.
+ * syllable is then scored by how far your warped pitch sits from its own contour. The warp
+ * may shift about half a syllable, and each step off the diagonal costs a little, so it can't
+ * slide random pitch onto the right shapes (PRD-3).
  */
-function scorePhrase(line, run, base) {
+const PHRASE_STEP_COST = 0.5;
+const PHRASE_BEAT_FLAT = 15; // a take must beat the same line said flat by this much
+const PHRASE_HEARD_SHARE = 0.6;
+function phraseCore(line, L) {
   const T = line.tones.flatMap((t) => targetSt(t, PHRASE_PTS));
   const n = T.length;
-  const raw = base ? run.hz.map((h) => toSt(h, base)) : run.st;
-  const L = resample(raw, Math.max(n, Math.min(raw.length, n * 2)));
   const mean = (xs) => xs.reduce((a, x) => a + x, 0) / xs.length;
   const mT = mean(T);
   const mL = mean(L);
   const t0 = T.map((x) => x - mT);
   const l0 = L.map((x) => x - mL);
   const m = l0.length;
-  const band = Math.max(PHRASE_PTS * 2, Math.abs(m - n) + PHRASE_PTS);
+  const band = Math.round(PHRASE_PTS / 2);
   const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1).fill(Infinity));
   D[0][0] = 0;
   for (let i = 1; i <= n; i += 1) {
     const centre = Math.round((i * m) / n);
     for (let j = Math.max(1, centre - band); j <= Math.min(m, centre + band); j += 1) {
-      D[i][j] = Math.abs(t0[i - 1] - l0[j - 1]) + Math.min(D[i - 1][j - 1], D[i - 1][j], D[i][j - 1]);
+      D[i][j] = Math.abs(t0[i - 1] - l0[j - 1]) + Math.min(D[i - 1][j - 1], D[i - 1][j] + PHRASE_STEP_COST, D[i][j - 1] + PHRASE_STEP_COST);
     }
   }
   // Walk back to find which of your frames match each target point.
@@ -15196,7 +15683,7 @@ function scorePhrase(line, run, base) {
   let j = m;
   while (i > 0 && j > 0) {
     matched[i - 1].push(l0[j - 1]);
-    const opts = [[D[i - 1][j - 1], i - 1, j - 1], [D[i - 1][j], i - 1, j], [D[i][j - 1], i, j - 1]];
+    const opts = [[D[i - 1][j - 1], i - 1, j - 1], [D[i - 1][j] + PHRASE_STEP_COST, i - 1, j], [D[i][j - 1] + PHRASE_STEP_COST, i, j - 1]];
     opts.sort((a, b) => a[0] - b[0]);
     [, i, j] = opts[0];
   }
@@ -15206,18 +15693,40 @@ function scorePhrase(line, run, base) {
     const tgt = t0.slice(k * PHRASE_PTS, (k + 1) * PHRASE_PTS);
     const err = mean(seg.map((x, q) => Math.abs(x - tgt[q])));
     const slope = (xs) => mean(xs.slice(-4)) - mean(xs.slice(0, 4));
-    return { tone, score: Math.round(Math.max(0, Math.min(100, 100 - (err - 0.5) * 22))), dir: slope(seg) - slope(tgt), off: mean(seg) - mean(tgt) };
+    // Which tone this syllable sounds like on its own, by shape.
+    const heard = TONE_ORDER.reduce((b, t) => (fitError(targetSt(t, PHRASE_PTS), seg) < fitError(targetSt(b, PHRASE_PTS), seg) ? t : b), tone);
+    return { tone, score: Math.round(Math.max(0, Math.min(100, 100 - (err - 0.5) * 22))), dir: slope(seg) - slope(tgt), off: mean(seg) - mean(tgt), heard };
   });
-  const score = Math.round(mean(perSyl.map((p) => p.score)));
+  return { score: Math.round(mean(perSyl.map((p) => p.score))), perSyl, warped, target: t0 };
+}
+const phraseFlatCache = new Map();
+/** What the line scores said on one flat pitch: the floor a real take has to beat. */
+const phraseFlat = (line) => {
+  const k = line.tones.join(",");
+  if (!phraseFlatCache.has(k)) phraseFlatCache.set(k, phraseCore(line, Array(line.tones.length * PHRASE_PTS).fill(0)).score);
+  return phraseFlatCache.get(k);
+};
+function scorePhrase(line, run, base) {
+  const n = line.tones.length * PHRASE_PTS;
+  const raw = base ? run.hz.map((h) => toSt(h, base)) : run.st;
+  const core = phraseCore(line, resample(raw, n));
+  const { score, perSyl } = core;
+  const flat = phraseFlat(line);
+  // Most syllables (60%) must also sound like their own tone, so random movement can't pass.
+  const heardShare = perSyl.filter((p) => p.heard === p.tone).length / perSyl.length;
+  const flatish = score - flat < PHRASE_BEAT_FLAT;
+  const pass = score >= SHADOW_PASS && !flatish && heardShare >= PHRASE_HEARD_SHARE;
   const worst = perSyl.reduce((w, p, k) => (p.score < perSyl[w].score ? k : w), 0);
   const w = perSyl[worst];
   const name = TONES[w.tone].name;
   let tip;
-  if (score >= SHADOW_PASS) tip = "Every syllable follows its contour. Try it at full speed.";
+  if (pass) tip = "Every syllable follows its contour. Try it at full speed.";
+  else if (score >= SHADOW_PASS && flatish) tip = "Close to flat: give each syllable its own movement, as the coloured bands show.";
   else if (Math.abs(w.dir) > 2) tip = `"${line.syl[worst]}" is ${name}: ${w.dir > 0 ? "yours rose where it should" : "yours fell where it should"} ${w.dir > 0 ? (TONES[w.tone].chao.endsWith("1") ? "fall" : "stay level") : "rise or stay level"}.`;
   else if (Math.abs(w.off) > 1.5) tip = `"${line.syl[worst]}" is ${name}: pitch it ${w.off > 0 ? "lower" : "higher"} than you did.`;
   else tip = `Closest to fix: "${line.syl[worst]}" (${name}). Listen to the line again and copy that syllable.`;
-  return { score, perSyl, warped, target: t0, tip };
+  if (!pass && w.heard !== w.tone) tip += ` It sounded like ${TONES[w.heard].name}.`;
+  return { ...core, flat, heardShare, pass, tip };
 }
 
 function PhrasePlot({ line, result, live, height = 190 }) {
@@ -15241,11 +15750,11 @@ function PhrasePlot({ line, result, live, height = 190 }) {
             {s > 0 && <line x1={pad.l + s * segW} x2={pad.l + s * segW} y1={pad.t - 4} y2={height - pad.b} stroke="#ffffff1a" />}
             <text x={pad.l + s * segW + segW / 2} y={13} textAnchor="middle" fontSize="11" fill={ps ? (ps.score >= SHADOW_PASS ? "#6EE7B7" : "#FDA4AF") : "#CBD5E1"}>{line.syl[s]}</text>
             <path d={segPath(T[s].map((v) => v - meanT), s)} fill="none" stroke={TONES[tone].color} strokeOpacity="0.35" strokeWidth="16" strokeLinecap="round" />
-            {result && <path data-phrase-trace d={segPath(result.warped.slice(s * PHRASE_PTS, (s + 1) * PHRASE_PTS), s)} fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
+            {result && <path data-phrase-trace d={segPath(result.warped.slice(s * PHRASE_PTS, (s + 1) * PHRASE_PTS), s)} fill="none" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: "rgb(var(--sk-ink))" }} />}
           </g>
         );
       })}
-      {!result && livePath && <path d={livePath} fill="none" stroke="#fff" strokeOpacity="0.7" strokeWidth="2.5" />}
+      {!result && livePath && <path d={livePath} fill="none" strokeOpacity="0.7" strokeWidth="2.5" style={{ stroke: "rgb(var(--sk-ink))" }} />}
     </svg>
   );
 }
@@ -15295,6 +15804,7 @@ function DialogueShadow({ shadow, setShadow, logActivity }) {
   const [result, setResult] = useState(null);
   const [err, setErr] = useState(null);
   const [take, setTake] = useState(null);
+  const [level, setLevel] = useState(0);
   useEffect(() => { setResult(null); setLive([]); setErr(null); setTake(null); }, [did, li]);
 
   const record = async () => {
@@ -15305,10 +15815,11 @@ function DialogueShadow({ shadow, setShadow, logActivity }) {
     setLive([]);
     setPhase("recording");
     try {
-      const frames = await mic.capture(1200 + line.tones.length * 450, (fr) => {
+      const frames = await mic.capture(takeCap(line.tones.length), (fr) => {
         const v = fr.filter((f) => f.hz).map((f) => f.hz);
         const ref = shadow.base || median(v);
         setLive(v.map((h) => toSt(h, ref)));
+        setLevel(fr[fr.length - 1]?.rms || 0);
       });
       // The app was hidden mid-take: neither score nor keep it (SEC-8).
       if (frames.abandoned) { setPhase("idle"); return; }
@@ -15320,7 +15831,7 @@ function DialogueShadow({ shadow, setShadow, logActivity }) {
         setTake(frames.audio || null);
         setShadow((s) => ({ ...s, lines: { ...(s.lines || {}), [key]: Math.max(s.lines?.[key] || 0, r.score) } }));
         logActivity?.({ shadow: 1 });
-        haptic(r.score >= SHADOW_PASS ? "ok" : "bad");
+        haptic(r.pass ? "ok" : "bad");
       }
     } catch (e) {
       setErr(micErrorText(e));
@@ -15358,6 +15869,7 @@ function DialogueShadow({ shadow, setShadow, logActivity }) {
           <div className="text-sm text-slate-200">{R(shown(li).r)}</div>
           <div className="text-xs text-slate-400">{line.m}</div>
           <PhrasePlot line={line} result={result} live={phase === "recording" ? live : null} />
+          {phase === "recording" && <MicLevel level={level} />}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <button onClick={hearLine} disabled={busy} className="flex items-center gap-1.5 rounded-xl border border-white/15 px-4 py-2 text-sm font-semibold text-slate-100 disabled:opacity-50"><Volume2 size={16} /> Hear line</button>
@@ -15371,18 +15883,18 @@ function DialogueShadow({ shadow, setShadow, logActivity }) {
         {result && (
           <div className="mt-4 rounded-2xl bg-white/[0.04] p-3 text-sm">
             <div className="flex items-baseline gap-3">
-              <span data-dialogue-score className={`text-3xl font-black tabular-nums ${result.score >= SHADOW_PASS ? "text-emerald-300" : "text-amber-300"}`}>{result.score}</span>
-              <span className="flex flex-wrap gap-1">{result.perSyl.map((p, k) => <span key={k} className={`rounded-md px-1.5 text-xs ${p.score >= SHADOW_PASS ? "bg-emerald-500/15 text-emerald-200" : "bg-rose-500/15 text-rose-200"}`}>{line.syl[k]} {p.score}</span>)}</span>
+              <span data-dialogue-score className={`text-3xl font-black tabular-nums ${result.pass ? "text-emerald-300" : "text-amber-300"}`}>{result.score}</span>
+              <span className="flex flex-wrap gap-1">{result.perSyl.map((p, k) => <span key={k} data-syl-heard={p.heard} className={`rounded-md px-1.5 text-xs ${p.score >= SHADOW_PASS ? "bg-emerald-500/15 text-emerald-200" : "bg-rose-500/15 text-rose-200"}`}>{line.syl[k]} {p.score}{p.heard !== p.tone ? ` · like ${TONES[p.heard].name}` : ""}</span>)}</span>
             </div>
             <p className="mt-1 text-slate-200">{result.tip}</p>
-            <TakeAB take={take} takeKey={`dlg:${key}`} onModel={hearLine} score={result.score} best={result.prevBest} />
+            <TakeAB take={take} takeKey={`dlg:${key}`} onModel={hearLine} score={result.score} best={Math.max(result.score, result.prevBest || 0)} />
             {li < lines.length - 1 && <button onClick={() => setLi(li + 1)} className="mt-2 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold text-white">Next line <ChevronRight size={12} className="inline" /></button>}
           </div>
         )}
         {err && <p className="mt-3 flex gap-2 rounded-xl bg-rose-500/10 p-3 text-sm text-rose-200"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{err}</p>}
       </Card>
       <Card className="p-4 text-xs leading-relaxed text-slate-400">
-        Each box is one syllable's contour, coloured by tone. After you speak, your pitch is stretched to line up with the syllables (people never give every syllable the same length) and each one is scored on its own. Real speech flattens tones a little and pitch drifts down over a sentence, so aim for the direction of each syllable rather than a perfect copy. {shadow.base ? `Height is scored against your voice at ${shadow.base} Hz.` : "Set your voice under Syllables to score height too."}
+        Each box is one syllable's contour, coloured by tone. After you speak, your pitch is stretched to line up with the syllables (people never give every syllable the same length) and each one is scored on its own. Real speech flattens tones a little and pitch drifts down over a sentence, so aim for the direction of each syllable rather than a perfect copy. Height isn't scored in lines, only each syllable's shape against the others. A line passes when it beats the same words said flat and most syllables sound like their own tone.
       </Card>
     </div>
   );
@@ -15407,6 +15919,10 @@ function ShadowMirror({ ear, shadow, setShadow, sandbox, logActivity }) {
   const [result, setResult] = useState(null);
   const [err, setErr] = useState(null);
   const [take, setTake] = useState(null);
+  const [level, setLevel] = useState(0);
+  const bank = useVoiceBank();
+  // A tutor's Voice Bank recording of this word, measured, is a second reference (PRD-11).
+  const tutor = useClipContour(word ? bank.get(voiceKey("th", word.th)) : null);
   const pendingBase = useRef(null);
   useEffect(() => { setResult(null); setLive([]); setWi(0); setTake(null); }, [tone]);
   useEffect(() => { setTake(null); }, [wi]);
@@ -15426,7 +15942,7 @@ function ShadowMirror({ ear, shadow, setShadow, sandbox, logActivity }) {
     setLive([]);
     setPhase(calibrate ? "calibrating" : "recording");
     try {
-      const frames = await mic.capture(calibrate ? 2000 : 2200, (fr) => setLive(liveSt(fr)));
+      const frames = await mic.capture(calibrate ? 2000 : 2200, (fr) => { setLive(liveSt(fr)); setLevel(fr[fr.length - 1]?.rms || 0); });
       // The app was hidden mid-take: neither score nor keep it (SEC-8).
       if (frames.abandoned) { setPhase("idle"); return; }
       const seg = voicedSegment(frames);
@@ -15446,7 +15962,7 @@ function ShadowMirror({ ear, shadow, setShadow, sandbox, logActivity }) {
         }
       } else {
         const r = scoreShadow(tone, seg, shadow.base);
-        setResult({ ...r, prevBest: shadow.takes?.[word.th] || 0 });
+        setResult({ ...r, prevBest: shadow.takes?.[word.th] || 0, tutor: tutorShape(tutor?.st, seg.st) });
         setTake(frames.audio || null);
         setShadow((s) => ({ ...s, takes: { ...(s.takes || {}), [word.th]: Math.max(s.takes?.[word.th] || 0, r.score) } }));
         setShadow((s) => {
@@ -15513,7 +16029,9 @@ function ShadowMirror({ ear, shadow, setShadow, sandbox, logActivity }) {
               <span className="text-slate-200">{word.r} · {word.m}</span>
               <ToneBadge tone={tone} small />
             </div>
-            <ShadowPlot tone={tone} trace={result?.trace} live={phase === "recording" ? live : null} />
+            <ShadowPlot tone={tone} trace={result?.trace} live={phase === "recording" ? live : null} tutor={tutor?.st} />
+            {phase !== "idle" && <MicLevel level={level} />}
+            {tutor && <p className="mt-1 text-[11px] text-cyan-200" data-shadow-tutor-note>Dotted line: your Voice Bank recording of {word.th}.</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               <button onClick={() => audio.speakHumanVoice(word.th)} disabled={busy} className="flex items-center gap-1.5 rounded-xl border border-white/15 px-4 py-2 text-sm font-semibold text-slate-100 disabled:opacity-50">
                 <Volume2 size={16} /> Hear model
@@ -15531,11 +16049,16 @@ function ShadowMirror({ ear, shadow, setShadow, sandbox, logActivity }) {
             {result && (
               <div className="mt-4 rounded-2xl bg-white/[0.04] p-3 text-sm">
                 <div className="flex items-baseline gap-3">
-                  <span className={`text-3xl font-black tabular-nums ${result.score >= SHADOW_PASS ? "text-emerald-300" : "text-amber-300"}`}>{result.score}</span>
+                  <span className={`text-3xl font-black tabular-nums ${result.pass ? "text-emerald-300" : "text-amber-300"}`}>{result.score}</span>
                   <span className="text-slate-400">shape {result.shape}{result.height != null ? ` · height ${result.height}` : " · height not scored until you set your voice"}</span>
                 </div>
+                <div className="mt-1 text-xs text-slate-300" data-shadow-heard={result.heard}>Heard as: <b style={{ color: TONES[result.heard].ink }}>{TONES[result.heard].name}</b>{result.pass ? " · pass" : ""}</div>
+                {result.tutor != null && <div className="mt-1 text-xs text-cyan-200" data-shadow-tutor-score={result.tutor}>Against the recording: shape {result.tutor}</div>}
+                {result.height == null && ["mid", "low", "high"].includes(tone) && (
+                  <p className="mt-1 text-xs text-amber-200/90" data-shadow-shape-only>Shape only: Mid, Low and High differ mostly by height, which can't be told until you set your voice (right).</p>
+                )}
                 <p className="mt-1 text-slate-200">{result.tip}</p>
-                <TakeAB take={take} takeKey={`syl:${word.th}`} onModel={() => audio.speakHumanVoice(word.th)} score={result.score} best={result.prevBest} />
+                <TakeAB take={take} takeKey={`syl:${word.th}`} onModel={() => audio.speakHumanVoice(word.th)} score={result.score} best={Math.max(result.score, result.prevBest || 0)} />
               </div>
             )}
             {err && <p className="mt-3 flex gap-2 rounded-xl bg-rose-500/10 p-3 text-sm text-rose-200"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{err}</p>}
@@ -18787,6 +19310,9 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
   const [shift, setShift] = useState(false);
   const [digits, setDigits] = useState(false);
   const [misses, setMisses] = useState(0);
+  // Ear only (EAR-12): the reading stays hidden until the word is done, so the tone is heard, not read.
+  const earOnly = !!kb.earOnly;
+  const [romanShown, setRomanShown] = useState(false);
   const [bad, setBad] = useState(null);
   const [done, setDone] = useState(null);
   const [idle, setIdle] = useState(false);
@@ -18828,9 +19354,11 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
       setMisses((m) => m + 1);
       setBad(ch);
       haptic("bad");
+      // A wrong tone mark: hear the word again, then see its reading.
+      if (earOnly && /[\u0E48-\u0E4B\u0EC8-\u0ECB]/.test(ch)) { say(); setRomanShown(true); }
     }
   };
-  const next = () => { setItem(pick(item?.id)); setTyped(""); setMisses(0); setBad(null); setDone(null); setShift(false); setDigits(false); };
+  const next = () => { setItem(pick(item?.id)); setTyped(""); setMisses(0); setBad(null); setDone(null); setShift(false); setDigits(false); setRomanShown(false); };
   // A hardware keyboard set to Thai or Lao works too.
   useEffect(() => {
     const on = (e) => { if (e.key && [...e.key].length === 1 && keyFor(e.key, script)) { e.preventDefault(); press(e.key); } };
@@ -18851,10 +19379,11 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
           <button onClick={say} aria-label="Hear it again" className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-cyan-500 text-black active:scale-95"><Volume2 size={22} /></button>
           <div className="min-w-0 flex-1">
             <div className="text-sm text-slate-300">{item.meaning}</div>
-            <div className="text-xs text-slate-500">{script === "lo" ? item.loRoman : R(item.thRoman)}</div>
+            <div className="text-xs text-slate-500" data-kb-roman={earOnly && !done && !romanShown ? "hidden" : "shown"}>{earOnly && !done && !romanShown ? "Ear only: listen for the tone" : script === "lo" ? item.loRoman : R(item.thRoman)}</div>
           </div>
           <div className="text-right text-[11px] text-slate-500">{kb.words || 0} typed<br />{Math.round(learned * 100)}% of glow faded</div>
         </div>
+        <div className="mt-2"><Chip active={earOnly} color={COLORS.cyan} onClick={() => setKb?.((k) => ({ ...k, earOnly: !k.earOnly }))}><span data-kb-ear-only>{earOnly ? "Ear only: on" : "Ear only: off"}</span></Chip></div>
         <div className="mt-3 flex min-h-[3.5rem] items-center justify-center rounded-2xl bg-black/30 px-3 text-4xl leading-[1.6]" lang={script} style={{ fontFamily }} data-typed>
           <span className="text-white">{typed}</span>
           {done ? null : <span className="ml-0.5 inline-block h-9 w-0.5 animate-pulse bg-cyan-400" />}
@@ -20848,7 +21377,7 @@ function SuvarnaKaniApp({ boot }) {
 
       <main className="mx-auto max-w-6xl px-4 py-5">
         {["today", "learn", "me"].includes(tab) && (
-          <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} lookups={library.lookups || EMPTY_MAP} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
+          <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} lookups={library.lookups || EMPTY_MAP} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} shadowBase={shadow.base} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
             comeback={marks.comeback || null} setComeback={(c) => setMarks((m) => ({ ...m, comeback: c }))} welcomeBack={marks.welcomeBack || null}
             onWelcomeBack={(choice, since) => { if (choice === "spread") { shiftAway(since, Date.now()); setMarks((m) => ({ ...m, comeback: null, welcomeBack: todayKey() })); } else setMarks((m) => ({ ...m, welcomeBack: todayKey() })); }}
             renderTool={renderTool} backup={backupNote} setDrills={setDrills} onGoLearn={() => { setTab("learn"); window.scrollTo?.(0, 0); }} />
@@ -20984,4 +21513,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
