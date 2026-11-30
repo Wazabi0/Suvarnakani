@@ -1758,7 +1758,9 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(kinds.size >= 3 && kinds.has("story"), `letters never traced don't take every day, and stories come round (${[...kinds]})`);
   const due3 = { ...many };
   T.traceTargets("th").slice(0, 3).forEach((t) => { due3[t.id] = { ...due3[t.id], write: { S: 1, D: 5, last: Date.UTC(2026, 9, 1) } }; });
-  check([0, 1, 2, 3].every((d) => T.todayPractice({ srs: due3, mode: "th", bridgeSched: {}, log: {}, now: Date.UTC(2026, 10, 2 + d, 12) }).kind === "trace"), "three write reviews due win the day");
+  // SRS-9: three write reviews due win the step every other day, so the rest still come round.
+  const dueDays = [0, 1, 2, 3].map((d) => T.todayPractice({ srs: due3, mode: "th", bridgeSched: {}, log: {}, now: Date.UTC(2026, 10, 2 + d, 12) }).kind);
+  check(dueDays.filter((k) => k === "trace").length >= 2 && dueDays.some((k) => k !== "trace"), `three write reviews due win every other day (${dueDays})`);
   const story = T.todayPractice({ srs: many, mode: "th", bridgeSched: {}, log: {}, now: Date.UTC(2026, 10, 2, 12), storyOpen: true, prefer: "story" });
   check(story.kind === "story" && !story.done && T.todayPractice({ srs: many, mode: "th", bridgeSched: {}, log: { [T.todayKey(Date.UTC(2026, 10, 2, 12))]: { reads: 1 } }, now: Date.UTC(2026, 10, 2, 12), storyOpen: true, prefer: "story" }).done, "one story read ticks the story step");
 }
@@ -2987,6 +2989,82 @@ for (const mode of ["th", "lo"]) {
   eq(T.prodSlip("กิน", "ข้าว", "th"), null, "an unrelated build names nothing");
   const loTiles = T.prodTiles("ໄປ", "lo", rnd).map((x) => x.ch);
   check(loTiles.includes("ໃ"), "Lao ໄ offers ໃ as a tile");
+}
+
+// Wave 4, PR 9 (0.72): a tracer that can't be fooled, memory writing counts, the S Pen canvas (W1-W3).
+{
+  const S = T.TRACE_SIZE;
+  const DAYMS = 86400e3;
+  const line = (x0, y0, x1, y1, n = 30) => Array.from({ length: n + 1 }, (_, k) => [x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n]);
+  // A made-up letter: a bowl (left wall, floor, right wall). Its lookalike adds a flag on the right.
+  const bowl = [[...line(110, 120, 110, 220), ...line(110, 220, 210, 220), ...line(210, 220, 210, 120)]];
+  const flag = [line(210, 120, 245, 95, 12)];
+  const glyphOf = (st) => T.strokeMask(st, S, 18);
+  const A = glyphOf(bowl);
+  const B = glyphOf([...bowl, ...flag]);
+  const grow = (m, r) => T.dilateMask(m, S, r);
+  const looksFor = (G, L) => { const Ld = grow(L, 13); const Gd = grow(G, 13); const own = G.map((v, i) => (v && !Ld[i] ? 1 : 0)); const foreign = L.map((v, i) => (v && !Gd[i] ? 1 : 0)); return { own, foreign }; };
+  const score = (G, L, strokes, extra = {}) => {
+    const box = T.maskBox(G, S);
+    return T.traceScore({ G, T: grow(G, 13), U: T.strokeMask(strokes, S, 22), looks: [{ g: "B", ...looksFor(G, L) }], pathRatio: T.strokeLength(strokes) / box.length, ...extra });
+  };
+  const right = score(A, B, bowl);
+  check(right.score >= 85 && !right.notes.length, `the right letter traced scores ${right.score} with no notes`);
+  const lookA = score(A, B, [...bowl, ...flag]);
+  check(lookA.score <= 49 && lookA.notes.some((n) => n.kind === "lookalike"), `writing the lookalike (an extra flag) can't pass (${lookA.score})`);
+  const lookB = score(B, A, bowl);
+  check(lookB.score <= 49 && lookB.notes.some((n) => n.kind === "lookalike"), `leaving out the letter's own flag can't pass (${lookB.score})`);
+  const zig = [Array.from({ length: 40 }, (_, k) => [100 + (k % 2) * 120, 110 + k * 2.8])];
+  const scrib = score(A, B, zig);
+  check(scrib.score <= 60 && scrib.notes.some((n) => n.kind === "scribble"), `a scribble over the box can't pass (${scrib.score})`);
+  const palm = T.traceScore({ G: A, T: grow(A, 13), U: T.strokeMask([line(20, 20, 40, 40)], S, 60), startOk: false, dir: -1, lifts: 3 });
+  check(palm.score >= 0 && palm.score <= 100, `the score stays between 0 and 100 (${palm.score})`);
+  // WRT-4: writing from memory off-centre and smaller is moved onto the letter before scoring.
+  const box = T.maskBox(A, S);
+  const off = bowl.map((st) => st.map(([x, y]) => [x * 0.8 + 50, y * 0.8 + 10]));
+  const raw = T.traceScore({ G: A, T: grow(A, 13), U: T.strokeMask(off, S, 22) }).score;
+  const moved = T.traceScore({ G: A, T: grow(A, 13), U: T.strokeMask(T.normalizeStrokes(off, box, box.strokeW), S, 22) }).score;
+  check(raw < 60 && moved >= 85, `a well-formed letter off-centre scores ${raw} as drawn, ${moved} once moved onto the letter`);
+  check(Math.abs(box.strokeW - 18) < 4, `the letter's stroke width is measured (${box.strokeW.toFixed(1)})`);
+  // WRT-8: direction along the letter, and pen lifts.
+  const dist = new Float32Array(S * S).fill(-1);
+  for (let i = 0; i < S * S; i += 1) if (A[i]) dist[i] = 0;
+  // Distance along the bowl: down the left wall, along the floor, up the right wall.
+  for (let y = 0; y < S; y += 1) for (let x = 0; x < S; x += 1) { const i = y * S + x; if (!A[i]) continue; dist[i] = x < 120 ? y - 120 : x > 200 ? 100 + 100 + (220 - y) : 100 + (x - 110); }
+  const field = { S, dist };
+  const near = T.nearestInk(A, S);
+  check(T.strokeDirection(bowl, field, near) > 0.9, "written from the head, the strokes run along the letter");
+  check(T.strokeDirection(bowl.map((st) => [...st].reverse()), field, near) < 0, "written backwards, they run against it");
+  eq(T.maskPieces(T.strokeMask([line(20, 20, 60, 20), line(200, 200, 240, 200)], S, 10), S), 2, "two separate pieces of ink are two pieces");
+  eq(T.maskPieces(A, S), 1, "one bowl is one piece");
+  const dabs = score(A, B, bowl[0].filter((_, k) => k % 10 === 0).map((p) => [p, [p[0] + 3, p[1] + 3]]), { lifts: 5 });
+  check(dabs.notes.some((n) => n.kind === "lifts"), "many dabs are flagged as pen lifts");
+  check(/backwards/.test(T.traceNoteText({ kind: "direction" }, "ด", "th")) && /ค/.test(T.traceNoteText({ kind: "lookalike", g: "ค" }, "ด", "th")), "the notes say what went wrong");
+  check(T.traceLookalikes("ด", "th").includes("ค") && T.traceLookalikes("ด", "th").includes("ต"), "ด is checked against ค and ต");
+  check(T.traceLookalikes("ພ", "lo").includes("ຜ"), "Lao ພ is checked against ຜ");
+  eq(T.traceTolerance("ข", "ช"), 6, "ข and ช differ by a small flag, so the tolerance is tight");
+  // W2 (SRS-9, WRT-6, WRT-7): new letters aren't due; a first clean trace starts the track for tomorrow.
+  const now = Date.UTC(2026, 10, 30, 12);
+  const targets = T.traceTargets("th");
+  const srsW = { [targets[0].id]: { stage: 2 }, [targets[1].id]: { stage: 2 }, [targets[2].id]: { stage: 2, write: { S: 1, D: 5, last: now - 3 * DAYMS } } };
+  eq(T.writeDue(srsW, "th", now).map((t) => t.id), [targets[2].id], "only letters with a write track come due");
+  eq(T.writeNew(srsW, "th").map((t) => t.id), [targets[0].id, targets[1].id], "started letters with no write track are new");
+  const fw = T.firstWrite(now);
+  check(T.writeDueAt(fw) - now < 1 * DAYMS && T.writeDueAt(fw) - now > 6 * 3600e3, "a first clean trace makes the letter due for Memory Writer within a day");
+  const started = Object.fromEntries(targets.slice(0, 6).map((t) => [t.id, { stage: 2 }]));
+  const newDay = [0, 1, 2, 3, 4, 5].map((d) => T.todayPractice({ srs: started, mode: "th", bridgeSched: {}, log: {}, now: now + d * DAYMS })).find((p) => p?.kind === "trace");
+  check(newDay && /^Trace new letters/.test(newDay.label) && / new$/.test(newDay.note), `with nothing due the step traces new letters (${newDay?.label} · ${newDay?.note})`);
+  const dueSrs = { ...started };
+  targets.slice(0, 3).forEach((t) => { dueSrs[t.id] = { stage: 2, write: { S: 1, D: 5, last: now - 5 * DAYMS } }; });
+  const dueDay = [0, 1].map((d) => T.todayPractice({ srs: dueSrs, mode: "th", bridgeSched: {}, log: {}, now: now + d * DAYMS })).find((p) => p?.kind === "trace");
+  check(dueDay && /^Write 3 letters from memory/.test(dueDay.label), `with letters due the step writes from memory (${dueDay?.label})`);
+  // WRT-10: the phone keyboard box keeps what matches; a wrong letter or a backspace is a miss.
+  const tgt = [..."ข้าว"];
+  eq(T.phoneStep("", "ข", tgt), { typed: "ข", added: 1, miss: false, bad: null }, "a right letter is kept");
+  eq(T.phoneStep("ข", "ข่", tgt), { typed: "ข", added: 0, miss: true, bad: "่" }, "a wrong tone mark is dropped and counted");
+  eq(T.phoneStep("ข้", "ข", tgt).miss, true, "a backspace counts as a miss");
+  eq(T.phoneStep("ข้", "ข้าว", tgt), { typed: "ข้าว", added: 2, miss: false, bad: null }, "a keyboard that types two letters at once is fine");
+  check(T.DEFAULT_PREFS.penOnly === false, "pen-only starts off until an S Pen touches the square");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,

@@ -5,7 +5,7 @@ import {
   Headphones, BookOpen, Trophy, Eraser, Play, Zap, Compass, AlertTriangle,
   Cloud, Sun, Waves, Ear, Target, Flame, Mic,
   Settings, Download, Upload, History, RefreshCw, Search, Keyboard, Moon, EyeOff, Hand, SunMoon,
-  Home, User, Map as MapIcon, Timer, Stamp, HardDrive,
+  Home, User, Map as MapIcon, Timer, Stamp, HardDrive, Undo2,
 } from "lucide-react";
 
 /* ============================================================================
@@ -15,7 +15,7 @@ import {
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.71.0";
+const APP_VERSION = "0.72.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -4145,7 +4145,7 @@ function useWakeLock(active) {
 /* ---------------------------------------------------------------------------
  * Preferences shared by many screens.
  * ------------------------------------------------------------------------- */
-const DEFAULT_PREFS = { particle: "male", particleSet: false, textSize: 100, haptics: true, roman: "learner", tint: true, randomFonts: false, theme: "system", trueBlack: false, mekongIntro: false, production: false, voiceGender: "auto", voiceTh: "", voiceLo: "", speakerVoices: true, pitchNumbers: false, toolsSeen: {}, vacation: null, placementAsk: false, nativeVoices: false, hearIt: true, scriptFirst: false, tonePrimerSeen: false, backupAt: null, backupSnooze: null };
+const DEFAULT_PREFS = { particle: "male", particleSet: false, textSize: 100, haptics: true, roman: "learner", tint: true, randomFonts: false, theme: "system", trueBlack: false, mekongIntro: false, production: false, voiceGender: "auto", voiceTh: "", voiceLo: "", speakerVoices: true, pitchNumbers: false, toolsSeen: {}, vacation: null, placementAsk: false, nativeVoices: false, hearIt: true, scriptFirst: false, tonePrimerSeen: false, backupAt: null, backupSnooze: null, penOnly: false };
 const PrefsContext = React.createContext(DEFAULT_PREFS);
 /** Saved prefs over the defaults. 0.28.1 made ครับ the default: saves from before then hold "unset" only because nobody had picked yet. */
 function loadPrefs(saved) {
@@ -4200,6 +4200,17 @@ const verCmp = (a, b) => {
 
 /* What's new, newest first. Shown once after an update. */
 const WHATS_NEW = [
+  { v: "0.72.0", title: "Writing that counts", points: [
+    "The tracer knows lookalikes: writing ค for ด, ป for บ or พ for ผ can't pass, and it says which letter you wrote and what sets yours apart.",
+    "Scribbles, letters written backwards and extra pen lifts are caught, and the score stays between 0 and 100.",
+    "From memory, your letter is moved onto the outline before scoring, so a well-formed letter off to one side still counts. A band shows the size to aim for.",
+    "After Check, the square shows your ink on the letter in amber, off it in grey, what you missed in rose, and where you started.",
+    "Writing from memory is the write review now. Tracing is practice, except that a first clean trace starts a letter's schedule for the next day. Not-due letters and repeated Check taps no longer move it.",
+    "Letters you've never written are new, not due, so the daily step rotates again. Due letters are written from memory.",
+    "S Pen: a resting palm no longer blocks the pen, finger and palm are ignored once the pen has touched (Settings: Write with a pen only), and the pen's side button undoes a stroke.",
+    "On a phone the letters sit in one row and the writing square scrolls into view with its buttons above the tab bar.",
+    "The keyboard drill can use your phone's own Thai or Lao keyboard.",
+  ] },
   { v: "0.71.0", title: "Hear lines, say words", points: [
     "Ear Dojo hears tones inside lines: a phrase mix that leans on the tones you miss, and \"Which line?\", where a sentence and its tone twin differ by one word.",
     "Dictation can hide the reading until you've typed it, so you write from the sound alone.",
@@ -5886,7 +5897,7 @@ const PRACTICE_LOG = { trace: "traces", mekong: "bridge", sign: "signs", shadow:
 function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Date.now(), streetOpen = true, ear = null, prefer = null, storyOpen = false, album = null }) {
   const today = log[todayKey(now)] || {};
   const writes = writeDue(srs, mode, now);
-  const writesDue = writes.filter((t) => srs[t.id]?.write);
+  const fresh = writeNew(srs, mode, 3);
   // Mekong laws and street signs only come round once you have letters for them.
   const bridgeOpen = bridgeAccess(srs, mode, sandbox).open;
   const laws = lawsDue(bridgeSched, now, bridgeOpen);
@@ -5904,14 +5915,18 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
   let kind = rotation[dayNo % rotation.length];
   if (begun) kind = begun;
   else if (prefer && rotation.includes(prefer)) kind = prefer;
-  else if (writesDue.length >= 3) kind = "trace";
+  // Three letters due to write take the step at most every other day, so the rest come round (SRS-9).
+  else if (writes.length >= 3 && dayNo % 2 === 0) kind = "trace";
   else if (laws.length) kind = "mekong";
   const count = today[PRACTICE_LOG[kind]] || 0;
   const goal = PRACTICE_GOALS[kind];
   const done = count >= goal;
   if (kind === "trace") {
-    const show = writes.slice(0, 3).map((t) => t.g).join(" ");
-    return { kind, label: show ? `Trace 3 letters: ${show}` : "Trace 3 letters", thai: !!show, done, note: `${Math.min(count, goal)} / ${goal} traced${writes.length ? ` · ${writes.length} due` : ""}` };
+    // Due letters are written from memory; with none due, the step traces new letters (WRT-6, WRT-7).
+    const list = writes.length ? writes : fresh;
+    const show = list.slice(0, 3).map((t) => t.g).join(" ");
+    const verb = writes.length ? "Write 3 letters from memory" : fresh.length ? `Trace ${Math.min(3, fresh.length) === 1 ? "a new letter" : "new letters"}` : "Trace 3 letters";
+    return { kind, label: show ? `${verb}: ${show}` : verb, thai: !!show, done, note: `${Math.min(count, goal)} / ${goal} written${writes.length ? ` · ${writes.length} due` : fresh.length ? ` · ${writeNew(srs, mode).length} new` : ""}` };
   }
   if (kind === "mekong") {
     const law = laws[0] || nextNewLaw(bridgeSched, bridgeOpen);
@@ -11740,11 +11755,20 @@ const fmtDue = (t) => {
   return d <= 0 ? "now" : d === 1 ? "tomorrow" : `in ${d} days`;
 };
 const writeDueAt = (w) => (w ? w.due ?? w.last + fsrsInterval(w.S) * DAY : 0);
-/** Started glyphs whose write track is due, or that have never been traced cleanly. Vacation freezes the clock (S6). */
+/**
+ * Started glyphs whose write track is due. Letters you have never written are new, not due
+ * (WRT-6): see writeNew. Vacation freezes the clock (S6).
+ */
 function writeDue(srs, mode, now = Date.now()) {
   const at = Math.min(now, runtimePrefs.vacationSince ?? Infinity);
-  return traceTargets(mode).filter((t) => srs[t.id] && writeDueAt(srs[t.id].write) <= at);
+  return traceTargets(mode).filter((t) => srs[t.id]?.write && writeDueAt(srs[t.id].write) <= at);
 }
+/** Started glyphs with no write track yet, in course order: the next ones to trace. */
+function writeNew(srs, mode, n = Infinity) {
+  return traceTargets(mode).filter((t) => srs[t.id] && !srs[t.id].write).slice(0, n);
+}
+/** A first clean trace starts the write track due about a day later, for Memory Writer (SRS-9). */
+const firstWrite = (now = Date.now()) => ({ S: FSRS_W[0], D: fsrsInitD(3), last: now, lapses: 0 });
 
 function renderGlyphMask(g, script, extraStroke = 0, px = TRACE_FONT_PX, base = TRACE_BASELINE) {
   const S = TRACE_SIZE;
@@ -11907,6 +11931,209 @@ const ANATOMY = {
 };
 const ANATOMY_COLORS = { head: "#F59E0B", body: "#94A3B8", mark: "#E0457B" };
 
+/*
+ * Trace scoring (W1: WRT-3, WRT-4, WRT-8). Pure functions on S×S masks (1 = ink), so tests can
+ * drive them with drawn shapes. The Tracer renders the glyph masks with the font and passes them in.
+ */
+/** Letters each letter is mistaken for when written: the trace must show its own features. */
+const TRACE_LOOKALIKES = {
+  th: { ด: "คต", ค: "ด", ต: "ด", บ: "ปษ", ป: "บ", ษ: "บ", ผ: "พฟฝ", พ: "ผฟ", ฟ: "พฝ", ฝ: "ผฟ", ข: "ช", ช: "ขซ", ซ: "ช", ถ: "ภ", ภ: "ถ", ม: "น", น: "ม", ท: "ห", ห: "ท" },
+  lo: { ດ: "ຕ", ຕ: "ດ", ບ: "ປ", ປ: "ບ", ຜ: "ພຟຝ", ພ: "ຜຟ", ຟ: "ພຝ", ຝ: "ຜຟ" },
+};
+/** Pairs whose difference is small (a flag or a zigzag), checked with a tighter tolerance. */
+const TRACE_FINE_PAIRS = new Set(["ขช", "ชข", "ชซ", "ซช", "ดต", "ตด", "ดฎ", "ฎด", "ตฏ", "ฏต"]);
+const traceLookalikes = (g, script) => {
+  const extra = script === "th" && ANATOMY[g]?.vs ? [ANATOMY[g].vs] : [];
+  return [...new Set([...(TRACE_LOOKALIKES[script]?.[g] || ""), ...extra])].filter((x) => x !== g);
+};
+const traceTolerance = (g, other) => (TRACE_FINE_PAIRS.has(g + other) ? 6 : 13);
+
+/** The pen's ink as a mask: a disc of `width` stamped along every stroke. */
+function strokeMask(strokes, S = TRACE_SIZE, width = 22) {
+  const m = new Uint8Array(S * S);
+  const r = width / 2;
+  const r2 = r * r;
+  const stamp = (cx, cy) => {
+    const x0 = Math.max(0, Math.floor(cx - r)); const x1 = Math.min(S - 1, Math.ceil(cx + r));
+    const y0 = Math.max(0, Math.floor(cy - r)); const y1 = Math.min(S - 1, Math.ceil(cy + r));
+    for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r2) m[y * S + x] = 1;
+  };
+  strokes.forEach((st) => st.forEach((p, i) => {
+    if (!i) { stamp(p[0], p[1]); return; }
+    const q = st[i - 1];
+    const n = Math.max(1, Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / 2));
+    for (let k = 1; k <= n; k += 1) stamp(q[0] + ((p[0] - q[0]) * k) / n, q[1] + ((p[1] - q[1]) * k) / n);
+  }));
+  return m;
+}
+/** Grow a mask by `r` pixels (a disc), for tolerances when no font canvas is at hand. */
+function dilateMask(mask, S, r) {
+  const out = new Uint8Array(S * S);
+  const offs = [];
+  for (let dy = -r; dy <= r; dy += 1) for (let dx = -r; dx <= r; dx += 1) if (dx * dx + dy * dy <= r * r) offs.push([dx, dy]);
+  for (let y = 0; y < S; y += 1) for (let x = 0; x < S; x += 1) {
+    if (!mask[y * S + x]) continue;
+    // Only edge pixels need to spread.
+    if (x > 0 && y > 0 && x < S - 1 && y < S - 1 && mask[y * S + x - 1] && mask[y * S + x + 1] && mask[(y - 1) * S + x] && mask[(y + 1) * S + x]) { out[y * S + x] = 1; continue; }
+    offs.forEach(([dx, dy]) => { const nx = x + dx; const ny = y + dy; if (nx >= 0 && ny >= 0 && nx < S && ny < S) out[ny * S + nx] = 1; });
+  }
+  return out;
+}
+function maskBox(mask, S) {
+  let x0 = S; let y0 = S; let x1 = -1; let y1 = -1; let n = 0; let edge = 0;
+  for (let y = 0; y < S; y += 1) for (let x = 0; x < S; x += 1) {
+    if (!mask[y * S + x]) continue;
+    n += 1;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    if (x === 0 || y === 0 || x === S - 1 || y === S - 1 || !mask[y * S + x - 1] || !mask[y * S + x + 1] || !mask[(y - 1) * S + x] || !mask[(y + 1) * S + x]) edge += 1;
+  }
+  // For thin shapes area ≈ length × width and the edge ≈ twice the length.
+  return n ? { x0, y0, x1, y1, w: x1 - x0 + 1, h: y1 - y0 + 1, area: n, edge, strokeW: edge ? (2 * n) / edge : 0, length: edge / 2 } : null;
+}
+/** Separate pieces of ink (8-connected): one for most letters, two for ญ, ฐ and syllables with marks. */
+function maskPieces(mask, S, minPx = 20) {
+  const seen = new Uint8Array(S * S);
+  let pieces = 0;
+  for (let i = 0; i < S * S; i += 1) {
+    if (!mask[i] || seen[i]) continue;
+    let n = 0;
+    const st = [i];
+    seen[i] = 1;
+    while (st.length) {
+      const p = st.pop(); n += 1;
+      const x = p % S; const y = (p / S) | 0;
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+        const nx = x + dx; const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
+        const q = ny * S + nx;
+        if (mask[q] && !seen[q]) { seen[q] = 1; st.push(q); }
+      }
+    }
+    if (n >= minPx) pieces += 1;
+  }
+  return pieces;
+}
+/**
+ * Writing from memory has no box to aim at, so the strokes are moved onto the letter before
+ * scoring (WRT-4): one scale from the width (0.7-1.4), the bottom on the letter's bottom, centred.
+ */
+function normalizeStrokes(strokes, box, strokeW = 18) {
+  const pts = strokes.flat();
+  if (!pts.length || !box) return strokes;
+  const xs = pts.map((p) => p[0]); const ys = pts.map((p) => p[1]);
+  const ux0 = Math.min(...xs); const ux1 = Math.max(...xs); const uy1 = Math.max(...ys);
+  const uw = ux1 - ux0;
+  const gw = Math.max(1, box.w - strokeW);
+  const k = uw > 4 ? Math.min(1.4, Math.max(0.7, gw / uw)) : 1;
+  const ucx = (ux0 + ux1) / 2;
+  const gcx = (box.x0 + box.x1) / 2;
+  const gBottom = box.y1 - strokeW / 2;
+  return strokes.map((st) => st.map(([x, y, ...rest]) => [gcx + (x - ucx) * k, gBottom + (y - uy1) * k, ...rest]));
+}
+/** Total pen travel in pixels. */
+const strokeLength = (strokes) => strokes.reduce((t, st) => t + st.reduce((a, p, i) => (i ? a + Math.hypot(p[0] - st[i - 1][0], p[1] - st[i - 1][1]) : a), 0), 0);
+/** For each pixel, the nearest ink pixel within `r` (or -1), found breadth-first from the ink. */
+function nearestInk(ink, S, r = 24) {
+  const near = new Int32Array(S * S).fill(-1);
+  const d = new Uint8Array(S * S);
+  let q = [];
+  for (let i = 0; i < S * S; i += 1) if (ink[i]) { near[i] = i; q.push(i); }
+  for (let step = 1; step <= r && q.length; step += 1) {
+    const nq = [];
+    q.forEach((p) => {
+      const x = p % S; const y = (p / S) | 0;
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+        const nx = x + dx; const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= S || ny >= S) return;
+        const n = ny * S + nx;
+        if (near[n] < 0) { near[n] = near[p]; d[n] = step; nq.push(n); }
+      });
+    });
+    q = nq;
+  }
+  return near;
+}
+/** Spearman rank correlation of two equal-length lists. */
+function spearman(a, b) {
+  const n = a.length;
+  if (n < 3) return null;
+  const rank = (xs) => { const idx = xs.map((v, i) => [v, i]).sort((p, q) => p[0] - q[0]); const r = new Array(n); idx.forEach(([, i], k) => { r[i] = k; }); return r; };
+  const ra = rank(a); const rb = rank(b);
+  const m = (n - 1) / 2;
+  let num = 0; let da = 0; let db = 0;
+  for (let i = 0; i < n; i += 1) { num += (ra[i] - m) * (rb[i] - m); da += (ra[i] - m) ** 2; db += (rb[i] - m) ** 2; }
+  return da && db ? num / Math.sqrt(da * db) : null;
+}
+/**
+ * Does the pen move along the letter from its head (WRT-8)? Each sample takes the distance along
+ * the ink (glyphField) of the ink nearest to it; written in order, those distances climb.
+ */
+function strokeDirection(strokes, field, near) {
+  if (!field || !near) return null;
+  const order = [];
+  const along = [];
+  let k = 0;
+  strokes.forEach((st) => st.forEach((p, i) => {
+    k += 1;
+    if (i % 3) return;
+    const x = Math.round(p[0]); const y = Math.round(p[1]);
+    if (x < 0 || y < 0 || x >= field.S || y >= field.S) return;
+    const q = near[y * field.S + x];
+    if (q < 0 || field.dist[q] < 0) return;
+    order.push(k);
+    along.push(field.dist[q]);
+  }));
+  return order.length >= 8 ? spearman(order, along) : null;
+}
+/** Share of a region's pixels that the pen covered (null when the region is empty). */
+function regionHit(region, U) {
+  let n = 0; let hit = 0;
+  for (let i = 0; i < region.length; i += 1) if (region[i]) { n += 1; if (U[i]) hit += 1; }
+  return n >= 30 ? hit / n : null;
+}
+/**
+ * Score a written letter from its masks (WRT-3, WRT-8): coverage and accuracy as before, then
+ * gates. The wrong lookalike, a scribble or the letter written backwards can't pass.
+ * G: the letter's ink; T: the letter grown by the tolerance; U: the pen's ink.
+ * looks: [{ g, own, foreign }] with regions only this letter has / only the lookalike has.
+ */
+function traceScore({ G, T, U, looks = [], startOk = null, pathRatio = null, dir = null, lifts = 0 }) {
+  let gTot = 0; let gHit = 0; let uTot = 0; let uIn = 0;
+  for (let i = 0; i < G.length; i += 1) {
+    if (G[i]) { gTot += 1; if (U[i]) gHit += 1; }
+    if (U[i]) { uTot += 1; if (T[i]) uIn += 1; }
+  }
+  const coverage = gTot ? gHit / gTot : 0;
+  const accuracy = uTot ? uIn / uTot : 0;
+  let score = 100 * (0.55 * coverage + 0.45 * accuracy);
+  const notes = [];
+  if (startOk === false) score -= 10;
+  if (dir != null && dir < 0.4) { score -= 10; notes.push({ kind: "direction" }); }
+  if (lifts > 0) { score -= 5; notes.push({ kind: "lifts", n: lifts }); }
+  let like = null;
+  looks.forEach((l) => {
+    const own = regionHit(l.own, U);
+    const foreign = regionHit(l.foreign, U);
+    if ((own != null && own < 0.5) || (foreign != null && foreign > 0.4)) {
+      if (!like || (foreign || 0) > (like.foreign || 0)) like = { g: l.g, own, foreign };
+    }
+  });
+  if (like) { score = Math.min(score, 49); notes.push({ kind: "lookalike", g: like.g, own: like.own, foreign: like.foreign }); }
+  if (pathRatio != null && pathRatio > 1.7) { score = Math.min(score, 60); notes.push({ kind: "scribble" }); }
+  return { score: Math.round(Math.max(0, Math.min(100, score))), coverage, accuracy, notes };
+}
+/** The words under a trace result for each note. */
+function traceNoteText(note, g, script) {
+  if (note.kind === "lookalike") {
+    const mark = script === "th" ? ANATOMY[g]?.marks?.[0]?.[3] : null;
+    return `That looks like ${note.g}.${mark ? ` ${g}: ${mark}.` : ""}`;
+  }
+  if (note.kind === "scribble") return "That's a lot more ink than the letter: write it once, smoothly.";
+  if (note.kind === "direction") return "Wrote it backwards: start at the head, end at the tail.";
+  if (note.kind === "lifts") return `Lifted the pen ${note.n} time${note.n === 1 ? "" : "s"} more than needed: ${script === "lo" ? "Lao" : "Thai"} letters are written in one stroke.`;
+  return "";
+}
+
 /** The letter with its head loop in gold, its body, and the features that set it apart (V4). */
 function GlyphAnatomy({ g, script, size = 220 }) {
   const ref = useRef(null);
@@ -12022,28 +12249,39 @@ function syllableTargets(mode) {
   }).map((it) => ({ id: it.id, g: it[script], script, level: it.level, name: script === "lo" ? it.loRoman : R(it.thRoman), meaning: it.meaning, px: SYL_PX, base: SYL_BASE, tts: script === "lo" ? [it.ttsLo || it.ttsTh, it.lo] : [it.ttsTh] }));
 }
 
-function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, session = false }) {
+function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, session = false, setPref }) {
   useWakeLock(true);
-  const [practice, setPractice] = useState("trace");
+  const prefs = usePrefs();
+  // From the session, letters due to write are written from memory; with none due, new letters
+  // are traced (WRT-7). Fixed as the step opens.
+  const [practice, setPractice] = useState(() => (session && writeDue(srs, mode).length ? "memory" : "trace"));
   const letters = useMemo(() => traceTargets(mode), [mode]);
-  // From the session: up to 7 letters due to write (else ones you've started), no legend or
-  // level rows; the four ways to practise sit behind "Change" (IA-5). Fixed as the step opens.
+  // From the session: up to 7 letters, no legend or level rows; the four ways to practise sit
+  // behind "Change" (IA-5).
   const [showAll, setShowAll] = useState(!session);
-  const [stepLetters] = useState(() => { if (!session) return null; const due = writeDue(srs, mode).map((t) => t.id); return (due.length ? due : letters.filter((t) => srs[t.id]).map((t) => t.id)).slice(0, 7); });
+  const [stepLetters] = useState(() => { if (!session) return null; const due = writeDue(srs, mode).map((t) => t.id); const fresh = writeNew(srs, mode, 3).map((t) => t.id); return (due.length ? due : fresh.length ? fresh : letters.filter((t) => srs[t.id]).map((t) => t.id)).slice(0, 7); });
   const syllables = useMemo(() => syllableTargets(mode), [mode]);
   const targets = practice === "syllable" ? syllables : letters;
   const memory = practice === "memory" || practice === "syllable";
   const [peek, setPeek] = useState(false);
   const [ghost, setGhost] = useState(false);
-  // Open on the first letter due to write, so the Today Path lands on real work.
-  const [sel, setSel] = useState(() => Math.max(0, targets.findIndex((t) => srs[t.id] && writeDueAt(srs[t.id].write) <= Date.now())));
+  // Open on the first letter due to write (else the first new one), so the Today Path lands on real work.
+  const [sel, setSel] = useState(() => {
+    const due = targets.findIndex((t) => srs[t.id]?.write && writeDueAt(srs[t.id].write) <= Date.now());
+    const fresh = targets.findIndex((t) => srs[t.id] && !srs[t.id].write);
+    return Math.max(0, due >= 0 ? due : session ? fresh : due);
+  });
   const [result, setResult] = useState(null);
+  const [overlay, setOverlay] = useState(null); // the scored ink: missed in rose, off the line in grey (WRT-4)
   const [auto, setAuto] = useState({});
+  const [dirty, setDirty] = useState(false); // strokes changed since the last Check (WRT-7)
   const canvasRef = useRef(null);
+  const boxRef = useRef(null);
   const strokes = useRef([]);
   const drawing = useRef(false);
   const activePointer = useRef(null);
-  const penSeen = useRef(false);
+  const activeType = useRef(null);
+  const penSeen = useRef(!!prefs.penOnly);
   const glyph = targets[Math.min(sel, targets.length - 1)] || letters[0];
   const px = glyph.px || TRACE_FONT_PX;
   const base = glyph.base || TRACE_BASELINE;
@@ -12052,7 +12290,8 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
   const start = glyph.px ? null : glyph.note?.start || auto[key] || null;
   const showTemplate = !memory || peek || !!result;
   const now = Date.now();
-  const due = targets.filter((t) => srs[t.id] && writeDueAt(srs[t.id].write) <= now);
+  const due = targets.filter((t) => srs[t.id]?.write && writeDueAt(srs[t.id].write) <= now);
+  const fresh = targets.filter((t) => srs[t.id] && !srs[t.id].write);
 
   useEffect(() => {
     if (glyph.px || glyph.note || key in auto) return undefined;
@@ -12096,11 +12335,46 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
     if (ctx) ctx.clearRect(0, 0, TRACE_SIZE, TRACE_SIZE);
     strokes.current = [];
     setResult(null);
+    setOverlay(null);
+    setDirty(false);
     setPeek(false);
     setGhost(false);
   }, []);
+  // Draw every kept stroke again (after a palm stroke is dropped or the last stroke undone).
+  const repaint = useCallback(() => {
+    const ctx = getCtx();
+    if (!ctx) return;
+    ctx.clearRect(0, 0, TRACE_SIZE, TRACE_SIZE);
+    ctx.strokeStyle = "#F59E0B";
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.shadowColor = "#F59E0B";
+    ctx.shadowBlur = 8;
+    strokes.current.forEach((st) => st.forEach((p, i) => {
+      if (!i) return;
+      ctx.lineWidth = p[2] || 14;
+      ctx.beginPath();
+      ctx.moveTo(st[i - 1][0], st[i - 1][1]);
+      ctx.lineTo(p[0], p[1]);
+      ctx.stroke();
+    }));
+  }, []);
+  const undo = useCallback(() => {
+    if (!strokes.current.length) return;
+    strokes.current.pop();
+    repaint();
+    setResult(null);
+    setOverlay(null);
+    setDirty(strokes.current.length > 0);
+  }, [repaint]);
 
   useEffect(() => { clear(); }, [sel, mode, practice, clear]);
+  // Picking a letter brings the writing square up, above the tab bar (WRT-9, MOB-8).
+  const firstSel = useRef(true);
+  useEffect(() => {
+    if (firstSel.current) { firstSel.current = false; return; }
+    try { boxRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch { /* old browser */ }
+  }, [sel]);
   // From memory: hear the letter's name instead of seeing it.
   const sayTarget = useCallback(() => {
     const audio = getAudio();
@@ -12117,14 +12391,20 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
     return [((e.clientX - r.left) / r.width) * TRACE_SIZE, ((e.clientY - r.top) / r.height) * TRACE_SIZE];
   };
 
-  // Once an S Pen (or any stylus) has touched the canvas, finger and palm
-  // contacts are ignored so a resting hand doesn't draw.
+  // Palm rejection (WRT-5). Once an S Pen has touched the canvas (or Settings says you write with
+  // a pen), finger and palm contacts are ignored. A broad contact is a palm even before that, and a
+  // pen that lands while a palm is down takes over: the palm's stroke is dropped.
   const down = (e) => {
     e.preventDefault();
-    if (e.pointerType === "pen") penSeen.current = true;
-    else if (e.pointerType === "touch" && penSeen.current) return;
+    if (e.pointerType === "pen") {
+      if (!penSeen.current) { penSeen.current = true; if (!prefs.penOnly) setPref?.("penOnly", true); }
+      // The barrel button (or the eraser end) undoes the last stroke.
+      if (e.button === 2 || e.button === 5 || (e.buttons & 2)) { undo(); return; }
+      if (activePointer.current != null && activeType.current !== "pen") { strokes.current.pop(); repaint(); activePointer.current = null; }
+    } else if (e.pointerType === "touch" && (penSeen.current || (e.width || 0) > 30 || (e.height || 0) > 30)) return;
     if (activePointer.current != null) return;
     activePointer.current = e.pointerId;
+    activeType.current = e.pointerType;
     try {
       canvasRef.current.setPointerCapture(e.pointerId);
     } catch {
@@ -12133,6 +12413,8 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
     drawing.current = true;
     strokes.current.push([pos(e)]);
     setResult(null);
+    setOverlay(null);
+    setDirty(true);
   };
   const move = (e) => {
     if (!drawing.current || e.pointerId !== activePointer.current) return;
@@ -12146,10 +12428,11 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
     // Pens report up to 240 samples a second; draw all of them, not just one per frame.
     const samples = e.nativeEvent.getCoalescedEvents?.() || [];
     (samples.length ? samples : [e.nativeEvent]).forEach((ev) => {
-      const p = pos(ev);
+      const w = e.pointerType === "pen" && ev.pressure > 0 ? 6 + ev.pressure * 16 : 14;
+      const p = [...pos(ev), w];
       const prev = s[s.length - 1];
       s.push(p);
-      ctx.lineWidth = e.pointerType === "pen" && ev.pressure > 0 ? 6 + ev.pressure * 16 : 14;
+      ctx.lineWidth = w;
       ctx.beginPath();
       ctx.moveTo(prev[0], prev[1]);
       ctx.lineTo(p[0], p[1]);
@@ -12162,72 +12445,102 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
     activePointer.current = null;
   };
 
-  // A trace is a write review for a glyph you have started: it moves only its own
-  // write track, so a shaky hand never drags the reading schedule back.
+  // Writing from memory is the write review (WRT-7, SRS-9). It moves only the letter's own write
+  // track, and only when the letter is due, so warm-ups never knock a schedule back. Tracing over
+  // the outline is practice, except that a first clean trace starts the track, due for Memory
+  // Writer about a day later.
   const recordWrite = (score) => {
     const cur = srs[glyph.id];
     if (!cur || !setSrs) return null;
     const g = score >= 70 ? 3 : score >= 50 ? 2 : 1;
-    if (!cur.write && g < 3) return null;
-    const write = fsrsUpdate(cur.write, g);
-    logReview(glyph.id, "write", g);
+    let write = null;
+    if (!cur.write) {
+      if (g < 3) return null;
+      write = memory ? fsrsUpdate(null, 3) : firstWrite();
+    } else if (memory && writeDueAt(cur.write) <= Date.now()) {
+      write = fsrsUpdate(cur.write, g);
+    } else return null;
+    logReview(glyph.id, "write", g, { mode: practice });
     setSrs((s) => ({ ...s, [glyph.id]: { ...s[glyph.id], write } }));
     return write;
   };
 
   const check = async () => {
-    if (!strokes.current.length) return;
+    if (!strokes.current.length || !dirty) return;
+    setDirty(false);
     try { await document.fonts?.load(`${TRACE_FONT_PX}px "${TRACE_FONT_FACE[glyph.script]}"`, glyph.g); } catch { /* fallback font */ }
     const S = TRACE_SIZE;
-    const gctx = renderGlyphMask(glyph.g, glyph.script, 0, px, base);
-    const tctx = renderGlyphMask(glyph.g, glyph.script, glyph.px ? 22 : 26, px, base);
-    const uc = document.createElement("canvas");
-    uc.width = S;
-    uc.height = S;
-    const uctx = uc.getContext("2d", { willReadFrequently: true });
-    uctx.strokeStyle = "#000";
-    uctx.lineWidth = 22;
-    uctx.lineCap = "round";
-    uctx.lineJoin = "round";
-    strokes.current.forEach((s) => {
-      uctx.beginPath();
-      s.forEach(([x, y], i) => (i ? uctx.lineTo(x, y) : uctx.moveTo(x, y)));
-      if (s.length === 1) uctx.lineTo(s[0][0] + 0.1, s[0][1]);
-      uctx.stroke();
-    });
-    const G = gctx.getImageData(0, 0, S, S).data;
-    const T = tctx.getImageData(0, 0, S, S).data;
-    const U = uctx.getImageData(0, 0, S, S).data;
-    let gTot = 0; let gHit = 0; let uTot = 0; let uIn = 0;
-    const zones = SYL_ZONES.map(([name]) => ({ name, tot: 0, hit: 0 }));
-    for (let i = 3; i < G.length; i += 4) {
-      const g = G[i] > 100; const u = U[i] > 100;
-      if (g) {
-        gTot += 1; if (u) gHit += 1;
-        const y = ((i - 3) / 4 / S) | 0;
-        const z = zones[SYL_ZONES.findIndex(([, y0, y1]) => y >= y0 && y < y1)];
-        z.tot += 1; if (u) z.hit += 1;
-      }
-      if (u) { uTot += 1; if (T[i] > 100) uIn += 1; }
-    }
-    const coverage = gTot ? gHit / gTot : 0;
-    const accuracy = uTot ? uIn / uTot : 0;
-    const first = strokes.current[0][0];
+    const mask = (g, grow) => {
+      const d = renderGlyphMask(g, glyph.script, grow, px, base).getImageData(0, 0, S, S).data;
+      const m = new Uint8Array(S * S);
+      for (let i = 0; i < S * S; i += 1) m[i] = d[i * 4 + 3] > 100 ? 1 : 0;
+      return m;
+    };
+    const G = mask(glyph.g, 0);
+    const T = mask(glyph.g, glyph.px ? 22 : 26);
+    const box = maskBox(G, S);
+    // From memory there's no box to aim at: move the strokes onto the letter first (WRT-4).
+    const drawn = memory && box ? normalizeStrokes(strokes.current, box, box.strokeW) : strokes.current;
+    const U = strokeMask(drawn, S, 22);
+    const single = !glyph.px;
+    // The letter's own features against each lookalike's (WRT-3).
+    const looks = single ? traceLookalikes(glyph.g, glyph.script).map((o) => {
+      const tol = traceTolerance(glyph.g, o);
+      const L = mask(o, 0);
+      const Ld = mask(o, 2 * tol);
+      const Gd = mask(glyph.g, 2 * tol);
+      const own = new Uint8Array(S * S);
+      const foreign = new Uint8Array(S * S);
+      for (let i = 0; i < S * S; i += 1) { own[i] = G[i] && !Ld[i] ? 1 : 0; foreign[i] = L[i] && !Gd[i] ? 1 : 0; }
+      return { g: o, own, foreign };
+    }) : [];
+    const first = drawn[0][0];
     const startOk = start ? Math.hypot(first[0] - start[0], first[1] - start[1]) < 34 : null;
+    const field = single && start ? glyphField(glyph.g, glyph.script, start) : null;
+    const dir = field ? strokeDirection(drawn, field, nearestInk(G, S)) : null;
+    const lifts = Math.max(0, drawn.length - (maskPieces(G, S) + 1));
+    const pathRatio = box ? strokeLength(drawn) / Math.max(1, box.length) : null;
     // Starting away from the head loop costs points: the habit is the point of the drill.
-    // Writing from memory is the harder rung: a peek makes it practice only.
-    const score = Math.round(100 * (0.55 * coverage + 0.45 * accuracy) - (startOk === false ? 10 : 0));
-    const write = memory && peekedRef.current ? null : recordWrite(score);
+    // A peek, or Show me, makes the attempt practice only.
+    const res = traceScore({ G, T, U, looks, startOk, pathRatio, dir, lifts });
+    const { score, coverage, accuracy } = res;
+    const peeked = peekedRef.current;
+    const write = peeked ? null : recordWrite(score);
     logActivity?.({ traces: 1 });
-    setResult({ coverage, accuracy, score, startOk, write, zones: glyph.px ? zones.filter((z) => z.tot > 40).map((z) => ({ name: z.name, pct: z.hit / z.tot })) : null, peeked: memory && peekedRef.current });
+    // Zones for syllables.
+    let zones = null;
+    if (glyph.px) {
+      zones = SYL_ZONES.map(([name, y0, y1]) => {
+        let tot = 0; let hit = 0;
+        for (let y = y0; y < y1 && y < S; y += 1) for (let x = 0; x < S; x += 1) { const i = y * S + x; if (G[i]) { tot += 1; if (U[i]) hit += 1; } }
+        return { name, tot, pct: tot ? hit / tot : 0 };
+      }).filter((z) => z.tot > 40);
+    }
+    // What was scored: your ink on the line (amber), off it (grey), and the letter you missed (rose).
+    try {
+      const oc = document.createElement("canvas");
+      oc.width = S; oc.height = S;
+      const octx = oc.getContext("2d");
+      const img = octx.createImageData(S, S);
+      for (let i = 0; i < S * S; i += 1) {
+        const c = U[i] ? (T[i] ? (memory ? [245, 158, 11, 200] : null) : [148, 163, 184, 200]) : G[i] ? [244, 63, 94, 150] : null;
+        if (c) img.data.set(c, i * 4);
+      }
+      octx.putImageData(img, 0, 0);
+      setOverlay({ url: oc.toDataURL(), first });
+    } catch { setOverlay(null); }
+    setResult({ coverage, accuracy, score, startOk, write, zones, peeked, notes: res.notes, dir, pathRatio, target: glyph.g, practiceOnly: !write && !peeked && !!srs[glyph.id]?.write });
     haptic(score >= 70 ? "ok" : "bad");
     const audio = getAudio();
     audio.playRanatToneChime(score >= 70 ? ["high"] : ["low"]);
   };
 
+  // Due letters are reviewed from memory (WRT-7).
   const nextDue = () => {
     const t = due.find((d) => d.id !== glyph.id) || due[0];
-    if (t) setSel(targets.indexOf(t));
+    if (!t) return;
+    if (practice !== "memory") setPractice("memory");
+    setSel(letters.indexOf(t));
   };
   // From memory and syllables: the next prompt, due writes first, then anything you have started.
   const nextPrompt = () => {
@@ -12242,6 +12555,7 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
   const dotFor = (t) => {
     const s = srs[t.id];
     if (!s) return null;
+    if (!s.write) return "#38BDF8";
     if (writeDueAt(s.write) <= now) return "#F59E0B";
     return "#34D399";
   };
@@ -12293,24 +12607,26 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
             <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: "#F59E0B" }} /> due to write</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: "#38BDF8" }} /> new: trace it</span>
             <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ background: "#34D399" }} /> written, not due</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full border border-white/20" /> not started on Learn</span>
             {due.length > 0 && (
               <button data-trace-next onClick={nextDue} className="ml-auto rounded-full border border-amber-400/40 bg-amber-400/10 px-3 py-1 font-semibold text-amber-200">
-                Next due ({due.length})
+                Due ({due.length}){fresh.length ? ` · New (${fresh.length})` : ""}
               </button>
             )}
+            {!due.length && fresh.length > 0 && <span className="ml-auto text-sky-300" data-trace-new>New ({fresh.length})</span>}
           </div>
-          <div className="max-h-56 space-y-2 overflow-y-auto pr-1 sm:max-h-none">
+          {/* On a phone the letters sit in one scrolling row, so the writing square fits on screen (WRT-9). */}
+          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:block sm:space-y-2 sm:overflow-visible sm:px-0" data-trace-strip>
             {levels.map((lv) => (
-              <div key={lv}>
+              <div key={lv} className="shrink-0">
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Level {lv}</div>
-                <div className="grid grid-cols-7 gap-1.5 sm:flex sm:flex-wrap">
+                <div className="flex gap-1.5 sm:flex-wrap">
                 {targets.filter((t) => t.level === lv).map((t) => {
                   const i = targets.indexOf(t);
                   const dot = dotFor(t);
                   return (
-                    <button key={t.id} data-trace-glyph={t.id} onClick={() => setSel(i)} aria-label={t.name} className={`relative h-11 rounded-xl border text-2xl transition sm:w-11 ${t === glyph ? "border-cyan-400 bg-cyan-400/20 text-white" : "border-white/10 text-slate-300 hover:bg-white/5"}`} style={{ fontFamily: TRACE_FONTS[t.script] }}>
+                    <button key={t.id} data-trace-glyph={t.id} onClick={() => setSel(i)} aria-label={t.name} className={`relative h-11 w-11 shrink-0 rounded-xl border text-2xl transition ${t === glyph ? "border-cyan-400 bg-cyan-400/20 text-white" : "border-white/10 text-slate-300 hover:bg-white/5"}`} style={{ fontFamily: TRACE_FONTS[t.script] }}>
                       {t.g}
                       {dot && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full" style={{ background: dot }} />}
                     </button>
@@ -12328,14 +12644,17 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
           <div className="min-w-0 flex-1">
             <div className="text-lg font-bold text-white">{glyph.name}</div>
             <div className="text-xs text-slate-400">{glyph.meaning}{practice === "memory" && glyph.cls ? ` · ${CLASSES[glyph.cls]?.name || glyph.cls} class` : ""}</div>
-            <div className="mt-0.5 text-[11px] text-slate-500">{srs[glyph.id]?.write ? `Write track: next due ${fmtDue(writeDueAt(srs[glyph.id].write))}.` : srs[glyph.id] ? "A clean write (70+) starts its write schedule." : "Practice only: not started on Learn yet."}</div>
+            <div className="mt-0.5 text-[11px] text-slate-500">{srs[glyph.id]?.write ? (writeDueAt(srs[glyph.id].write) <= now ? "Due: this one counts as its write review." : `Practice: not due until ${fmtDue(writeDueAt(srs[glyph.id].write))}.`) : srs[glyph.id] ? "A clean write (70+) starts its write schedule." : "Practice only: not started on Learn yet."}</div>
           </div>
-          <button data-memory-next onClick={nextPrompt} className="shrink-0 rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200">Next <ChevronRight size={14} className="inline" /></button>
+          <div className="flex shrink-0 flex-col gap-1.5">
+            <button data-memory-next onClick={nextPrompt} className="rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200">Next <ChevronRight size={14} className="inline" /></button>
+            {practice === "memory" && <button data-trace-first onClick={() => { const i = sel; setPractice("trace"); setSel(i); }} className="rounded-xl px-2 py-1 text-[11px] text-slate-400 underline">Trace it first</button>}
+          </div>
         </Card>
       )}
       <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
         <Card className="mx-auto w-full max-w-[360px] p-3" glow={COLORS.cyan}>
-          <div className="relative aspect-square w-full touch-none select-none">
+          <div ref={boxRef} className="relative aspect-square w-full touch-none select-none scroll-mb-32" data-trace-box>
             <svg viewBox={`0 0 ${TRACE_SIZE} ${TRACE_SIZE}`} className="absolute inset-0 h-full w-full">
               {!glyph.px && [...Array(9)].map((_, i) => (
                 <g key={i} stroke="currentColor" strokeOpacity="0.06">
@@ -12353,7 +12672,12 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
                   <text x="6" y={SYL_LINES.lower + 14} fontSize="10" fill="#22D3EE" fillOpacity=".6">lower vowels</text>
                 </g>
               ) : (
-                <line x1={0} x2={TRACE_SIZE} y1={TRACE_BASELINE} y2={TRACE_BASELINE} stroke="#22D3EE33" strokeDasharray="6 6" />
+                <>
+                  {/* From memory: the band a consonant fills, so there is a size to aim for (WRT-4). */}
+                  {memory && <rect data-x-band x={0} y={112} width={TRACE_SIZE} height={TRACE_BASELINE - 112} fill="#22D3EE" fillOpacity="0.05" />}
+                  {memory && <line x1={0} x2={TRACE_SIZE} y1={112} y2={112} stroke="#22D3EE22" strokeDasharray="3 6" />}
+                  <line x1={0} x2={TRACE_SIZE} y1={TRACE_BASELINE} y2={TRACE_BASELINE} stroke="#22D3EE33" strokeDasharray="6 6" />
+                </>
               )}
               {showTemplate && (
                 <text data-trace-template x={TRACE_SIZE / 2} y={base} textAnchor="middle" fontSize={px} fill={result && memory ? "#22D3EE18" : "#22D3EE26"} stroke={result && memory ? "#22D3EEcc" : "#22D3EE88"} strokeWidth="1.5" style={{ fontFamily: font }}>{glyph.g}</text>
@@ -12368,14 +12692,23 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
               )}
             </svg>
             {practice === "trace" && <GhostHand g={glyph.g} script={glyph.script} start={start} run={ghost} onDone={() => setGhost(false)} />}
-            <canvas ref={setCanvas} className="absolute inset-0 h-full w-full cursor-crosshair touch-none select-none" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} />
+            <canvas ref={setCanvas} className={`absolute inset-0 h-full w-full cursor-crosshair touch-none select-none ${result && memory ? "opacity-25" : ""}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()} />
+            {overlay && result && (
+              <>
+                <img src={overlay.url} alt="" className="pointer-events-none absolute inset-0 h-full w-full" data-trace-overlay />
+                <svg viewBox={`0 0 ${TRACE_SIZE} ${TRACE_SIZE}`} className="pointer-events-none absolute inset-0 h-full w-full"><circle data-trace-first-point cx={overlay.first[0]} cy={overlay.first[1]} r="6" fill="#F8FAFC" stroke="#0F172A" strokeWidth="2" /></svg>
+              </>
+            )}
+            {result && <div data-trace-chip className="pointer-events-none absolute right-2 top-2 rounded-full px-2.5 py-1 text-sm font-black text-black" style={{ background: result.score >= 70 ? "#34D399" : result.score >= 45 ? COLORS.gold : "#FB7185" }}>{result.score}</div>}
           </div>
           <div className="mt-3 flex gap-2">
+            <button onClick={undo} aria-label="Undo the last stroke" className="rounded-xl border border-white/10 px-3 py-2 text-sm text-slate-300 hover:bg-white/5" data-trace-undo><Undo2 size={15} /></button>
             <button onClick={clear} className="flex-1 rounded-xl border border-white/10 py-2 text-sm text-slate-300 hover:bg-white/5"><Eraser size={15} className="mr-1 inline" />Clear</button>
-            {practice === "trace" && <button data-ghost-hand onClick={() => { clear(); setGhost(true); }} disabled={ghost} className="flex-1 rounded-xl border border-amber-400/40 bg-amber-400/10 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50"><Hand size={15} className="mr-1 inline" />Show me</button>}
+            {practice === "trace" && <button data-ghost-hand onClick={() => { clear(); peekedRef.current = true; setGhost(true); }} disabled={ghost} className="flex-1 rounded-xl border border-amber-400/40 bg-amber-400/10 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50"><Hand size={15} className="mr-1 inline" />Show me</button>}
             {memory && !result && <button data-peek onClick={doPeek} className="flex-1 rounded-xl border border-white/10 py-2 text-sm text-slate-300"><Eye size={15} className="mr-1 inline" />Peek</button>}
-            <button data-trace-check onClick={check} className="flex-1 rounded-xl bg-cyan-500 py-2 text-sm font-bold text-black"><Check size={15} className="mr-1 inline" />Check</button>
+            <button data-trace-check onClick={check} disabled={!dirty} className="flex-1 rounded-xl bg-cyan-500 py-2 text-sm font-bold text-black disabled:opacity-50"><Check size={15} className="mr-1 inline" />Check</button>
           </div>
+          {prefs.penOnly && <p className="mt-2 text-center text-[11px] text-slate-500" data-pen-only>Pen only: finger and palm are ignored. The pen's side button undoes a stroke. Change it in Settings.</p>}
         </Card>
         <div className="space-y-3">
           {!memory && (
@@ -12392,19 +12725,20 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
                 {glyph.note?.path || (start ? "Start inside the head loop at (1), close the loop, then run the body in one stroke." : "No head loop on this one. Start at the top-left of the first stroke and keep the pen down.")}
               </p>
               <p className="mt-2 text-xs text-slate-400">
-                {srs[glyph.id] ? (srs[glyph.id].write ? `Write track: next due ${fmtDue(writeDueAt(srs[glyph.id].write))}.` : "Score 70 or more once to start this letter's write schedule.") : "Practice only. Start this letter on Learn to schedule writing reviews."}
+                {srs[glyph.id] ? (srs[glyph.id].write ? `Tracing is practice. Its write review is from memory, next due ${fmtDue(writeDueAt(srs[glyph.id].write))}.` : "Score 70 or more once to start this letter's write schedule.") : "Practice only. Start this letter on Learn to schedule writing reviews."}
               </p>
             </Card>
           )}
           {result && (
             <Card className="p-4">
               <div className="flex items-center gap-3">
-                <div data-trace-score className="text-4xl font-black" style={{ color: ink(result.score >= 70 ? "#34D399" : result.score >= 45 ? COLORS.gold : "#F43F5E") }}>{result.score}</div>
+                <div data-trace-score data-dir={result.dir == null ? "" : result.dir.toFixed(2)} data-path={result.pathRatio == null ? "" : result.pathRatio.toFixed(2)} data-target={result.target} className="text-4xl font-black" style={{ color: ink(result.score >= 70 ? "#34D399" : result.score >= 45 ? COLORS.gold : "#F43F5E") }}>{result.score}</div>
                 <div className="text-sm text-slate-300">
                   {memory && <div className="text-2xl text-white" style={{ fontFamily: font }}>{glyph.g}</div>}
                   {result.score >= 70 ? (memory ? "From memory, and clean." : "Clean trace.") : result.score >= 45 ? (memory ? "Close. Compare your strokes with the outline." : "Close. Follow the outline more tightly.") : memory ? "Not yet. Trace it a few times, then try again." : "Try again, slower, on the outline."}
-                  {result.peeked && <div className="text-xs text-slate-400">You peeked, so this one is practice only.</div>}
-                  {result.write && <div className="text-xs text-cyan-300">Write review saved. Next due {fmtDue(writeDueAt(result.write))}.</div>}
+                  {result.peeked && <div className="text-xs text-slate-400">{memory ? "You peeked" : "You watched Show me"}, so this one is practice only.</div>}
+                  {result.write && <div className="text-xs text-cyan-300">{memory ? "Write review saved." : "Write schedule started: write it from memory when it's due."} Next due {fmtDue(writeDueAt(result.write))}.</div>}
+                  {result.practiceOnly && <div className="text-xs text-slate-400" data-trace-practice>{memory ? "Not due yet, so this one is practice: the schedule doesn't move." : "Tracing is practice: the write review is from memory."}</div>}
                 </div>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
@@ -12412,6 +12746,12 @@ function Tracer({ mode = "dual", srs = {}, setSrs, logActivity, kb, setKb, sessi
                 <div className="rounded-xl bg-white/5 p-2"><div className="font-bold text-white">{Math.round(result.accuracy * 100)}%</div>on the line</div>
                 {result.zones ? null : <div className="rounded-xl bg-white/5 p-2"><div className={`font-bold ${result.startOk == null ? "text-slate-300" : result.startOk ? "text-emerald-300" : "text-rose-300"}`}>{result.startOk == null ? "n/a" : result.startOk ? "Yes" : "No"}</div>started at 1</div>}
               </div>
+              {result.notes?.length > 0 && (
+                <ul className="mt-3 space-y-1 text-sm text-amber-200" data-trace-notes>
+                  {result.notes.map((n, k) => <li key={k} data-trace-note={n.kind}>{traceNoteText(n, glyph.g, glyph.script)}</li>)}
+                </ul>
+              )}
+              <p className="mt-2 text-[11px] text-slate-500">On the square: amber is your ink on the letter, grey is off it, rose is what you missed; the dot is where you started.</p>
               {result.zones && (
                 <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs" data-zones>
                   {result.zones.map((z) => <div key={z.name} className="rounded-xl bg-white/5 p-2"><div className={`font-bold ${z.pct >= 0.6 ? "text-emerald-300" : "text-rose-300"}`}>{Math.round(z.pct * 100)}%</div>{z.name}</div>)}
@@ -19297,6 +19637,21 @@ function keyboardPick(words = [], items = {}, exclude = null, now = Date.now()) 
   const from = due.length ? due : pool;
   return from[Math.floor(Math.random() * from.length)];
 }
+/**
+ * One change in the phone-keyboard box (WRT-10): what is kept, how many letters were added and
+ * whether it was a miss. A backspace counts as a miss; a wrong letter is dropped.
+ */
+function phoneStep(typed, value, target) {
+  const v = [...String(value || "").normalize("NFC")];
+  const had = [...typed];
+  let k = 0;
+  while (k < v.length && k < target.length && v[k] === target[k]) k += 1;
+  if (k === v.length) {
+    if (v.length < had.length) return { typed: v.join(""), added: 0, miss: true, bad: null };
+    return { typed: v.join(""), added: Math.max(0, v.length - had.length), miss: false, bad: null };
+  }
+  return { typed: v.slice(0, k).join(""), added: Math.max(0, k - had.length), miss: true, bad: v[k] };
+}
 function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
   const pool = useMemo(() => dictationPool(mode, srs), [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const { script } = pool;
@@ -19359,6 +19714,24 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
     }
   };
   const next = () => { setItem(pick(item?.id)); setTyped(""); setMisses(0); setBad(null); setDone(null); setShift(false); setDigits(false); setRomanShown(false); };
+  // Your phone's own keyboard (WRT-10): Samsung Keyboard or Gboard types into a real box. Whatever
+  // matches the word so far is kept; a wrong letter or a backspace counts as a miss.
+  const phone = !!kb.phone;
+  const phoneRef = useRef(null);
+  const onPhone = (e) => {
+    if (done) return;
+    const r = phoneStep(typed, e.target.value, target);
+    if (r.added) setKb?.((k) => ({ ...k, typed: (k.typed || 0) + r.added }));
+    if (r.miss) {
+      setMisses((m) => m + 1);
+      setBad(r.bad);
+      haptic("bad");
+      if (earOnly && r.bad && /[\u0E48-\u0E4B\u0EC8-\u0ECB]/.test(r.bad)) { say(); setRomanShown(true); }
+    } else setBad(null);
+    setTyped(r.typed);
+    if (!r.miss && [...r.typed].length === target.length) finish(misses);
+  };
+  useEffect(() => { if (phone && !done) phoneRef.current?.focus({ preventScroll: true }); }, [phone, item, done]);
   // A hardware keyboard set to Thai or Lao works too.
   useEffect(() => {
     const on = (e) => { if (e.key && [...e.key].length === 1 && keyFor(e.key, script)) { e.preventDefault(); press(e.key); } };
@@ -19383,7 +19756,16 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
           </div>
           <div className="text-right text-[11px] text-slate-500">{kb.words || 0} typed<br />{Math.round(learned * 100)}% of glow faded</div>
         </div>
-        <div className="mt-2"><Chip active={earOnly} color={COLORS.cyan} onClick={() => setKb?.((k) => ({ ...k, earOnly: !k.earOnly }))}><span data-kb-ear-only>{earOnly ? "Ear only: on" : "Ear only: off"}</span></Chip></div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Chip active={earOnly} color={COLORS.cyan} onClick={() => setKb?.((k) => ({ ...k, earOnly: !k.earOnly }))}><span data-kb-ear-only>{earOnly ? "Ear only: on" : "Ear only: off"}</span></Chip>
+          <Chip active={phone} color={COLORS.cyan} onClick={() => setKb?.((k) => ({ ...k, phone: !k.phone }))}><span data-kb-phone>{phone ? "My phone's keyboard: on" : "Use my phone's keyboard"}</span></Chip>
+        </div>
+        {phone && !done && (
+          <input ref={phoneRef} data-kb-phone-input value={typed} onChange={onPhone} lang={script} inputMode="text" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} enterKeyHint="next"
+            aria-label={`Type the word with your phone's ${script === "lo" ? "Lao" : "Thai"} keyboard`}
+            className="mt-3 w-full rounded-xl border border-cyan-400/40 bg-black/30 px-3 py-2.5 text-center text-2xl text-white outline-none focus:border-cyan-300" style={{ fontFamily }} placeholder={script === "lo" ? "ພິມຢູ່ນີ້" : "พิมพ์ที่นี่"} />
+        )}
+        {phone && !done && bad && <p className="mt-1 text-center text-xs text-rose-300" data-kb-phone-bad>Not <span lang={script} style={{ fontFamily }}>{label(bad)}</span>: listen again.</p>}
         <div className="mt-3 flex min-h-[3.5rem] items-center justify-center rounded-2xl bg-black/30 px-3 text-4xl leading-[1.6]" lang={script} style={{ fontFamily }} data-typed>
           <span className="text-white">{typed}</span>
           {done ? null : <span className="ml-0.5 inline-block h-9 w-0.5 animate-pulse bg-cyan-400" />}
@@ -19397,6 +19779,7 @@ function KeyboardDojo({ mode, srs = {}, kb = {}, setKb, logActivity }) {
           </div>
         )}
       </Card>
+      {phone && <p className="text-xs text-slate-500">Switch your keyboard to {script === "lo" ? "Lao" : "Thai"}. The layout below is a hint: the glowing key is the next one.</p>}
       <div className="select-none space-y-1 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5" lang={script} style={{ fontFamily }}>
         {rows.map((row, r) => (
           <div key={r} className="flex gap-1" style={{ paddingLeft: `${r * 3}%` }}>
@@ -20708,6 +21091,9 @@ function SettingsSheet({ open, onClose, s, getState, onReset, confirmReset }) {
       <SettingRow label="Haptics">
         <OffOn on={!!s.prefs.haptics} onChange={(v) => s.setPref("haptics", v)} />
       </SettingRow>
+      <SettingRow label="Write with a pen only" hint="The writing square ignores your finger and palm, so a resting hand never draws. It turns on by itself the first time an S Pen touches it.">
+        <OffOn on={!!s.prefs.penOnly} onChange={(v) => s.setPref("penOnly", v)} />
+      </SettingRow>
       <SettingRow label="Audio">
         <AudioSettings rate={s.rate} setRate={s.setRate} muted={s.muted} setMuted={s.setMuted} />
       </SettingRow>
@@ -21162,7 +21548,7 @@ function SuvarnaKaniApp({ boot }) {
   const renderTool = (kind, { session = false } = {}) => {
     if (kind === "ear") return <EarDojo ear={ear} setEar={setEar} logActivity={logActivity} session={session} />;
     if (kind === "shadow") return <ShadowMirror ear={ear} shadow={shadow} setShadow={setShadow} sandbox={sandbox} logActivity={logActivity} />;
-    if (kind === "trace") return <Tracer mode={mode} srs={srs} setSrs={setSrs} logActivity={logActivity} kb={kb} setKb={setKb} session={session} />;
+    if (kind === "trace") return <Tracer mode={mode} srs={srs} setSrs={setSrs} logActivity={logActivity} kb={kb} setKb={setKb} setPref={setPref} session={session} />;
     if (kind === "mekong") return <MekongPredictor mode={mode} font={font} bridge={bridge} setBridge={setBridge} sched={bridgeSched} setSched={setBridgeSched} logActivity={logActivity} srs={srs} sandbox={sandbox} introSeen={prefs.mekongIntro} onIntroSeen={() => setPrefs((p) => ({ ...p, mekongIntro: true }))} />;
     if (kind === "sprint") return <OneMinuteSprint mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} session={session} />;
     if (kind === "decode") return <SoundItOut mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} session={session} />;
@@ -21425,7 +21811,7 @@ function SuvarnaKaniApp({ boot }) {
             {earTab === "bank" && <VoiceBank mode={mode} />}
           </>
         )}
-        {tab === "tracer" && <Tracer mode={mode} srs={srs} setSrs={setSrs} logActivity={logActivity} kb={kb} setKb={setKb} />}
+        {tab === "tracer" && <Tracer mode={mode} srs={srs} setSrs={setSrs} logActivity={logActivity} kb={kb} setKb={setKb} setPref={setPref} />}
         {tab === "lab" && (
           <>
             {labTab === "reactor" && <Reactor mode={mode} font={font} />}
@@ -21513,4 +21899,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { TRACE_SIZE, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
