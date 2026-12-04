@@ -96,6 +96,20 @@ async function session(browser, url, label, state, steps) {
         });
       });
     }
+    // A tone mark read as a vowel: the two families side by side (UN4).
+    {
+      const now = Date.now(), D = 864e5, f = (S, l) => ({ S, D: 5, last: now - l * D, lapses: 0 });
+      const srs = { "mk-ek": { stage: 1, ladder: 0, next: now - 60e3, stats: { read: [0, 5] }, fsrs: { read: f(1, 1), second: f(1, 1) } } };
+      await session(browser, url + "?go=reviews", "sign family", { onboarded: true, mode: "th", seenVersion: VERSION, srs }, async (page, step, label) => {
+        await step("mark typed as a vowel", async () => {
+          await page.waitForSelector('[data-review-family="mark"]', { timeout: 3000 });
+          await page.fill("#review-input", "i");
+          await page.keyboard.press("Enter");
+          await page.getByText("Low", { exact: true }).first().click();
+          await page.waitForSelector('[data-sign-family-card="vowel"]', { timeout: 2000 });
+        });
+      });
+    }
     const broken = '{"onboarded":true,"srs":{"a":';
     await session(browser, url, "unreadable", broken, async (page, step, label) => {
       await step("rescue screen", async () => {

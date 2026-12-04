@@ -2067,7 +2067,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   // Every key the app logs is a study key or a known sub-count.
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
   const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
-  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone"]);
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill"]);
   for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
   // 400 days in a row: the log compacts old days, and the streak keeps counting.
   let log = {};
@@ -3400,6 +3400,54 @@ for (const mode of ["th", "lo"]) {
   const kh = T.CURRICULUM.find((i) => i.id === kho);
   check(/rises like a question/.test(T.diagnoseClass(kh, "low")) && /ขอ/.test(T.diagnoseClass(kh, "low")), "a class miss on ข says its name rises");
   check(/stays level/.test(T.diagnoseClass(T.CURRICULUM.find((i) => i.th === "ค" && i.tier === "glyph"), "high")), "a class miss on ค says its name stays level");
+}
+
+// Roadmap VI wave 1, UN2: say what new words wait for; UN4: signs above the letter in two families.
+{
+  const now = Date.UTC(2026, 11, 4, 12), D = 864e5;
+  const course = T.courseItems("th");
+  const f = (S) => ({ S, D: 5, last: now - D, lapses: 0 });
+  const srs = {};
+  course.forEach((i) => {
+    if (i.level === 1) srs[i.id] = { stage: 3, grad: true, ladder: null, next: now + 5 * D, fsrs: { read: f(20), second: f(20) } };
+    if (i.level === 2 && i.tier === "glyph") srs[i.id] = { stage: 1, ladder: 1, next: now + 3600e3, fsrs: { read: f(1), second: f(1) } };
+  });
+  const chain = T.unlockChain(srs, "th");
+  const open = (i) => i.level <= 2 && !srs[i.id];
+  const waits = T.waitingLetters(course, chain, open, "th");
+  check(waits.length >= 5 && waits.every((w) => w.card.tier === "glyph" && w.words > 0), `a Level 2 held by its letters lists the letter cards (${waits.map((w) => w.card.th).join(" ")})`);
+  check(waits.every((w, k) => !k || waits[k - 1].words >= w.words), "most-blocking letters first");
+  const amw = waits.find((w) => w.card.id === "vw-am");
+  check(amw && amw.card.th === "◌ำ", "a vowel shows as its card, ◌ำ");
+  check(!waits.some((w) => w.card.level === 1) && new Set(waits.map((w) => w.card.id)).size === waits.length, "letters already at Novice Monk aren't listed, and no card twice");
+  check(waits.find((w) => w.chars.includes("ข"))?.card.id === "g-kho", "ข is ข's own card, not the final -k card");
+  eq(T.waitLabel("า", "th"), "◌า", "a waited-for vowel reads ◌า");
+  const words = course.filter((i) => open(i) && !chain.ready(i)).length;
+  check(Math.max(...waits.map((w) => w.words)) <= words, "no letter blocks more words than are waiting");
+  eq(T.waitingLetters(course, chain, () => false, "th"), [], "nothing open, nothing listed");
+  const base = { srs: {}, reviewCount: 0, leeches: [], log: {}, dailyMinutes: 12 };
+  const wait = { cards: [{ label: "ข" }, { label: "◌า" }], words: 7, onClick: () => {} };
+  const dry = T.planToday({ ...base, lessonQueue: [], wait });
+  const step = dry.steps?.find?.((s) => s.id === "wait") || dry.planned.find((s) => s.id === "wait");
+  check(step && /New words wait for ข ◌า/.test(step.label) && /7 words open/.test(step.note), `an empty lesson queue puts the waiting letters on Today (${step?.label})`);
+  check(dry.planned.some((s) => s.id === "wait"), "...and the step fits the day's plan");
+  check(!T.planToday({ ...base, lessonQueue: [course[0]], wait }).planned.some((s) => s.id === "wait"), "with lessons ready, no waiting step");
+  // UN4: two families, and a weak sign card holds back the next.
+  const ek = course.find((i) => i.id === "mk-ek"), am = course.find((i) => i.id === "vw-am"), vi = course.find((i) => i.id === "vw-i");
+  eq([T.signFamily(ek), T.signFamily(am), T.signFamily(course.find((i) => i.th === "ข"))], ["mark", "vowel", null], "tone marks and vowels are two families; consonants are neither");
+  eq([T.signFoil(ek, "th")?.id, T.signFoil(am, "th")?.id, T.signFoil(course.find((i) => i.id === "vw-aa"), "th")], ["vw-i", "mk-ek", null], "◌่ is shown beside ◌ิ, an above-the-letter vowel beside ◌่, and ◌า (after the letter) beside nothing");
+  check(T.CURRICULUM.filter((i) => i.sign && i.mark).every((i) => T.signFoil(i, "th")?.id === vi.id), "every tone mark has ◌ิ beside it");
+  const weak = { [ek.id]: { stage: 1, ladder: 0, next: now, stats: { read: [0, 5] } } };
+  eq(T.signHold(course, weak).map((i) => i.id), [ek.id], "◌่ at 0 of 5 holds back new signs");
+  eq(T.signHold(course, { [ek.id]: { stage: 1, stats: { read: [1, 2] } } }), [], "two answers are too few to judge");
+  eq(T.signHold(course, { [ek.id]: { stage: 1, stats: { read: [3, 5] } } }), [], "over half right releases the hold");
+  eq(T.signHold(course, { [ek.id]: { stage: 2, stats: { read: [1, 5] } } }), [], "a sign at Novice Monk no longer holds");
+  const lo = (extra) => T.lessonOrder({ course, srs: { ...srs, ...extra }, mode: "th", unlockedLevels: new Set([1, 2, 3]), chain: T.unlockChain({ ...srs, ...extra }, "th"), dailyMinutes: 12 });
+  const signsIn = (q) => q.filter((i) => i.sign).length;
+  const freeQ = lo({}), heldQ = lo(weak);
+  check(signsIn(freeQ) <= 1, `at most one new sign card at a time (${signsIn(freeQ)})`);
+  eq(signsIn(heldQ), 0, "a weak sign card holds back every new sign card");
+  check(heldQ.filter((i) => !i.sign).length === freeQ.filter((i) => !i.sign).length, "...but no other lesson");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,

@@ -28,7 +28,7 @@ import { STREET_PACKS, SIGN_SRC } from "./content/street.js";
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.78.0";
+const APP_VERSION = "0.79.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -1322,6 +1322,44 @@ function unlockChain(srs = {}, mode = "th", sandbox = false) {
     return [...new Set(chainScripts(mode).flatMap((k) => [...(it[k] || "")]).filter((c) => taught.has(c) && !mastered.has(c)))];
   };
   return { mastered, waiting, ready: (it) => waiting(it).length === 0 };
+}
+/**
+ * What new words wait for (UN2, Roadmap VI). Josh's lesson queue ran empty with nothing on Today to
+ * say why: every Level 2 word waited for ข ค ช, ◌า or ◌้ to reach Novice Monk. Lists the letter cards
+ * that hold back the unstarted items `isOpen` lets through, most-blocking first:
+ * [{ card, chars, words }].
+ */
+function waitingLetters(course, chain, isOpen, mode = "th") {
+  const byChar = new Map();
+  course.forEach((it) => { if (isOpen(it)) chain.waiting(it).forEach((c) => byChar.set(c, [...(byChar.get(c) || []), it.id])); });
+  if (!byChar.size) return [];
+  const cards = new Map();
+  byChar.forEach((ids, c) => {
+    const g = letterCardFor(c, mode, course);
+    if (!g) return;
+    const cur = cards.get(g.id) || { card: g, chars: [], ids: new Set() };
+    cur.chars.push(c);
+    ids.forEach((id) => cur.ids.add(id));
+    cards.set(g.id, cur);
+  });
+  return [...cards.values()].map(({ card, chars, ids }) => ({ card, chars, words: ids.size })).sort((a, b) => b.words - a.words || a.card.level - b.card.level);
+}
+/** The letter card that teaches a character: the one with fewest parts, so ข is ข's own card, not the final -k card (ก ข ค). */
+function letterCardFor(c, mode = "th", course = courseItems(mode)) {
+  let best = null;
+  let bestN = Infinity;
+  course.forEach((it) => {
+    if (it.tier !== "glyph") return;
+    const units = new Set(chainScripts(mode).flatMap((k) => glyphUnits(it, k)));
+    if (!units.has(c)) return;
+    if (units.size < bestN || (units.size === bestN && it.level < best.level)) { best = it; bestN = units.size; }
+  });
+  return best;
+}
+/** A waited-for character as its letter card shows it: า as ◌า, ้ as ◌้ (UN2). */
+function waitLabel(c, mode = "th") {
+  const g = letterCardFor(c, mode);
+  return g ? (mode === "lo" ? g.lo : g.th) : c;
 }
 /* ---------------------------------------------------------------------------
  * Script first (0.41, R5, opt-in): letter, vowel and tone-mark lessons run ahead of
@@ -4353,7 +4391,8 @@ const lawShift = (sched, since, now) => Object.fromEntries(Object.entries(sched)
  * these is a study day. `a` marks a studied day older than a year, kept small (see pruneLog).
  * Not counted: `secs` (time in the app), and sub-counts such as `reviewsRight`, `leech`, `trial`
  * and `lines` (sentence and pattern cards, already inside `reviews`), `ups`/`monk`/`downs` (stage
- * moves, GAM-6), `partMiss` (reviews wrong only on a part, PL1) and `planDone` (the whole plan done, GAM-11).
+ * moves, GAM-6), `partMiss` (reviews wrong only on a part, PL1), `waitDrill` (the waiting-letters
+ * drill, UN2, inside `drills`) and `planDone` (the whole plan done, GAM-11).
  */
 const ACTIVITY_KEYS = ["reviews", "lessons", "ear", "shadow", "traces", "bridge", "signs", "drills", "reads", "decode", "prod", "sprint", "a"];
 const dayActivity = (d) => (d ? ACTIVITY_KEYS.reduce((n, k) => n + (Number(d[k]) || 0), 0) : 0);
@@ -4751,7 +4790,7 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
  * so a lower step never takes the place of a higher one; only the fillers (Sound it out, Sprint)
  * are skipped past. The rotating practice step goes ahead of the fillers every other day.
  */
-const PLAN_PRIORITY = ["reviews", "trial", "lessons", "plant", "ear", "prod", "leech", "lines", "practice", "sprint", "decode"];
+const PLAN_PRIORITY = ["reviews", "trial", "lessons", "wait", "plant", "ear", "prod", "leech", "lines", "practice", "sprint", "decode"];
 const PLAN_FILLERS = new Set(["sprint", "decode"]);
 const planRank = (id, practiceLast = false) => {
   const key = id.startsWith("practice-") ? "practice" : id;
@@ -4760,7 +4799,7 @@ const planRank = (id, practiceLast = false) => {
   return i < 0 ? PLAN_PRIORITY.length + 1 : i;
 };
 /** Which log key shows a step ran today, for a step the day's plan holds that has since gone. */
-const STEP_LOG = { lessons: "lessons", leech: "leech", trial: "trial", decode: "decode", sprint: "sprint", prod: "prod", ear: "ear", lines: "lines", "practice-trace": "traces", "practice-mekong": "bridge", "practice-sign": "signs", "practice-shadow": "shadow", "practice-story": "reads" };
+const STEP_LOG = { lessons: "lessons", wait: "waitDrill", leech: "leech", trial: "trial", decode: "decode", sprint: "sprint", prod: "prod", ear: "ear", lines: "lines", "practice-trace": "traces", "practice-mekong": "bridge", "practice-sign": "signs", "practice-shadow": "shadow", "practice-story": "reads" };
 /** The day's plan as it was when the session first opened: which steps, with their labels. */
 const planPinFor = (plan, mode, minutes, now = Date.now()) => ({ day: todayKey(now), mode, minutes, steps: plan.planned.map(({ id, label, short, min, thai }) => ({ id, label, short, min, thai: !!thai })) });
 /** New items a day by the daily minutes (S2, CUR-6): 3 for 5 minutes, 5 for 12, 10 for 20. */
@@ -4788,7 +4827,7 @@ function lessonGuard({ reviewCount, log, dailyMinutes, catchUp = false, queueSiz
   if (!note && load != null && load > budget * 0.8) batch = Math.max(1, Math.min(batch, Math.round((base * (budget - load)) / (budget * 0.2))));
   return { paused: !!note, note, slow, batch, base, acc, load, budget };
 }
-function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, onReviews, onLessons, onLeech, practice, trial, prod, lines = null, plant = null, decode = false, sprint = false, pinned = null, comeback = false }) {
+function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, onReviews, onLessons, onLeech, practice, trial, prod, lines = null, plant = null, decode = false, sprint = false, pinned = null, comeback = false, wait = null }) {
   const today = log[todayKey()] || {};
   const budget = reviewBudget(dailyMinutes);
   // Catch-up (S5): when more than two days' worth is due (or a comeback is still under way), today's
@@ -4826,6 +4865,11 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
       onClick: onLessons,
       disabled: lessonsPaused,
     });
+  }
+  // Lessons ran dry because new words wait on letters (UN2): say which, and drill exactly those.
+  if (wait?.cards?.length && !lessonQueue.length && !lessonsDone) {
+    const glyphs = wait.cards.slice(0, 4).map((w) => w.label).join(" ");
+    steps.push({ id: "wait", label: `New words wait for ${glyphs}`, short: "Waiting letters", thai: true, min: 2, done: (today.waitDrill || 0) > 0, note: `${plural(wait.words, "word")} open once ${wait.cards.length === 1 ? "it reaches" : "these reach"} Novice Monk · practise them`, onClick: wait.onClick });
   }
   // Lessons ran dry and a garden bed is waiting: planting it is the step (CUR-7).
   if (plant && !lessonQueue.length && !lessonsDone) steps.push({ id: "plant", label: `Plant a bed: ${plant.title}`, short: "Plant", min: 1, done: false, note: "Its first words join your lessons", onClick: plant.onClick });
@@ -5584,6 +5628,24 @@ function PlacementCard({ locked, triedToday, onRun, onDismiss, mode }) {
  * (CUR-9), sign words the learner pinned ahead of all, and a dry day topped up with the next
  * most-used letters (CUR-3).
  */
+/*
+ * Signs above the letter, taught apart (UN4, Roadmap VI). Josh's backup: ◌่ ◌้ ◌ำ read 0 of 5 each,
+ * with vowel sounds typed for the tone marks, after eight sign cards arrived in two days. A tone
+ * mark has a name and changes the pitch; a vowel has a sound. While a started sign card is under
+ * half right (3 answers or more, not yet Novice Monk), no new sign card starts.
+ */
+const SIGN_HOLD_MIN = 3;
+const SIGN_HOLD_BELOW = 0.5;
+const signFamily = (item) => (item?.sign ? (item.mark ? "mark" : "vowel") : null);
+/** Started sign cards under half right on their reading: they hold back new sign cards. */
+function signHold(course, srs = {}) {
+  return course.filter((i) => {
+    const st = srs[i.id];
+    if (!i.sign || !st || st.stage < STAGE.SEED || st.stage >= STAGE.MONK) return false;
+    const [right, seen] = st.stats?.read || [0, 0];
+    return seen >= SIGN_HOLD_MIN && right / seen < SIGN_HOLD_BELOW;
+  });
+}
 function lessonOrder({ course, srs = {}, mode = "th", unlockedLevels, chain, boxes = new Set(), garden = [], scriptFirst = false, pinnedIds = [], dailyMinutes = 12, sandbox = false }) {
   const stageOf = (id) => srs[id]?.stage || 0;
   const boxOpen = (i) => !i.garden || boxes.has(`${i.garden}:${i.box}`);
@@ -5612,6 +5674,12 @@ function lessonOrder({ course, srs = {}, mode = "th", unlockedLevels, chain, box
   if (!scriptFirst && !sandbox && queue.length < want) {
     const have = new Set(queue.map((i) => i.id));
     queue.push(...scriptFirstLessons(srs, mode).filter((i) => !have.has(i.id)).slice(0, want - queue.length));
+  }
+  // UN4: a weak sign card holds back the next one, and only one new sign starts at a time.
+  if (!sandbox) {
+    const held = signHold(course, srs).length > 0;
+    let signs = 0;
+    return queue.filter((i) => !i.sign || (!held && (signs += 1) <= 1));
   }
   return queue;
 }
@@ -5705,8 +5773,10 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const scriptFirst = !!prefs.scriptFirst && !sandbox;
   const lessonQueue = useMemo(() => lessonOrder({ course, srs, mode, unlockedLevels, chain, boxes, garden, scriptFirst, pinnedIds: prefs.pinnedLessons || [], dailyMinutes, sandbox }),
     [srs, unlockedLevels, course, garden, chain, boxes, scriptFirst, mode, prefs.pinnedLessons, dailyMinutes, sandbox]);
-  // Unstarted items in open levels still waiting on letters (shown under Lessons).
-  const waitingCount = useMemo(() => course.filter((i) => unlockedLevels.has(i.level) && stageOf(i.id) === STAGE.LOCKED && !chain.ready(i) && boxOpen(i) && (!i.garden || garden.includes(i.garden))).length, [course, unlockedLevels, chain, garden, boxes]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Unstarted items in open levels still waiting on letters (shown under Lessons), and the letters they wait for (UN2).
+  const waitOpen = (i) => unlockedLevels.has(i.level) && stageOf(i.id) === STAGE.LOCKED && boxOpen(i) && (!i.garden || garden.includes(i.garden));
+  const waitingCount = useMemo(() => course.filter((i) => waitOpen(i) && !chain.ready(i)).length, [course, unlockedLevels, chain, garden, boxes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waitCards = useMemo(() => (sandbox ? [] : waitingLetters(course, chain, waitOpen, mode)), [course, unlockedLevels, chain, garden, boxes, mode, sandbox]); // eslint-disable-line react-hooks/exhaustive-deps
   const reviewQueue = useMemo(
     // Test mode opens levels but never brings a card due early, so the schedule stays real (IA-7).
     () => course.filter((i) => { const s = srs[i.id]; return s && s.stage >= STAGE.SEED && s.stage < STAGE.NIRVANA && s.next <= (prefs.vacation?.since ?? now); }),
@@ -5802,12 +5872,14 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const practiceN = useMemo(() => practiceCount(course, srs, now, practiceLevel === "all" ? null : Number(practiceLevel)), [course, srs, now, practiceLevel]);
   // The Ledger's actions (G2, G5, G6): drill a pair, practise weak spots (Extra practice, so nothing
   // is written), practise a tone rule in Tone in three taps, or open a sprint.
-  const practiseIds = (ids) => {
-    const queue = ids.map((id) => course.find((i) => i.id === id)).filter((it) => it && stageOf(it.id) >= STAGE.SEED);
-    if (!queue.length) return;
+  const practiseIds = (ids, { tag = null, twice = false } = {}) => {
+    const once = ids.map((id) => course.find((i) => i.id === id)).filter((it) => it && stageOf(it.id) >= STAGE.SEED);
+    if (!once.length) return;
+    // Twice through (UN2): each card again after the others, in a new order.
+    const queue = twice && once.length > 1 ? [...shuffle(once), ...shuffle(once)] : once;
     setLedgerOpen(false);
     practiceAnswered.current = 0;
-    setPracticeRun({ queue, directions: Object.fromEntries(queue.map((i) => [i.id, practiceDirection(srs[i.id], i, prefs.hearIt !== false)])) });
+    setPracticeRun({ queue, tag, directions: Object.fromEntries(queue.map((i) => [i.id, practiceDirection(srs[i.id], i, prefs.hearIt !== false)])) });
   };
   const ledgerProps = {
     open: ledgerOpen, onClose: () => setLedgerOpen(false), log, srs, ear, mode, trials, sentSrs, prodSrs, drills, lookups, library, mission, missionDone,
@@ -5824,7 +5896,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   };
   const practiceAnswer = () => { practiceAnswered.current += 1; };
   const closePractice = () => {
-    if (practiceAnswered.current) logActivity({ drills: 1 });
+    if (practiceAnswered.current) logActivity({ drills: 1, ...(practiceRun?.tag === "wait" ? { waitDrill: 1 } : {}) });
     practiceAnswered.current = 0;
     setPracticeRun(null);
   };
@@ -5942,6 +6014,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     plant: nextBed ? { title: nextBed.title, onClick: () => setGarden?.((g) => (g.includes(nextBed.id) ? g : [...g, nextBed.id])) } : null,
     decode: readFaster.decode,
     sprint: readFaster.sprint,
+    wait: waitCards.length ? { cards: waitCards.map((w) => ({ label: mode === "lo" ? w.card.lo : w.card.th })), words: waitingCount, onClick: () => practiseIds(waitCards.slice(0, 6).map((w) => w.card.id), { tag: "wait", twice: true }) } : null,
   });
   const todayLog = log[todayKey()] || {};
   const startedToday = isStudyDay(todayLog);
@@ -6144,8 +6217,15 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
                 {currentEta && <p className="mt-0.5 text-xs text-amber-200/90" data-guardian-eta>{currentEta}</p>}
               </div>
             </div>
+            {/* UN2: no lessons left because new words wait on letters: say which. */}
+            {!lessonQueue.length && waitCards.length > 0 && (
+              <p className="mt-3 rounded-xl border border-pink-400/30 bg-pink-500/10 px-3 py-2 text-sm text-slate-200" data-today-waits={waitCards.length}>
+                New words wait for <span className="font-semibold text-white" {...scriptProps(mode === "lo" ? "lo" : "th", font)}>{waitCards.slice(0, 5).map((w) => (mode === "lo" ? w.card.lo : w.card.th)).join(" ")}</span>{waitCards.length > 5 ? ` and ${waitCards.length - 5} more` : ""}. {waitingCount} {waitingCount === 1 ? "word opens" : "words open"} as {waitCards.length === 1 ? "it reaches" : "they reach"} Novice Monk, through your reviews.
+              </p>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               {readyTrial === currentLvl.n && <button type="button" onClick={() => startTrial(readyTrial)} className="rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Take the level test</button>}
+              {!lessonQueue.length && waitCards.length > 0 && <button type="button" data-today-wait-drill onClick={() => practiseIds(waitCards.slice(0, 6).map((w) => w.card.id), { tag: "wait", twice: true })} className="rounded-xl border border-pink-400/40 px-3 py-2 text-sm font-semibold text-pink-100 hover:bg-white/5">Practise them</button>}
               {/* Lessons and reviews start from the session (or the Learn tab), so the day's guard holds (IA-6). */}
               <button type="button" onClick={() => onGoLearn?.("path")} className="rounded-xl border border-white/10 px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-white/5">Course map <ChevronRight size={14} className="inline" /></button>
             </div>
@@ -6242,7 +6322,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
               <div className="text-xs font-semibold uppercase tracking-wider text-pink-200">Lessons today</div>
               {lessonQueue.length > 0 && <div className="mt-1 text-[0.6875rem] text-pink-100/70">{lessonQueue.length} waiting</div>}
               {lessonQueue.length > 0 && plan.lessonsPaused && <div className="mt-1 text-[0.6875rem] font-semibold text-pink-100" data-lessons-paused>{lessonAnyway ? `Tap again to add ${Math.min(lessonQueue.length, lessonBase(dailyMinutes))} anyway` : plan.pauseNote}</div>}
-              {waitingCount > 0 && <div className="mt-1 text-[0.6875rem] text-pink-100/70" data-waiting-count>+{waitingCount} waiting on letters</div>}
+              {waitingCount > 0 && <div className="mt-1 text-[0.6875rem] text-pink-100/70" data-waiting-count>+{waitingCount} waiting on {waitCards.length ? <span {...scriptProps(mode === "lo" ? "lo" : "th", font)}>{waitCards.slice(0, 4).map((w) => (mode === "lo" ? w.card.lo : w.card.th)).join(" ")}</span> : "letters"}</div>}
               {scriptFirst && (() => { const all = scriptOrder(mode); const started = all.filter((i) => stageOf(i.id) >= STAGE.SEED).length; return <div className="mt-1 text-[0.6875rem] text-pink-100/70" data-script-first-progress>Script first: {started} of {all.length} letter cards started</div>; })()}
             </button>
             <button
@@ -6381,7 +6461,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
                                 data-waiting={waits.length ? "" : undefined}
                                 className="group relative min-w-[52px] rounded-xl px-2.5 py-1.5 text-center shadow transition hover:-translate-y-0.5 active:scale-95"
                                 style={{ ...tierSurface(tier), opacity: waits.length ? 0.4 : 1 }}
-                                title={waits.length ? `${item.meaning} · waiting on ${waits.join(" ")} to be learned` : item.meaning}
+                                title={waits.length ? `${item.meaning} · waiting on ${[...new Set(waits.map((c) => waitLabel(c, mode)))].join(" ")} to be learned` : item.meaning}
                                 aria-label={`${mode === "lo" ? item.lo : mode === "dual" ? `${item.th} ${item.lo}` : item.th} · ${item.meaning} · ${st ? `${SRS_STAGES[st].name}, ${SRS_STAGES[st].plain}` : "not started"}${waits.length ? " · waiting on letters" : ""}`}
                               >
                                 <DualText th={item.th} lo={item.lo} mode={mode} font={font} className="text-2xl leading-tight" gapClass="gap-1.5" divider={false} />
@@ -6543,6 +6623,42 @@ function LetterPicture({ item, mode }) {
 function signExample(item, script) {
   const re = signRegex(item, script);
   return courseItems(script === "lo" ? "lo" : "th").find((i) => i.tier !== "glyph" && i[script] && re.test(i[script])) || null;
+}
+/** The vowel a tone mark is taken for, and the mark an above-the-letter vowel is taken for (UN4). */
+const SIGN_FOIL = { mark: "vw-i", vowel: "mk-ek" };
+function signFoil(item, mode = "th") {
+  const fam = signFamily(item);
+  if (!fam || (fam === "vowel" && !/^above/.test(item.spot || ""))) return null;
+  return courseItems(mode).find((i) => i.id === SIGN_FOIL[fam] && i.id !== item.id) || null;
+}
+const SIGN_FAMILY_RULE = {
+  mark: "A tone mark has a name and changes the pitch of the syllable. It adds no sound of its own, so you type its name.",
+  vowel: "A vowel has a sound, so you type the sound. Some vowels sit above the letter like the tone marks, but they change the sound, not just the pitch.",
+};
+/** A sign beside the one it's mixed up with, both on ก, each with its family (UN4). Thai only. */
+function SignFamilies({ item, other = null, mode = "th", font = "loop", mine = false }) {
+  if (!item?.sign || mode === "lo") return null;
+  const pair = [other && mine ? other : null, item, other && !mine ? other : null].filter(Boolean);
+  const on = (it) => (it.th || "").replace("◌", "ก");
+  const name = (it) => R((it.thRoman || "").split(" · ")[0]);
+  return (
+    <div data-sign-families={signFamily(item)} className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-slate-200">
+      <div className="text-[0.6875rem] font-bold uppercase tracking-wider" style={{ color: ink(COLORS.gold) }}>{signFamily(item) === "mark" ? "A tone mark, not a vowel" : "A vowel, not a tone mark"}</div>
+      <p className="mt-1">{SIGN_FAMILY_RULE[signFamily(item)]}</p>
+      {pair.length > 1 && (
+        <div className="mt-2 grid grid-cols-2 gap-2 text-center">
+          {pair.map((it) => (
+            <div key={it.id} data-sign-family-card={signFamily(it)} className={`rounded-xl border px-2 py-1.5 ${it.id === item.id ? "border-amber-400/50 bg-amber-500/10" : "border-white/10 bg-black/20"}`}>
+              {mine && <div className="text-[0.625rem] font-bold uppercase tracking-wider text-slate-400">{it.id === item.id ? "This one" : "You typed"}</div>}
+              <div className="text-4xl leading-[1.5] text-white" {...scriptProps("th", font)}>{on(it)}</div>
+              <div className="text-xs font-semibold text-white">{signFamily(it) === "mark" ? "Tone mark" : "Vowel"}</div>
+              <div className="text-[0.6875rem] text-slate-400">{signFamily(it) === "mark" ? `name: ${name(it)}` : `sound: ${name(it)}`}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 function SignSpot({ item, mode }) {
   if (!item?.sign) return null;
@@ -6798,6 +6914,7 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
             <AudioButtons ttsTh={item.ttsTh} ttsLo={item.ttsLo} loRaw={item.lo} tones={item.tone} mode={mode} />
           </div>
           {item.cls && item.tier === "glyph" && mode !== "lo" && item.toneSet !== "lo" && <div className="mt-4"><ClassRule item={item} font={font} /></div>}
+          {item.sign && <div className="mt-3"><SignFamilies item={item} other={signFoil(item, mode)} mode={mode} font={font} /></div>}
           <div className="mt-4 space-y-3 text-sm">
             <ExampleLines item={item} mode={mode} srs={srs} />
             {!item.example && <InfoRow icon={Sparkles} label="Remember it" text={item.mnemonic} color={COLORS.gold} />}
@@ -9142,6 +9259,8 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const finished = idx >= list.length;
   const kind = item ? secondPrompt(item) : null;
   const only = !!(item && kind && dirs[item.id] === "second");
+  // Signs above the letter come in two families (UN4): the prompt says which, Thai only.
+  const signGroup = mode !== "lo" ? signFamily(item) : null;
   // The class rule shows before the first Thai class question, until "Got it" (UN1).
   const thaiClass = kind === "class" && item.toneSet !== "lo" && mode !== "lo";
   const sylTones = kind === "tone" ? item.tone : [];
@@ -9448,7 +9567,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
             </p>
           ) : (
           <>
-          <label htmlFor="review-input" className="mt-4 block text-center text-xs font-bold uppercase tracking-widest text-slate-400">{two ? "1 · Reading: how does it sound?" : "1 · Type the sound or the letter's name word"}</label>
+          <label htmlFor="review-input" className="mt-4 block text-center text-xs font-bold uppercase tracking-widest text-slate-400" data-review-family={signGroup || undefined}>{two ? "1 · Reading: how does it sound?" : signGroup === "mark" ? "1 · A tone mark: type its name" : signGroup === "vowel" ? "1 · A vowel: type its sound" : "1 · Type the sound or the letter's name word"}</label>
           <input
             id="review-input"
             ref={inputRef}
@@ -9460,7 +9579,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
             autoComplete="off"
             spellCheck={false}
             enterKeyHint="go"
-            placeholder={two ? "e.g. maa" : "e.g. k / chicken"}
+            placeholder={two ? "e.g. maa" : signGroup === "mark" ? "e.g. mai ek" : signGroup === "vowel" ? "e.g. aa" : "e.g. k / chicken"}
             className={`mt-2 w-full rounded-2xl border bg-black/30 px-4 py-3 text-center text-lg text-white outline-none ${readOk === true && phase === "result" ? "border-emerald-400 bg-emerald-500/20" : readOk === false && phase === "result" ? "border-rose-400 bg-rose-500/20" : readOk != null ? "border-white/25" : "border-white/15 focus:border-amber-400"}`}
           />
           </>
@@ -9537,6 +9656,11 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
                 {missLabel}
               </div>
               {readingNote && <p className="sk-script text-rose-200"><ScriptRuns text={readingNote} /></p>}
+              {signGroup && readOk === false && (() => {
+                const as = pending.current?.id === item.id ? pending.current.parts.as : null;
+                const other = as ? others.find((o) => o.id === as && o.sign) : null;
+                return <SignFamilies item={item} other={other || signFoil(item, mode)} mode={mode} font={font} mine={!!other} />;
+              })()}
               {meaningNote && <p className="sk-script text-rose-200"><ScriptRuns text={meaningNote} /></p>}
               {secondNote && <p className="sk-script text-rose-200"><ScriptRuns text={secondNote} /></p>}
               {secondNote && thaiClass && <ClassRule item={item} font={font} />}
@@ -9576,6 +9700,8 @@ function Inspector({ item, mode, font, srs, onClose }) {
   if (!item) return null;
   const tone = item.parts ? computeTone(item.parts) : null;
   const st = srs[item.id]?.stage || 0;
+  // A faded Path tile's note, which a phone can't hover to see (UN2).
+  const waits = st ? [] : unlockChain(srs, mode).waiting(item);
   return (
     <Modal open={!!item} onClose={onClose} title="Item inspector" accent={TIER[item.tier].color} wide>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -9588,6 +9714,7 @@ function Inspector({ item, mode, font, srs, onClose }) {
             SRS stage: <StageIcon stage={st} size={13} className="mb-0.5 inline" /> <span className="font-bold text-white">{SRS_STAGES[st].name}</span> ({SRS_STAGES[st].plain})
             {srs[item.id]?.ladder != null && <span data-ladder-rung> · step {srs[item.id].ladder + 1} of {LADDER_HOURS.length}</span>}
           </div>
+          {waits.length > 0 && <p data-inspector-waits className="mt-2 rounded-xl border border-pink-400/30 bg-pink-500/10 px-3 py-2 text-center text-xs text-pink-100">Waiting for <span {...scriptProps(mode === "lo" ? "lo" : "th", font)}>{[...new Set(waits.map((c) => waitLabel(c, mode)))].join(" ")}</span>: it joins your lessons once {waits.length === 1 ? "that letter reaches" : "those letters reach"} Novice Monk.</p>}
         </div>
         <div className="space-y-3 text-sm">
           <InfoRow icon={Sparkles} label="Mnemonic story" text={item.mnemonic} color={COLORS.gold} />
@@ -19993,4 +20120,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { classWhy, letterNameTh, HIGH_SENTENCE, CLASS_MID_TH, diagnoseClass, reviewPartTracks, TRACE_SIZE, gradeDeck, applyTrial, applyReview, STAGE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { waitingLetters, waitLabel, signHold, signFamily, signFoil, SIGN_HOLD_MIN, classWhy, letterNameTh, HIGH_SENTENCE, CLASS_MID_TH, diagnoseClass, reviewPartTracks, TRACE_SIZE, gradeDeck, applyTrial, applyReview, STAGE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
