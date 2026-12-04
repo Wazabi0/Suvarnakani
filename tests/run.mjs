@@ -2067,7 +2067,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   // Every key the app logs is a study key or a known sub-count.
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
   const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
-  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone"]);
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill", "mixups"]);
   for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
   // 400 days in a row: the log compacts old days, and the streak keeps counting.
   let log = {};
@@ -3292,7 +3292,7 @@ for (const mode of ["th", "lo"]) {
   const first = T.applyReview({}, id, { read: true, second: true }, { now });
   eq(first.grades, { read: 3, second: 3, spell: null }, "a plain right answer grades Good on both parts");
   eq(first.srs[id].stats, { read: [1, 1], second: [1, 1] }, "right and seen are counted per part");
-  eq(first.moved, { ups: 1, monk: 1, downs: 0 }, "a new card answered right moves up to Novice Monk");
+  eq(first.moved, { ups: 1, monk: 1, downs: 0, partMiss: 0 }, "a new card answered right moves up to Novice Monk");
   eq(T.applyReview({}, id, { read: true, guessed: true }, { now }).grades.read, 2, "a guessed answer grades Hard");
   eq(T.applyReview({}, id, { read: true, typo: true }, { now }).grades.read, 2, "a mistyped answer grades Hard");
   eq(T.applyReview({}, id, { read: true }, { now, speed: "fast" }).grades.read, 4, "a fast reading grades Easy");
@@ -3320,6 +3320,167 @@ for (const mode of ["th", "lo"]) {
   d = T.gradeDeck(d, "s1", false, { now });
   eq([d.s1.reps, d.__new.n], [2, 1], "a card already in the deck isn't new again");
   eq(T.gradeDeck({}, "p1", true, { counter: "__pnew", now }).__pnew.n, 1, "patterns keep their own new-card count");
+}
+
+// Roadmap VI wave 1, PL1: one wrong part brings back one part; UN1: the class rule.
+{
+  const H = 3600e3, DAY = 24 * H, now = Date.UTC(2026, 11, 4, 12);
+  const kho = "g-kho";
+  const onRung = { [kho]: { stage: 1, ladder: 2, next: now, learnedAt: now - 3 * DAY, fsrs: { read: { S: 2, D: 5, last: now - DAY, lapses: 0 }, second: { S: 2, D: 5, last: now - DAY, lapses: 1 } } } };
+  eq(T.reviewPartTracks(kho), ["second", "spell"], "on a letter card the class and spelling are parts");
+  eq(T.reviewPartTracks("s-khaa"), ["spell"], "on a syllable the tone stays part of the reading");
+  const classMiss = T.applyReview(onRung, kho, { read: true, second: false, kind: "class" }, { now });
+  const cm = classMiss.srs[kho];
+  check(cm.ladder === 2 && cm.stage === 1 && cm.part === "second" && !cm.relearn, `a class miss on a letter read right keeps its rung (rung ${cm.ladder}, part ${cm.part})`);
+  eq(cm.next - now, 10 * 60e3, "...and brings the class question back in 10 minutes");
+  eq([classMiss.moved.downs, classMiss.moved.partMiss], [0, 1], "...counted as a part miss, not a drop");
+  check(cm.fsrs.second.lapses === 2 && cm.fsrs.second.S < 2, "the class track still records the miss");
+  eq(T.reviewDirection(cm, T.CURRICULUM.find((i) => i.id === kho)), "second", "the next review asks only the class");
+  const alone = T.applyReview(classMiss.srs, kho, { second: true, kind: "class", only: "second" }, { now: cm.next });
+  const al = alone.srs[kho];
+  check(al.ladder === 2 && !al.part && al.next - cm.next === T.LADDER_HOURS[2] * H, `the class answered alone clears the part and waits the rung's time, without climbing (rung ${al.ladder})`);
+  eq(T.reviewDirection(al, null), "read", "then the whole card comes back");
+  const aloneMiss = T.applyReview(classMiss.srs, kho, { second: false, kind: "class", only: "second" }, { now: cm.next }).srs[kho];
+  check(aloneMiss.ladder === 2 && !aloneMiss.part && aloneMiss.stage === 1, "a class miss on its own doesn't drop the rung either");
+  const climb = T.applyReview(alone.srs, kho, { read: true, second: true, kind: "class" }, { now: al.next }).srs[kho];
+  eq(climb.ladder, 3, "with both parts right the letter climbs again");
+  const both = T.applyReview(onRung, kho, { read: false, second: false, kind: "class" }, { now }).srs[kho];
+  check(both.ladder === 1 && !both.part && both.relearn, "a reading miss still drops a rung");
+  // On a word the tone is part of reading it: a tone miss is still a miss.
+  const word = { "s-khaa": { stage: 1, ladder: 2, next: now, fsrs: { read: { S: 2, D: 5, last: now - DAY, lapses: 0 }, second: { S: 2, D: 5, last: now - DAY, lapses: 0 } } } };
+  check(T.applyReview(word, "s-khaa", { read: true, second: false, kind: "tone" }, { now }).srs["s-khaa"].ladder === 1, "a word's tone miss still drops a rung");
+  // A graduated word: a wrong spelling turn keeps its stage and brings only the spelling back.
+  const grad = { "s-khaa": { stage: 3, ladder: null, grad: true, next: now, fsrs: { read: { S: 20, D: 5, last: now - 5 * DAY, lapses: 0 }, second: { S: 20, D: 5, last: now - 5 * DAY, lapses: 0 }, spell: { S: 10, D: 5, last: now - 10 * DAY, lapses: 0 } } } };
+  const sp = T.applyReview(grad, "s-khaa", { spell: false }, { now });
+  const spe = sp.srs["s-khaa"];
+  check(spe.stage === 3 && spe.ladder === null && !spe.relearn && sp.moved.downs === 0 && sp.moved.partMiss === 1, `a wrong spelling pick on a word read well keeps it at its stage (stage ${spe.stage}, rung ${spe.ladder})`);
+  check(spe.next - now >= T.REVIEW_GAP_MS && spe.next - now <= 4 * DAY, `...and comes back within days (${((spe.next - now) / DAY).toFixed(1)} d), before the reading`);
+  eq(T.reviewDirection(spe, null, false), "spell", "...as a spelling turn");
+  // A graduated letter's class miss: stage kept, the class alone back in 10 minutes.
+  const gl = { [kho]: { stage: 2, ladder: null, grad: true, next: now, fsrs: { read: { S: 5, D: 5, last: now - 5 * DAY, lapses: 0 }, second: { S: 5, D: 5, last: now - 5 * DAY, lapses: 0 } } } };
+  const glm = T.applyReview(gl, kho, { read: true, second: false, kind: "class" }, { now }).srs[kho];
+  check(glm.stage === 2 && glm.ladder === null && glm.part === "second" && glm.next - now === 10 * 60e3, "a Novice Monk letter missed only on its class stays Novice Monk and its class comes back alone");
+  // Josh's month in miniature: reading right 9 times in 10, class right half the time. The old rule
+  // dropped a rung on every class miss; now the letter reaches Novice Monk.
+  const walk = (partTracks) => {
+    let rng = 7;
+    const rnd = () => { rng = (rng * 16807) % 2147483647; return rng / 2147483647; };
+    const reach = [];
+    for (let k = 0; k < 200; k += 1) {
+      let s = { stage: 1, ladder: 0, next: now + 4 * H, fsrs: { read: { S: 1, D: 5, last: now, lapses: 0 }, second: { S: 1, D: 5, last: now, lapses: 0 } } };
+      let t = s.next, n = 0;
+      while (s.stage < 2 && n < 40) {
+        const only = s.part === "second";
+        const ratings = only ? { second: rnd() < 0.5 ? 3 : 1 } : { read: rnd() < 0.9 ? 3 : 1, second: rnd() < 0.5 ? 3 : 1 };
+        s = T.scheduleItem(s, ratings, t, { ladder: true, partTracks, only });
+        t = s.next; n += 1;
+      }
+      reach.push(s.stage >= 2 ? (t - now) / DAY : Infinity);
+    }
+    const sorted = reach.sort((a, b) => a - b);
+    return { median: sorted[100], done: reach.filter(Number.isFinite).length };
+  };
+  const before = walk([]), after = walk(["second", "spell"]);
+  check(after.done > before.done && after.done >= 190, `with cheaper misses more letters reach Novice Monk in 40 reviews (${before.done} → ${after.done} of 200)`);
+  console.log(`  PL1 walk: ${before.done} → ${after.done} of 200 letters reach Novice Monk; median ${after.median.toFixed(1)} days; spelling miss back in ${((spe.next - now) / DAY).toFixed(1)} d`);
+  check(after.median < 30, `...a median of ${after.median.toFixed(1)} days (was ${before.median === Infinity ? "never" : before.median.toFixed(1)})`);
+  // The lesson guard counts the reading: a week of part misses doesn't look like 50%.
+  const day = T.todayKey(now);
+  eq(T.weekAccuracy({ [day]: { reviews: 40, reviewsRight: 20, partMiss: 16 } }, now, 10), 0.9, "part misses count as read right in the week's accuracy");
+  eq(T.weekAccuracy({ [day]: { reviews: 40, reviewsRight: 20 } }, now, 10), 0.5, "old days without the count read as before");
+  // UN1: the rule that settles a letter's class.
+  const thaiLetters = T.CURRICULUM.filter((i) => i.tier === "glyph" && i.cls);
+  check(thaiLetters.length >= 40 && thaiLetters.every((i) => T.letterNameTh(i)), "every Thai consonant card has a name to say");
+  const rising = (i) => /\u030C/.test(T.letterNameTh(i).roman.normalize("NFD"));
+  const odd = thaiLetters.filter((i) => rising(i) !== (i.cls === "high")).map((i) => i.th);
+  eq(odd, [], "every High letter's name rises and no other name does");
+  const highSounds = [...T.HIGH_SENTENCE.th].filter((c) => thaiLetters.find((i) => i.th === c && i.cls === "high"));
+  eq([...new Set(highSounds)].sort(), T.HIGH_SENTENCE.letters.split(" ").sort(), "the ghost sentence holds the seven everyday High letters");
+  eq(T.CLASS_MID_TH.split(" ").filter((c) => thaiLetters.find((i) => i.th === c)?.cls !== "mid"), [], "the Middle list is all Middle letters");
+  const kh = T.CURRICULUM.find((i) => i.id === kho);
+  check(/rises like a question/.test(T.diagnoseClass(kh, "low")) && /ขอ/.test(T.diagnoseClass(kh, "low")), "a class miss on ข says its name rises");
+  check(/stays level/.test(T.diagnoseClass(T.CURRICULUM.find((i) => i.th === "ค" && i.tier === "glyph"), "high")), "a class miss on ค says its name stays level");
+}
+
+// Roadmap VI wave 1, UN2: say what new words wait for; UN4: signs above the letter in two families.
+{
+  const now = Date.UTC(2026, 11, 4, 12), D = 864e5;
+  const course = T.courseItems("th");
+  const f = (S) => ({ S, D: 5, last: now - D, lapses: 0 });
+  const srs = {};
+  course.forEach((i) => {
+    if (i.level === 1) srs[i.id] = { stage: 3, grad: true, ladder: null, next: now + 5 * D, fsrs: { read: f(20), second: f(20) } };
+    if (i.level === 2 && i.tier === "glyph") srs[i.id] = { stage: 1, ladder: 1, next: now + 3600e3, fsrs: { read: f(1), second: f(1) } };
+  });
+  const chain = T.unlockChain(srs, "th");
+  const open = (i) => i.level <= 2 && !srs[i.id];
+  const waits = T.waitingLetters(course, chain, open, "th");
+  check(waits.length >= 5 && waits.every((w) => w.card.tier === "glyph" && w.words > 0), `a Level 2 held by its letters lists the letter cards (${waits.map((w) => w.card.th).join(" ")})`);
+  check(waits.every((w, k) => !k || waits[k - 1].words >= w.words), "most-blocking letters first");
+  const amw = waits.find((w) => w.card.id === "vw-am");
+  check(amw && amw.card.th === "◌ำ", "a vowel shows as its card, ◌ำ");
+  check(!waits.some((w) => w.card.level === 1) && new Set(waits.map((w) => w.card.id)).size === waits.length, "letters already at Novice Monk aren't listed, and no card twice");
+  check(waits.find((w) => w.chars.includes("ข"))?.card.id === "g-kho", "ข is ข's own card, not the final -k card");
+  eq(T.waitLabel("า", "th"), "◌า", "a waited-for vowel reads ◌า");
+  const words = course.filter((i) => open(i) && !chain.ready(i)).length;
+  check(Math.max(...waits.map((w) => w.words)) <= words, "no letter blocks more words than are waiting");
+  eq(T.waitingLetters(course, chain, () => false, "th"), [], "nothing open, nothing listed");
+  const base = { srs: {}, reviewCount: 0, leeches: [], log: {}, dailyMinutes: 12 };
+  const wait = { cards: [{ label: "ข" }, { label: "◌า" }], words: 7, onClick: () => {} };
+  const dry = T.planToday({ ...base, lessonQueue: [], wait });
+  const step = dry.steps?.find?.((s) => s.id === "wait") || dry.planned.find((s) => s.id === "wait");
+  check(step && /New words wait for ข ◌า/.test(step.label) && /7 words open/.test(step.note), `an empty lesson queue puts the waiting letters on Today (${step?.label})`);
+  check(dry.planned.some((s) => s.id === "wait"), "...and the step fits the day's plan");
+  check(!T.planToday({ ...base, lessonQueue: [course[0]], wait }).planned.some((s) => s.id === "wait"), "with lessons ready, no waiting step");
+  // UN4: two families, and a weak sign card holds back the next.
+  const ek = course.find((i) => i.id === "mk-ek"), am = course.find((i) => i.id === "vw-am"), vi = course.find((i) => i.id === "vw-i");
+  eq([T.signFamily(ek), T.signFamily(am), T.signFamily(course.find((i) => i.th === "ข"))], ["mark", "vowel", null], "tone marks and vowels are two families; consonants are neither");
+  eq([T.signFoil(ek, "th")?.id, T.signFoil(am, "th")?.id, T.signFoil(course.find((i) => i.id === "vw-aa"), "th")], ["vw-i", "mk-ek", null], "◌่ is shown beside ◌ิ, an above-the-letter vowel beside ◌่, and ◌า (after the letter) beside nothing");
+  check(T.CURRICULUM.filter((i) => i.sign && i.mark).every((i) => T.signFoil(i, "th")?.id === vi.id), "every tone mark has ◌ิ beside it");
+  const weak = { [ek.id]: { stage: 1, ladder: 0, next: now, stats: { read: [0, 5] } } };
+  eq(T.signHold(course, weak).map((i) => i.id), [ek.id], "◌่ at 0 of 5 holds back new signs");
+  eq(T.signHold(course, { [ek.id]: { stage: 1, stats: { read: [1, 2] } } }), [], "two answers are too few to judge");
+  eq(T.signHold(course, { [ek.id]: { stage: 1, stats: { read: [3, 5] } } }), [], "over half right releases the hold");
+  eq(T.signHold(course, { [ek.id]: { stage: 2, stats: { read: [1, 5] } } }), [], "a sign at Novice Monk no longer holds");
+  const lo = (extra) => T.lessonOrder({ course, srs: { ...srs, ...extra }, mode: "th", unlockedLevels: new Set([1, 2, 3]), chain: T.unlockChain({ ...srs, ...extra }, "th"), dailyMinutes: 12 });
+  const signsIn = (q) => q.filter((i) => i.sign).length;
+  const freeQ = lo({}), heldQ = lo(weak);
+  check(signsIn(freeQ) <= 1, `at most one new sign card at a time (${signsIn(freeQ)})`);
+  eq(signsIn(heldQ), 0, "a weak sign card holds back every new sign card");
+  check(heldQ.filter((i) => !i.sign).length === freeQ.filter((i) => !i.sign).length, "...but no other lesson");
+}
+
+// Roadmap VI wave 1, PL3: a Mix-ups step for the pairs you confuse; UN3: meaning misses that explain themselves.
+{
+  const course = T.courseItems("th");
+  const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
+  const [kho, tho, cho, khoh, jo, o, tho2, so] = ["ค", "ถ", "ช", "ข", "จ", "อ", "ท", "ส"].map(g);
+  const srs = Object.fromEntries([kho, tho, cho, khoh, jo, o, tho2, so].map((i) => [i.id, { stage: 1 }]));
+  const pairs = new Map([[T.pairKey(kho.id, tho.id), 6], [T.pairKey(cho.id, khoh.id), 4], [T.pairKey(tho2.id, so.id), 3], [T.pairKey(jo.id, o.id), 1]]);
+  const top = T.mixupPairs(pairs, course, srs);
+  eq(top.map((p) => [p.a.th, p.b.th].sort().join("/")), ["ค/ถ", "ข/ช"], "Mix-ups takes the two pairs mixed up most");
+  eq(T.mixupPairs(pairs, course, { [kho.id]: { stage: 1 } }), [], "both cards must be started");
+  eq(T.mixupPairs(new Map([[T.pairKey(jo.id, o.id), 1]]), course, srs), [], "one slip isn't a pattern");
+  const shared = T.mixupPairs(new Map([[T.pairKey(kho.id, tho.id), 5], [T.pairKey(tho.id, so.id), 4], [T.pairKey(tho2.id, so.id), 3]]), course, srs);
+  eq(shared.map((p) => [p.a.th, p.b.th].sort().join("/")), ["ค/ถ", "ท/ส"], "a letter is in one pair a day");
+  check(/hook/.test(T.mixupTell(cho, khoh)) && /foot/.test(T.mixupTell(kho, tho)), "each pair gets what tells it apart");
+  Object.keys(T.MIXUP_TELLS).forEach((k) => check(k.split("|").every((c) => g(c)) && [...k.split("|")].sort().join("|") === k, `Mix-ups tell ${k} names two course letters, in order`));
+  const ek = course.find((i) => i.id === "mk-ek"), vi = course.find((i) => i.id === "vw-i");
+  check(/tone mark/.test(T.mixupTell(ek, vi)) && /vowel/.test(T.mixupTell(vi, ek)), "a tone mark and a vowel are told apart by family");
+  const step = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 12, mixups: { label: "ค/ถ · ข/ช", onClick: () => {} } }).planned.find((st) => st.id === "mixups");
+  check(step && step.label === "Mix-ups: ค/ถ · ข/ช" && step.min === 2, "the plan names today's mix-ups in a 2-minute step");
+  // UN3
+  const all = [...T.CURRICULUM, ...T.GARDEN_ITEMS];
+  const w = (th) => all.find((i) => i.th === th && i.tier !== "glyph");
+  eq(T.meaningParts(w("ดีใจ")).map((p) => p.th), ["ดี", "ใจ"], "ดีใจ splits into ดี and ใจ");
+  const trap = T.meaningTrap(w("ดีใจ"));
+  check(/ดี good \+ ใจ heart/.test(trap) && /ใจดี means kind/.test(trap), `a ดีใจ meaning miss names its parts and ใจดี (${trap})`);
+  check(/ดีใจ/.test(T.meaningTrap(w("ใจ"), { [w("ดีใจ").id]: { stage: 1 } }) || ""), "a ใจ miss names the words it joins that you've started");
+  eq(T.meaningParts(w("สวัสดี")), null, "a word that doesn't split has no parts");
+  check(T.meaningMatch(w("ดีใจ"), "pleased") && T.meaningMatch(w("ดีใจ"), "glad / happy") && T.meaningMatch(w("ใจ"), "heart, mind"), "pleased, and two meanings typed together, count");
+  check(!T.meaningMatch(w("ดีใจ"), "glad / kind") && !T.meaningMatch(w("ดีใจ"), "kind"), "a wrong meaning with a right one doesn't");
+  const ex = T.reviewExtra({ stage: 1 }, "th", { read: false, reading: true, meaning: false, mt: "kind" }, "read");
+  eq([ex.rd, ex.mn, ex.mt], [1, 0, "kind"], "the review log keeps the meaning typed on a miss");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,

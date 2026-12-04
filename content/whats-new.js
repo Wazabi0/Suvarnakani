@@ -1,5 +1,22 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.80.0", title: "Mix-ups and meanings that explain themselves", points: [
+    "Mix-ups: when you've confused the same two cards twice or more this month (ค and ถ, ช and ข …), the day's plan gets a 2-minute step that names them and drills them side by side, saying what tells each pair apart, such as ช's hook on the right shoulder. Practice only: it changes nothing in your reviews.",
+    "A missed meaning now explains itself when it can: ดี good + ใจ heart = glad, and the other way round, ใจดี means kind. A short word you missed shows the words it joins.",
+    "\"pleased\" counts for ดีใจ, and two meanings typed together (\"glad / happy\", \"heart, mind\") count when both are right.",
+    "The meaning you typed on a miss is kept in your review log, so the next look at your backup can see why a word keeps slipping.",
+  ] },
+  { v: "0.79.0", title: "What your words wait for", points: [
+    "When no new lesson is ready because your next words wait on letters, Today says which ones (\"New words wait for ข ค ช\") and how many words they hold back. Practise them runs those letters twice through as extra practice, and the day's plan gets the same step.",
+    "Tapping a faded word on the course map now says which letters it waits for, so you don't need to hover.",
+    "Tone marks and the vowels that sit above a letter are taught as two families. A tone mark has a name and changes the pitch; a vowel has a sound. Each sign's lesson shows it beside the one it's easy to take it for (◌่ beside ◌ิ), reviews say which family you're looking at, and a miss puts what you typed beside the right one.",
+    "New sign cards now come one at a time, and wait while a sign you've started is under half right.",
+  ] },
+  { v: "0.78.0", title: "One slip, one part back", points: [
+    "A wrong class pick on a letter you read right no longer drops the letter a step. It keeps its step, and only the class question comes back, on its own, about 10 minutes later. A wrong spelling or hear-it pick on a word you read well works the same way, so it stays at its stage.",
+    "How to tell a letter's class, in one rule: say its name. A High letter's name rises like a question (ขอ, สอ); Middle and Low names stay level (กอ, คอ). Middle is a short list, ก จ ด ต บ ป อ, and the seven everyday High letters are in one line: ผี ฝาก ถุง ข้าว สาร ให้ ฉัน, \"a ghost left a bag of rice with me\". It shows before your next class question, in each consonant's lesson, and on every class miss with its name to play.",
+    "The check that slows new lessons counts your reading, so class slips no longer look like a bad week.",
+  ] },
   { v: "0.77.0", title: "Tidier inside", points: [
     "Behind the scenes, the course content (letters, signs, words, sentences, patterns, stories and street signs) now sits in its own files, apart from the app's logic. Words and their Lao spellings are easier to check and fix this way.",
     "Reviews, trials and the sentence and pattern decks now save answers through one shared, tested path. Your progress and schedule are unchanged.",
