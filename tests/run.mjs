@@ -2067,7 +2067,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   // Every key the app logs is a study key or a known sub-count.
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
   const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
-  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill"]);
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill", "mixups"]);
   for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
   // 400 days in a row: the log compacts old days, and the streak keeps counting.
   let log = {};
@@ -3448,6 +3448,39 @@ for (const mode of ["th", "lo"]) {
   check(signsIn(freeQ) <= 1, `at most one new sign card at a time (${signsIn(freeQ)})`);
   eq(signsIn(heldQ), 0, "a weak sign card holds back every new sign card");
   check(heldQ.filter((i) => !i.sign).length === freeQ.filter((i) => !i.sign).length, "...but no other lesson");
+}
+
+// Roadmap VI wave 1, PL3: a Mix-ups step for the pairs you confuse; UN3: meaning misses that explain themselves.
+{
+  const course = T.courseItems("th");
+  const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
+  const [kho, tho, cho, khoh, jo, o, tho2, so] = ["ค", "ถ", "ช", "ข", "จ", "อ", "ท", "ส"].map(g);
+  const srs = Object.fromEntries([kho, tho, cho, khoh, jo, o, tho2, so].map((i) => [i.id, { stage: 1 }]));
+  const pairs = new Map([[T.pairKey(kho.id, tho.id), 6], [T.pairKey(cho.id, khoh.id), 4], [T.pairKey(tho2.id, so.id), 3], [T.pairKey(jo.id, o.id), 1]]);
+  const top = T.mixupPairs(pairs, course, srs);
+  eq(top.map((p) => [p.a.th, p.b.th].sort().join("/")), ["ค/ถ", "ข/ช"], "Mix-ups takes the two pairs mixed up most");
+  eq(T.mixupPairs(pairs, course, { [kho.id]: { stage: 1 } }), [], "both cards must be started");
+  eq(T.mixupPairs(new Map([[T.pairKey(jo.id, o.id), 1]]), course, srs), [], "one slip isn't a pattern");
+  const shared = T.mixupPairs(new Map([[T.pairKey(kho.id, tho.id), 5], [T.pairKey(tho.id, so.id), 4], [T.pairKey(tho2.id, so.id), 3]]), course, srs);
+  eq(shared.map((p) => [p.a.th, p.b.th].sort().join("/")), ["ค/ถ", "ท/ส"], "a letter is in one pair a day");
+  check(/hook/.test(T.mixupTell(cho, khoh)) && /foot/.test(T.mixupTell(kho, tho)), "each pair gets what tells it apart");
+  Object.keys(T.MIXUP_TELLS).forEach((k) => check(k.split("|").every((c) => g(c)) && [...k.split("|")].sort().join("|") === k, `Mix-ups tell ${k} names two course letters, in order`));
+  const ek = course.find((i) => i.id === "mk-ek"), vi = course.find((i) => i.id === "vw-i");
+  check(/tone mark/.test(T.mixupTell(ek, vi)) && /vowel/.test(T.mixupTell(vi, ek)), "a tone mark and a vowel are told apart by family");
+  const step = T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 12, mixups: { label: "ค/ถ · ข/ช", onClick: () => {} } }).planned.find((st) => st.id === "mixups");
+  check(step && step.label === "Mix-ups: ค/ถ · ข/ช" && step.min === 2, "the plan names today's mix-ups in a 2-minute step");
+  // UN3
+  const all = [...T.CURRICULUM, ...T.GARDEN_ITEMS];
+  const w = (th) => all.find((i) => i.th === th && i.tier !== "glyph");
+  eq(T.meaningParts(w("ดีใจ")).map((p) => p.th), ["ดี", "ใจ"], "ดีใจ splits into ดี and ใจ");
+  const trap = T.meaningTrap(w("ดีใจ"));
+  check(/ดี good \+ ใจ heart/.test(trap) && /ใจดี means kind/.test(trap), `a ดีใจ meaning miss names its parts and ใจดี (${trap})`);
+  check(/ดีใจ/.test(T.meaningTrap(w("ใจ"), { [w("ดีใจ").id]: { stage: 1 } }) || ""), "a ใจ miss names the words it joins that you've started");
+  eq(T.meaningParts(w("สวัสดี")), null, "a word that doesn't split has no parts");
+  check(T.meaningMatch(w("ดีใจ"), "pleased") && T.meaningMatch(w("ดีใจ"), "glad / happy") && T.meaningMatch(w("ใจ"), "heart, mind"), "pleased, and two meanings typed together, count");
+  check(!T.meaningMatch(w("ดีใจ"), "glad / kind") && !T.meaningMatch(w("ดีใจ"), "kind"), "a wrong meaning with a right one doesn't");
+  const ex = T.reviewExtra({ stage: 1 }, "th", { read: false, reading: true, meaning: false, mt: "kind" }, "read");
+  eq([ex.rd, ex.mn, ex.mt], [1, 0, "kind"], "the review log keeps the meaning typed on a miss");
 }
 
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
