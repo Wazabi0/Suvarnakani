@@ -82,6 +82,20 @@ async function session(browser, url, label, state, steps) {
     await session(browser, url, "damaged", { onboarded: true, sandbox: true, mode: "dual", seenVersion: VERSION, srs: { a: null, b: { stage: 2, next: null } }, garden: {}, log: [], trials: 5 }, async (page, step) => {
       for (const t of ["today", "learn", "me"]) await step(`tab ${t}`, () => page.click(`[data-nav=${t}]`));
     });
+    // A class slip brings back only the class (PL1), with the rule to say the name (UN1).
+    {
+      const now = Date.now(), D = 864e5, f = (S, l) => ({ S, D: 5, last: now - l * D, lapses: 0 });
+      const srs = { "g-kho": { stage: 1, ladder: 2, next: now - 60e3, part: "second", fsrs: { read: f(2, 1), second: f(0.5, 0) } } };
+      await session(browser, url + "?go=reviews", "class part", { onboarded: true, mode: "th", seenVersion: VERSION, srs }, async (page, step, label) => {
+        await step("class alone", async () => {
+          await page.waitForSelector('[data-review-only="class"]', { timeout: 3000 });
+          if (!(await page.locator("[data-class-rule]").count())) problems.push(`${label}: the class rule doesn't show before the first class question`);
+          if (await page.locator("#review-input").count()) problems.push(`${label}: the class-only card still asks for the reading`);
+          await page.getByText("River Spirits").click();
+          await page.waitForSelector("[data-class-rule-name]", { timeout: 2000 });
+        });
+      });
+    }
     const broken = '{"onboarded":true,"srs":{"a":';
     await session(browser, url, "unreadable", broken, async (page, step, label) => {
       await step("rescue screen", async () => {

@@ -1,5 +1,10 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.78.0", title: "One slip, one part back", points: [
+    "A wrong class pick on a letter you read right no longer drops the letter a step. It keeps its step, and only the class question comes back, on its own, about 10 minutes later. A wrong spelling or hear-it pick on a word you read well works the same way, so it stays at its stage.",
+    "How to tell a letter's class, in one rule: say its name. A High letter's name rises like a question (ขอ, สอ); Middle and Low names stay level (กอ, คอ). Middle is a short list, ก จ ด ต บ ป อ, and the seven everyday High letters are in one line: ผี ฝาก ถุง ข้าว สาร ให้ ฉัน, \"a ghost left a bag of rice with me\". It shows before your next class question, in each consonant's lesson, and on every class miss with its name to play.",
+    "The check that slows new lessons counts your reading, so class slips no longer look like a bad week.",
+  ] },
   { v: "0.77.0", title: "Tidier inside", points: [
     "Behind the scenes, the course content (letters, signs, words, sentences, patterns, stories and street signs) now sits in its own files, apart from the app's logic. Words and their Lao spellings are easier to check and fix this way.",
     "Reviews, trials and the sentence and pattern decks now save answers through one shared, tested path. Your progress and schedule are unchanged.",
