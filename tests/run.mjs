@@ -3483,6 +3483,182 @@ for (const mode of ["th", "lo"]) {
   eq([ex.rd, ex.mn, ex.mt], [1, 0, "kind"], "the review log keeps the meaning typed on a miss");
 }
 
+// Audit item 1 (0.81): a miss on another card's answer becomes a contrast you answer.
+{
+  const course = T.courseItems("th");
+  const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
+  const w = (th) => course.find((i) => i.th === th && i.tier !== "glyph");
+  const started = (...xs) => Object.fromEntries(xs.map((i) => [i.id, { stage: 1 }]));
+  const kho = g("ค"), tho = g("ถ"), khoh = g("ข");
+  const read = T.contrastFor(kho, { as: tho.id });
+  check(read && read.field === "read" && read.partner === tho && /foot/.test(read.tell), "ค typed as ถ: the two side by side, with what tells them apart");
+  const r = T.contrastRounds(read, kho);
+  check(r[0].target === kho && r[1].target === tho && r[0].options[0] === r[1].options[1], "two questions: the missed card, then its partner, the tiles swapped");
+  eq(T.contrastPrompt(read, kho).text, "kh · khɔɔ khwaai", "a letter is asked by its reading and name");
+  const glad = T.contrastFor(w("ดีใจ"), { mt: "heart" });
+  eq(glad?.set.map((x) => x.th), ["ดีใจ", "ใจ", "ใจดี"], "ดีใจ typed heart: ใจ, and ใจดี the other way round");
+  check(/order changes the meaning/.test(glad.tell) && T.contrastPrompt(glad, w("ดีใจ")).text === "glad / happy?", "asked by meaning, with the parts in the tell");
+  eq(T.meaningAs(w("ใจ"), "kind")?.th, "ใจดี", "ใจ typed kind is ใจดี, the word sharing its letters, before อย่าง");
+  eq(T.meaningAs(w("ใจ"), "heart"), null, "its own meaning isn't another word's");
+  const twin = T.contrastFor(w("ใจ"), { mt: "nice", srs: started(w("ใจ"), w("ดีใจ")), pairs: new Map([[T.pairKey(w("ใจ").id, w("ดีใจ").id), 3]]) });
+  eq(twin?.partner.th, "ดีใจ", "a meaning no card owns still meets the twin you mix up");
+  eq(T.contrastFor(w("ใจ"), { mt: "nice", pairs: new Map() }), null, "no owner and no twin: no contrast");
+  const cls = T.contrastFor(khoh, { kind: "class", pick: "low", srs: started(khoh, kho) });
+  check(cls?.field === "class" && cls.partner === kho && /ขอ/.test(cls.tell) && /High/.test(cls.tell), "ข picked low meets ค: same kh, and the name that rises");
+  eq(T.contrastPrompt(cls, khoh).text, "High class?", "the class contrast asks by class");
+  eq(T.contrastFor(khoh, { kind: "class", pick: "low", srs: {} }), null, "the partner letter must be started");
+  eq(T.contrastFor(kho, { as: tho.id, mode: "lo" }), null, "Thai only");
+  const am = T.contrastFor(g("◌ำ"), { as: T.typedAs(g("◌ำ"), "o")?.id });
+  check(am?.partner.th === "โ◌ะ" && /circle/.test(am.tell), "◌ำ typed o meets โ◌ะ, each vowel with its picture");
+  const ex = T.reviewExtra({ stage: 1 }, "th", { read: false, as: tho.id, cx: tho.id, cxo: 1, cxf: "read" }, "read");
+  eq([ex.cx, ex.cxo], [tho.id, 1], "the log keeps the contrast and how many of its two were right");
+  const exc = T.reviewExtra({ stage: 1 }, "th", { second: false, kind: "class", cx: kho.id, cxo: 2, cxf: "class" }, "second");
+  eq([exc.cx, exc.cxo], [kho.id, 2], "a class contrast is logged on the class answer");
+}
+
+// Audit item 7 (0.81): twins you mix up are never in the same review round.
+{
+  const course = T.courseItems("th");
+  const w = (th) => course.find((i) => i.th === th && i.tier !== "glyph");
+  const jai = w("ใจ"), glad = w("ดีใจ"), dii = w("ดี");
+  const now = Date.UTC(2026, 11, 8, 12);
+  const H = 3600e3;
+  const seen = (t) => ({ stage: 1, next: now - 1, fsrs: { read: { S: 1, D: 5, last: t } } });
+  const pairs = new Map([[T.pairKey(jai.id, glad.id), 3]]);
+  const srs = { [jai.id]: seen(now - 30 * H), [glad.id]: seen(now - 20 * H), [dii.id]: seen(now - 10 * H) };
+  const both = T.twinHold([glad, dii, jai], srs, pairs, now);
+  eq(both.queue.map((i) => i.th), ["ดี", "ใจ"], "ใจ and ดีใจ both due: the one seen longer ago goes, order kept");
+  eq(both.held.map((h) => h.id), [glad.id], "...and ดีใจ waits");
+  const after = { ...srs, [jai.id]: seen(now - 20 * 60e3) };
+  const soon = T.twinHold([glad], after, pairs, now);
+  eq([soon.queue.length, soon.held[0]?.until], [0, now - 20 * 60e3 + T.TWIN_GAP], "a twin answered 20 minutes ago holds the other until an hour after it");
+  eq(T.twinHold([glad], { ...srs, [jai.id]: seen(now - 2 * H) }, pairs, now).queue.length, 1, "after an hour it comes back");
+  eq(T.twinHold([glad, jai], srs, new Map([[T.pairKey(jai.id, glad.id), 1]]), now).queue.length, 2, "one slip doesn't make twins");
+  const log = [{ t: now - 5 * H, id: glad.id, track: "read", g: 1, mt: "heart", sc: "th" }, { t: now - 4 * H, id: glad.id, track: "read", g: 1, mt: "mind", sc: "th" }, { t: now - 3 * H, id: glad.id, track: "read", g: 1, mt: "giid", sc: "th" }];
+  eq(T.countPairs(log).map((p) => p.n), [2], "a meaning typed as another word's counts as a mix-up, from the log already kept");
+  // Letters are spaced in the round, not held: they gate new words.
+  const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
+  const [kho, tho, ko, so] = ["ค", "ถ", "ก", "ส"].map(g);
+  const lsrs = Object.fromEntries([kho, tho, ko, so].map((i) => [i.id, seen(now - 30 * H)]));
+  const lp = new Map([[T.pairKey(kho.id, tho.id), 6]]);
+  eq(T.twinHold([kho, tho, ko], lsrs, lp, now).queue.length, 3, "letter twins are both in the round");
+  const twins = T.twinsOf(lp, lsrs);
+  const spaced = T.spaceTwins([ko, kho, tho, so], twins).map((i) => i.th);
+  check(Math.abs(spaced.indexOf("ค") - spaced.indexOf("ถ")) > 1, `...never back to back (${spaced.join(" ")})`);
+  eq(T.spaceTwins([kho, tho], twins).map((i) => i.th), ["ค", "ถ"], "with nothing to put between them, the order stays");
+}
+
+// Audit item 2 (0.82): a letter counts for the gate once it has passed Novice Monk.
+{
+  const course = T.courseItems("th");
+  const l2 = course.filter((i) => i.level === 2 && i.tier === "glyph");
+  const now = Date.UTC(2026, 11, 8, 12);
+  const monk = { stage: 2, ladder: null, grad: true, next: now + 864e5 };
+  const slipped = { stage: 1, ladder: 1, grad: true, next: now + 3600e3 };
+  check(T.passedCard(monk) && T.passedCard(slipped) && !T.passedCard({ stage: 1, ladder: 3 }) && !T.passedCard(null), "passed: at Novice Monk now, or climbed off the ladder before a slip");
+  const srs = Object.fromEntries(l2.slice(0, 9).map((i, k) => [i.id, k < 8 ? monk : slipped]));
+  const chain = T.unlockChain(srs, "th");
+  const g = T.levelGoal(2, course, srs, chain);
+  eq([g.done, g.slipped], [9, 1], "a slipped letter still counts toward the level test, and is told apart");
+  const ho = course.find((i) => i.id === "g-ho-nokhuuk");
+  check(T.unlockChain({ [ho.id]: slipped }, "th").mastered.has("ฮ"), "...and toward word unlocks");
+  const eta = T.guardianEta(2, course, { ...srs }, chain, { now });
+  check(eta && eta.at > now, "the guardian estimate still waits for the letters not yet passed");
+}
+
+// Audit item 3 (0.82): the forecast runs on your accuracy and names the fastest win.
+{
+  const course = T.courseItems("th");
+  const l2 = course.filter((i) => i.level === 2 && i.tier === "glyph");
+  const now = new Date(2026, 11, 8, 12).getTime();
+  const D = 864e5;
+  const srs = Object.fromEntries(l2.map((i) => [i.id, { stage: 1, ladder: 2, next: now + 3600e3, stats: { read: [9, 10], second: [9, 10] } }]));
+  const chain = T.unlockChain(srs, "th");
+  const good = new Map(l2.map((i) => [i.id, { read: [20, 20], second: [20, 20] }]));
+  const fcGood = T.gateForecast(2, course, srs, chain, { now, acc: good, seed: 3 });
+  check(fcGood && Number.isFinite(fcGood.at) && fcGood.share === 1 && fcGood.at - now < 5 * D, `all right lately: the test within days (${(fcGood.at - now) / D} d)`);
+  check(fcGood.at >= fcGood.earliest - 60e3, "never sooner than the every-answer-right estimate");
+  const kho = l2.find((i) => i.id === "g-kho");
+  const weak = new Map(good); l2.slice(0, 6).forEach((i) => weak.set(i.id, { read: [4, 10], second: [2, 10] }));
+  weak.set(kho.id, { read: [23, 23], second: [2, 19] });
+  const fcWeak = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
+  check(fcWeak.at > fcGood.at + 7 * D, "misses push the forecast out");
+  eq([fcWeak.blocker?.item.id, fcWeak.blocker?.part, fcWeak.blocker?.r, fcWeak.blocker?.n], [kho.id, "class", 2, 19], "the fastest win is the weakest part: ข's class, 2 of 19");
+  check(/^Your level test: likely around .* at your recent accuracy.*Fastest win: ข's class, 2 of 19 right lately\.$/.test(T.forecastLine(fcWeak, now)), `the line says it plainly (${T.forecastLine(fcWeak, now)})`);
+  eq(T.forecastLine({ at: Infinity, blocker: null }, now), "Not likely within 4 months at your recent accuracy.", "and says so when it's out of reach");
+  eq(T.gateForecast(2, course, Object.fromEntries(l2.map((i) => [i.id, { stage: 2, grad: true }])), chain, { now }), null, "no forecast once the gate is met");
+  const again = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
+  eq(again.at, fcWeak.at, "the same hour gives the same forecast");
+  // Sittings: your usual hours on the days you study; a miss's 10-minute return fits once.
+  const sit = T.sittingClock(now, [19], 1, () => 0);
+  const at19 = new Date(2026, 11, 8, 19).getTime();
+  eq([sit(at19 + 5 * 60e3), sit(at19 + 25 * 60e3)], [at19 + 5 * 60e3, at19 + D], "inside a sitting at once; after it, the next day's");
+  eq(T.sittingClock(now, [], 1, () => 0)(now + 5), now + 5, "no usual hours yet: on time");
+  const log = Object.fromEntries(Array.from({ length: 7 }, (_, k) => [T.todayKey(now - (k + 1) * D), { reviews: 3 }]));
+  eq(T.studyRate(log, now), 0.5, "studied 7 of the last 14 days");
+  const rec = T.countRecent([{ t: now, id: "a", track: "read", g: 3 }, { t: now, id: "a", track: "read", g: 1 }, { t: now, id: "a", track: "second", g: 2 }, { t: now, id: "a", track: "read", g: 3, sc: "lo" }, { t: 0, id: "a", track: "read", g: 3 }], now - D);
+  eq(rec.get("a"), { read: [1, 2], second: [1, 1] }, "recent accuracy counts the last two weeks of Thai answers");
+}
+
+// Audit item 4 (0.83): length only where it changes a tone; a tone mark's tone on a real syllable.
+{
+  let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const course = T.courseItems("th");
+  const g = (id) => course.find((i) => i.id === id);
+  ["vw-am", "vw-ai-malai", "vw-ai-muan", "vw-ao"].forEach((id) => eq(T.secondPrompt(g(id)), null, `${g(id).th} is always live: no length question`));
+  eq(T.secondPrompt(g("vw-aa")), "length", "◌า still asks long or short");
+  const now = Date.UTC(2026, 11, 8, 12);
+  const old = { "vw-am": { stage: 1, ladder: 1, part: "second", next: now - 1, fsrs: { read: { S: 1, D: 5, last: now - 864e5 }, second: { S: 0.2, D: 8, last: now - 864e5 } } } };
+  const after = T.applyReview(old, "vw-am", { read: true }, { now }).srs["vw-am"];
+  check(!after.fsrs.second && !after.part && after.ladder === 2, "◌ำ's old length track and pending part go at its next answer, and it climbs");
+  const ek = T.markSyllable(g("mk-ek")), tho = T.markSyllable(g("mk-tho"));
+  eq([ek.th, tho.th, ek.word], ["ป่า", "ป้า", "forest"], "the marks' tone is asked on ป่า and ป้า, real words");
+  eq(T.readThai(ek.th)[0].tone, g("mk-ek").tone[0], "ป่า's tone is mai ek's answer");
+  eq(T.readThai(tho.th)[0].tone, g("mk-tho").tone[0], "ป้า's tone is mai tho's answer");
+  const vow = T.passportQuestions("vowels", { "vw-am": { stage: 1 }, "vw-aa": { stage: 1 }, "vw-i": { stage: 1 }, "vw-ii": { stage: 1 }, "vw-ai-malai": { stage: 1 } }, false, rnd);
+  check(vow.length && vow.every((q) => (q.steps.length === 1) === !!T.ALWAYS_LIVE[q.id]), "the vowels passport skips long or short for the always-live ones");
+}
+
+// Audit item 5 (0.83): Sound it out reads real words you haven't learned, and no made-up ใ.
+{
+  let seed = 13; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const g = (th) => T.CURRICULUM.find((i) => i.th === th && i.tier === "glyph").id;
+  const letters = [..."กดตบปมนหขคช"].map(g);
+  const srs = Object.fromEntries([...letters, "vw-aa", "vw-i", "vw-ii", "vw-ai-malai", "vw-ai-muan", "mk-ek", "mk-tho"].map((id) => [id, { stage: 1 }]));
+  const words = T.courseItems("th").filter((i) => i.tier !== "glyph");
+  const maa = words.find((i) => i.th === "มา");
+  srs[maa.id] = { stage: 1 };
+  const kit = T.decodeKit(srs, false);
+  check(kit.words.length >= 10 && kit.words.every((w) => !srs[w.id]), `real words you haven't started (${kit.words.length})`);
+  check(!kit.words.some((w) => w.th === "มา"), "a started word isn't one (it's in the sprint)");
+  check(kit.words.some((w) => w.th === "ไม่") && kit.words.some((w) => w.th === "หมา"), "ไม่ and หมา are");
+  check(kit.words.every((w) => kit.nuclei.has(T.decodeNucleus(w.thRoman.split(" ·")[0]))), "each with a vowel sound you've met");
+  const round = Array.from({ length: 30 }, () => T.decodeRound(kit, 15, rnd)).flat();
+  check(round.filter((x) => x.unseen).length > round.length / 5, "a good share of each round is unseen real words");
+  check(!round.some((x) => !x.unseen && x.text.includes("ใ")), "no made-up syllable uses ใ");
+  eq(T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 12, decode: true }).planned.find((st) => st.id === "decode")?.label, "Sound out 15 new syllables", "the step's promise now holds");
+}
+
+// Audit item 6 (0.83): while lessons are blocked, the day aims at the blockers.
+{
+  const course = T.courseItems("th");
+  const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
+  const base = { srs: {}, reviewCount: 3, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 15, decode: true, sprint: true };
+  const free = T.planToday(base).planned.map((st) => st.id);
+  const blocked = T.planToday({ ...base, wait: { cards: [{ label: "ข" }], words: 7, onClick: () => {} }, mixups: { label: "ค/ถ", onClick: () => {} } }).planned.map((st) => st.id);
+  check(free.includes("sprint") && !blocked.includes("sprint") && blocked.includes("mixups") && blocked.includes("wait"), `blocked: the sprint gives way to Mix-ups and Waiting letters (${blocked.join(",")})`);
+  check(T.planToday({ ...base, lessonQueue: [g("ก")], wait: { cards: [{ label: "ข" }], words: 7, onClick: () => {} } }).planned.some((st) => st.id === "sprint"), "with lessons to take, the sprint stays");
+  const [kho, tho, cho, khoh] = ["ค", "ถ", "ช", "ข"].map(g);
+  const srs = Object.fromEntries([kho, tho, cho, khoh].map((i) => [i.id, { stage: 1 }]));
+  const pairs = new Map([[T.pairKey(kho.id, tho.id), 6], [T.pairKey(cho.id, khoh.id), 2]]);
+  eq(T.mixupPairs(pairs, course, srs, 1, new Set([khoh.id])).map((p) => [p.a.th, p.b.th].sort().join("/")), ["ข/ช"], "Mix-ups takes a blocker's pair first");
+  const m = T.blockerMission(khoh, "class");
+  eq([m.id, m.track, m.n, m.text], [`blk:${khoh.id}:class`, "second", 5, "Get ข's class right 5 times in your reviews"], "the week's mission aims at the blocker");
+  eq(T.weekMission("2026-12-07", [], m.id)?.text, m.text, "and comes back from its id");
+  const prog = (right, base) => T.missionProgress(m, { week: "2026-12-07", srs: { [khoh.id]: { stats: { second: [right, 30] } } }, base });
+  eq([prog(4, 2), prog(9, 2).done, prog(2, null).n], [{ n: 2, done: false }, true, 0], "counted from the right answers since it began");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
