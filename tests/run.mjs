@@ -3483,6 +3483,61 @@ for (const mode of ["th", "lo"]) {
   eq([ex.rd, ex.mn, ex.mt], [1, 0, "kind"], "the review log keeps the meaning typed on a miss");
 }
 
+// Audit item 1 (0.81): a miss on another card's answer becomes a contrast you answer.
+{
+  const course = T.courseItems("th");
+  const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
+  const w = (th) => course.find((i) => i.th === th && i.tier !== "glyph");
+  const started = (...xs) => Object.fromEntries(xs.map((i) => [i.id, { stage: 1 }]));
+  const kho = g("ค"), tho = g("ถ"), khoh = g("ข");
+  const read = T.contrastFor(kho, { as: tho.id });
+  check(read && read.field === "read" && read.partner === tho && /foot/.test(read.tell), "ค typed as ถ: the two side by side, with what tells them apart");
+  const r = T.contrastRounds(read, kho);
+  check(r[0].target === kho && r[1].target === tho && r[0].options[0] === r[1].options[1], "two questions: the missed card, then its partner, the tiles swapped");
+  eq(T.contrastPrompt(read, kho).text, "kh · khɔɔ khwaai", "a letter is asked by its reading and name");
+  const glad = T.contrastFor(w("ดีใจ"), { mt: "heart" });
+  eq(glad?.set.map((x) => x.th), ["ดีใจ", "ใจ", "ใจดี"], "ดีใจ typed heart: ใจ, and ใจดี the other way round");
+  check(/order changes the meaning/.test(glad.tell) && T.contrastPrompt(glad, w("ดีใจ")).text === "glad / happy?", "asked by meaning, with the parts in the tell");
+  eq(T.meaningAs(w("ใจ"), "kind")?.th, "ใจดี", "ใจ typed kind is ใจดี, the word sharing its letters, before อย่าง");
+  eq(T.meaningAs(w("ใจ"), "heart"), null, "its own meaning isn't another word's");
+  const twin = T.contrastFor(w("ใจ"), { mt: "nice", srs: started(w("ใจ"), w("ดีใจ")), pairs: new Map([[T.pairKey(w("ใจ").id, w("ดีใจ").id), 3]]) });
+  eq(twin?.partner.th, "ดีใจ", "a meaning no card owns still meets the twin you mix up");
+  eq(T.contrastFor(w("ใจ"), { mt: "nice", pairs: new Map() }), null, "no owner and no twin: no contrast");
+  const cls = T.contrastFor(khoh, { kind: "class", pick: "low", srs: started(khoh, kho) });
+  check(cls?.field === "class" && cls.partner === kho && /ขอ/.test(cls.tell) && /High/.test(cls.tell), "ข picked low meets ค: same kh, and the name that rises");
+  eq(T.contrastPrompt(cls, khoh).text, "High class?", "the class contrast asks by class");
+  eq(T.contrastFor(khoh, { kind: "class", pick: "low", srs: {} }), null, "the partner letter must be started");
+  eq(T.contrastFor(kho, { as: tho.id, mode: "lo" }), null, "Thai only");
+  const am = T.contrastFor(g("◌ำ"), { as: T.typedAs(g("◌ำ"), "o")?.id });
+  check(am?.partner.th === "โ◌ะ" && /circle/.test(am.tell), "◌ำ typed o meets โ◌ะ, each vowel with its picture");
+  const ex = T.reviewExtra({ stage: 1 }, "th", { read: false, as: tho.id, cx: tho.id, cxo: 1, cxf: "read" }, "read");
+  eq([ex.cx, ex.cxo], [tho.id, 1], "the log keeps the contrast and how many of its two were right");
+  const exc = T.reviewExtra({ stage: 1 }, "th", { second: false, kind: "class", cx: kho.id, cxo: 2, cxf: "class" }, "second");
+  eq([exc.cx, exc.cxo], [kho.id, 2], "a class contrast is logged on the class answer");
+}
+
+// Audit item 7 (0.81): twins you mix up are never in the same review round.
+{
+  const course = T.courseItems("th");
+  const w = (th) => course.find((i) => i.th === th && i.tier !== "glyph");
+  const jai = w("ใจ"), glad = w("ดีใจ"), dii = w("ดี");
+  const now = Date.UTC(2026, 11, 8, 12);
+  const H = 3600e3;
+  const seen = (t) => ({ stage: 1, next: now - 1, fsrs: { read: { S: 1, D: 5, last: t } } });
+  const pairs = new Map([[T.pairKey(jai.id, glad.id), 3]]);
+  const srs = { [jai.id]: seen(now - 30 * H), [glad.id]: seen(now - 20 * H), [dii.id]: seen(now - 10 * H) };
+  const both = T.twinHold([glad, dii, jai], srs, pairs, now);
+  eq(both.queue.map((i) => i.th), ["ดี", "ใจ"], "ใจ and ดีใจ both due: the one seen longer ago goes, order kept");
+  eq(both.held.map((h) => h.id), [glad.id], "...and ดีใจ waits");
+  const after = { ...srs, [jai.id]: seen(now - 20 * 60e3) };
+  const soon = T.twinHold([glad], after, pairs, now);
+  eq([soon.queue.length, soon.held[0]?.until], [0, now - 20 * 60e3 + T.TWIN_GAP], "a twin answered 20 minutes ago holds the other until an hour after it");
+  eq(T.twinHold([glad], { ...srs, [jai.id]: seen(now - 2 * H) }, pairs, now).queue.length, 1, "after an hour it comes back");
+  eq(T.twinHold([glad, jai], srs, new Map([[T.pairKey(jai.id, glad.id), 1]]), now).queue.length, 2, "one slip doesn't make twins");
+  const log = [{ t: now - 5 * H, id: glad.id, track: "read", g: 1, mt: "heart", sc: "th" }, { t: now - 4 * H, id: glad.id, track: "read", g: 1, mt: "mind", sc: "th" }, { t: now - 3 * H, id: glad.id, track: "read", g: 1, mt: "giid", sc: "th" }];
+  eq(T.countPairs(log).map((p) => p.n), [2], "a meaning typed as another word's counts as a mix-up, from the log already kept");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.

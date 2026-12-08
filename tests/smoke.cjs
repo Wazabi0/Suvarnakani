@@ -110,6 +110,27 @@ async function session(browser, url, label, state, steps) {
         });
       });
     }
+    // A miss on another card's answer: the contrast holds Next until both questions are answered (audit item 1).
+    {
+      const now = Date.now(), D = 864e5, f = (S, l) => ({ S, D: 5, last: now - l * D, lapses: 0 });
+      const srs = { "g-kho2": { stage: 1, ladder: 1, next: now - 60e3, fsrs: { read: f(1, 1), second: f(1, 1) } }, "g-tho-thung": { stage: 1, ladder: 1, next: now + D, fsrs: { read: f(1, 1), second: f(1, 1) } } };
+      await session(browser, url + "?go=reviews", "contrast", { onboarded: true, mode: "th", seenVersion: VERSION, srs, prefs: { classRule: true } }, async (page, step, label) => {
+        await step("ค typed as ถ", async () => {
+          await page.waitForSelector("#review-input", { timeout: 3000 });
+          await page.fill("#review-input", "th");
+          await page.keyboard.press("Enter");
+          await page.getByText("River Spirits").click();
+          await page.waitForSelector('[data-contrast="read"]', { timeout: 2000 });
+          if (!(await page.locator("[data-review-next]").isDisabled())) problems.push(`${label}: Next works before the contrast is answered`);
+          for (let i = 0; i < 2; i += 1) {
+            await page.click('[data-contrast-opt="right"]');
+            await page.waitForTimeout(900);
+          }
+          await page.waitForSelector('[data-contrast-step="done"]', { timeout: 2000 });
+          if (await page.locator("[data-review-next]").isDisabled()) problems.push(`${label}: Next stays off after both contrast questions`);
+        });
+      });
+    }
     const broken = '{"onboarded":true,"srs":{"a":';
     await session(browser, url, "unreadable", broken, async (page, step, label) => {
       await step("rescue screen", async () => {

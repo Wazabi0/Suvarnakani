@@ -28,7 +28,7 @@ import { STREET_PACKS, SIGN_SRC } from "./content/street.js";
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.80.0";
+const APP_VERSION = "0.81.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -2803,19 +2803,31 @@ let cardIdSet = null;
 const isCardId = (id) => (cardIdSet ||= new Set([...CURRICULUM, ...SCRIPT_SIGNS, ...GARDEN_ITEMS, ...LAO_ONLY_ITEMS].map((i) => i.id))).has(id);
 const personalPairs = new Map(); // "a|b" with a < b -> mix-ups in the last 30 days
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+const bumpPair = (a, b) => { const k = pairKey(a, b); personalPairs.set(k, (personalPairs.get(k) || 0) + 1); };
 function notePair(rightId, pickedId) {
   if (!rightId || !pickedId || rightId === pickedId) return;
   logReview(rightId, "confuse", 1, { p: pickedId });
-  const k = pairKey(rightId, pickedId);
-  personalPairs.set(k, (personalPairs.get(k) || 0) + 1);
+  bumpPair(rightId, pickedId);
 }
-/** The pairs in a review log, most mixed-up first: [{ a, b, n }]. */
+/**
+ * The pairs in a review log, most mixed-up first: [{ a, b, n }]. A Thai meaning typed on a miss (mt)
+ * that is another word's meaning counts too (ดีใจ typed "heart" is ใจ), so meaning twins become
+ * Mix-ups pairs from the answers already in the log (audit item 7).
+ */
 function countPairs(reviews, since = 0) {
   const m = new Map();
+  const add = (a, b) => { const k = pairKey(a, b); m.set(k, (m.get(k) || 0) + 1); };
+  const byId = itemIndex().byId;
   reviews.forEach((r) => {
-    if (r.track !== "confuse" || !r.p || r.t < since || r.p === r.id) return;
-    const k = pairKey(r.id, r.p);
-    m.set(k, (m.get(k) || 0) + 1);
+    if (r.t < since) return;
+    if (r.track === "read" && r.mt && r.sc !== "lo") {
+      const it = byId.get(r.id);
+      const o = it && meaningAs(it, r.mt);
+      if (o && o.id !== r.id) add(r.id, o.id);
+      return;
+    }
+    if (r.track !== "confuse" || !r.p || r.p === r.id) return;
+    add(r.id, r.p);
   });
   return [...m].map(([k, n]) => { const [a, b] = k.split("|"); return { a, b, n }; }).sort((x, y) => y.n - x.n || (x.a < y.a ? -1 : 1));
 }
@@ -2918,12 +2930,16 @@ function reviewExtra(cur, sc, parts = {}, track, now = Date.now()) {
     if (parts.reading != null) { out.rd = parts.reading ? 1 : 0; out.mn = parts.meaning ? 1 : 0; }
     if (parts.mt) out.mt = String(parts.mt).slice(0, 40); // the meaning typed, on a miss (UN3)
     if (parts.as) out.as = parts.as;
+    if (parts.mw) out.mw = parts.mw; // the word that meaning belongs to (audit item 1)
     if (parts.typo) out.typo = 1;
+    // The contrast after the miss: the partner and how many of its two questions were right.
+    if (parts.cx && parts.cxf !== "class") { out.cx = parts.cx; out.cxo = parts.cxo; }
   } else if (track === "second") {
     if (parts.kind) out.k = parts.kind;
     if (parts.only) out.o = 1; // the part asked on its own (PL1)
     if (parts.p != null) out.p = parts.p;
     if (parts.why) out.why = parts.why;
+    if (parts.cx && parts.cxf === "class") { out.cx = parts.cx; out.cxo = parts.cxo; }
   } else if (track === "spell") {
     if (parts.dir) out.dir = parts.dir;
     if (parts.pick) out.p = parts.pick;
@@ -5474,6 +5490,8 @@ function mixupTell(a, b) {
   }
   const t = MIXUP_TELLS[mixupKey(a.th, b.th)];
   if (t) return t;
+  // Two vowels: each one's sound and the first line of its picture (◌ำ am, a circle on า; โ◌ะ o).
+  if (a.sign && b.sign) return [a, b].map((x) => `${x.th} is ${(x.thRoman || "").split(" · ")[0]}: ${(x.mnemonic || x.trap || "").split(/(?<=\.)\s/)[0].replace(/^[A-Z]/, (c) => c.toLowerCase())}`).join(" ");
   const named = [a, b].find((x) => (x.trap || "").includes((x === a ? b : a).th));
   if (named) return named.trap;
   return [a, b].map((x) => `${x.th}: ${x.loop || x.trap || x.mnemonic || ""}`).join(" ");
@@ -5487,6 +5505,137 @@ function mixupPairs(pairs, course, srs = {}, max = 2) {
     .sort((x, y) => y.n - x.n)
     .forEach((p) => { if (out.length < max && !out.some((o) => [o.a.id, o.b.id].some((id) => id === p.a.id || id === p.b.id))) out.push(p); });
   return out;
+}
+
+/*
+ * A miss becomes a contrast you answer (audit item 1, 0.81). Josh's 7 Dec backup: every logged ค miss
+ * was typed as ถ (6 of 6), ◌ำ was answered with โ◌ะ's "o", the tone marks as vowels, ดีใจ's meaning
+ * as ใจ's "heart" (0 of 30 ever) and ข's class as "low" (2 of 19, though its reading was right 18 of
+ * 18). The notes shown after those misses hadn't moved them. Now, when the answer belongs to another
+ * card, the two are shown side by side with what tells them apart, and the miss screen asks which is
+ * which twice, the pair swapped, before Next. Thai only.
+ */
+/** The word a typed meaning belongs to (ดีใจ typed "heart" is ใจ), or null. Logged as `mw`. */
+function meaningAs(item, typed) {
+  if (!item || item.tier === "glyph" || !String(typed || "").trim()) return null;
+  const owners = meaningOwners(stripArticle(typed));
+  if (!owners || owners.has(item.id)) return null;
+  const byId = itemIndex().byId;
+  // A word that shares letters with this one first: ใจ typed "kind" is ใจดี, not อย่าง.
+  const near = (o) => (o.th.includes(item.th) || item.th.includes(o.th) ? 0 : 1);
+  return [...owners].map((id) => byId.get(id)).filter((o) => o && o.tier !== "glyph" && o.th !== item.th).sort((x, y) => near(x) - near(y))[0] || null;
+}
+/** A word made of the same two words in the other order (ดีใจ glad ↔ ใจดี kind), or null. */
+function swappedWord(w) {
+  const parts = meaningParts(w);
+  return parts?.length === 2 ? meaningWords().get(parts[1].th + parts[0].th) || null : null;
+}
+/** What tells words apart by meaning: the parts that join, the other order, the short word alone. */
+function meaningTell(set) {
+  const m = (w) => plainMeaning(w.meaning);
+  const compound = set.find((w) => meaningParts(w)?.length === 2);
+  if (!compound) return set.map((w) => `${w.th} ${R(w.thRoman.split(" ·")[0])}: ${m(w)}.`).join(" ");
+  const parts = meaningParts(compound);
+  const swapped = set.find((w) => w !== compound && w.th === parts[1].th + parts[0].th);
+  const alone = set.find((w) => w !== compound && w !== swapped);
+  return `${parts.map((p) => `${p.th} ${m(p)}`).join(" + ")} = ${compound.th} ${m(compound)}.${swapped ? ` The other way round, ${swapped.th} is ${m(swapped)}: the order changes the meaning.` : ""}${alone ? ` On its own, ${alone.th} is ${m(alone)}.` : ""}`;
+}
+/** The sound a consonant card stands for, from its reading: kh for ค and ข. */
+const consonantSound = (it) => (it?.tier === "glyph" && it.cls ? (it.thRoman || "").split(" · ")[0].trim() : null);
+/**
+ * The contrast a missed card gets, or null: { field, set, partner, tell }. `field` is what the two
+ * questions ask by: read (the reading typed was the partner's), meaning (the meaning typed was the
+ * partner's, or the two are twins you mix up) or class (a letter with the same sound in the class
+ * picked: ข picked "low" meets ค). `set` holds the card, its partner and, for words that join the
+ * other way round, the third word (ใจ, ดีใจ, ใจดี).
+ */
+function contrastFor(item, { as = null, mt = null, mw = null, kind = null, pick = null, srs = {}, mode = "th", pairs = personalPairs } = {}) {
+  if (!item || mode === "lo" || item.toneSet === "lo") return null;
+  const byId = itemIndex().byId;
+  const started = (o) => (srs[o.id]?.stage || 0) >= STAGE.SEED;
+  if (as) {
+    const other = byId.get(as);
+    if (other && other.th && other.th !== item.th) return { field: "read", set: [item, other], partner: other, tell: mixupTell(item, other) };
+  }
+  if (mt != null && item.tier !== "glyph") {
+    let other = (mw && byId.get(mw)) || meaningAs(item, mt);
+    // Typed something else: a twin you mix up (twinsOf) still gets the contrast.
+    if (!other) {
+      const twin = [...pairs].filter(([k, n]) => n >= MIXUP_MIN && k.split("|").includes(item.id)).sort((a, b) => b[1] - a[1])
+        .map(([k]) => byId.get(k.split("|").find((id) => id !== item.id))).find((o) => o && o.tier !== "glyph" && started(o));
+      other = twin || null;
+    }
+    if (other) {
+      const set = [item, other];
+      // Words that join the other way round make it three (ใจ meets ดีใจ, and ใจดี).
+      const third = set.map(swappedWord).find((w) => w && !set.some((s) => s.th === w.th));
+      if (third) set.push(third);
+      return { field: "meaning", set, partner: other, tell: meaningTell(set) };
+    }
+  }
+  if (kind === "class" && pick && item.cls && pick !== item.cls) {
+    const sound = consonantSound(item);
+    const other = sound && courseItems("th").find((o) => o.id !== item.id && o.cls === pick && consonantSound(o) === sound && started(o));
+    if (other) {
+      const [hi, lo] = [item, other].sort((a, b) => (a.cls === "high" ? -1 : b.cls === "high" ? 1 : 0));
+      const name = (it) => { const n = letterNameTh(it); return n ? `${n.th} ${R(n.roman)}` : it.th; };
+      // The rule itself is on the screen above (ClassRule): this names the pair.
+      const tell = hi.cls === "high"
+        ? `${item.th} and ${other.th} both say ${sound}. ${name(hi)} rises, so ${hi.th} is High. ${name(lo)} stays level, so ${lo.th} is ${CLASSES[lo.cls].name}.`
+        : `${item.th} and ${other.th} both say ${sound}. ${item.th} is ${CLASSES[item.cls].name}, ${other.th} is ${CLASSES[other.cls].name}.`;
+      return { field: "class", set: [item, other], partner: other, tell };
+    }
+  }
+  return null;
+}
+/** The two questions of a contrast: the missed card first, then its partner, the tiles swapped. */
+function contrastRounds(c, item, order = shuffle) {
+  const first = order(c.set);
+  return [{ target: item, options: first }, { target: c.partner, options: [...first].reverse() }];
+}
+/** What a contrast question asks for: a reading, a meaning or a class. */
+function contrastPrompt(c, target) {
+  if (c.field === "class") return { lead: "Which is", text: `${CLASSES[target.cls].name} class?`, sub: null };
+  if (c.field === "meaning") return { lead: "Which means", text: `${plainMeaning(target.meaning)}?`, sub: null };
+  const glyph = target.tier === "glyph";
+  return { lead: "Which is", text: R(glyph ? target.thRoman : target.thRoman.split(" ·")[0]), sub: glyph ? null : plainMeaning(target.meaning) };
+}
+
+/*
+ * Twins kept apart (audit item 7, 0.81). ใจ and ดีใจ were reviewed within 3 minutes of each other on
+ * all 22 days both came up, and their meanings kept swapping. Cards you mix up (two or more mix-ups in
+ * 30 days, both started) are never in the same review round: the one seen longer ago goes first, and
+ * its twin waits until an hour after it.
+ */
+const TWIN_GAP = HOUR;
+/** When a card was last answered, on any track. */
+const lastSeen = (s) => Math.max(0, ...Object.values(s?.fsrs || {}).map((t) => t?.last || 0));
+/** Each started card's twins: id → [ids]. */
+function twinsOf(pairs, srs = {}, min = MIXUP_MIN) {
+  const out = new Map();
+  [...pairs].forEach(([k, n]) => {
+    if (n < min) return;
+    const [a, b] = k.split("|");
+    if (!((srs[a]?.stage || 0) >= STAGE.SEED && (srs[b]?.stage || 0) >= STAGE.SEED)) return;
+    out.set(a, [...(out.get(a) || []), b]);
+    out.set(b, [...(out.get(b) || []), a]);
+  });
+  return out;
+}
+/** Due cards, minus a twin that must wait: { queue, held: [{ id, until }] }. Order is kept. */
+function twinHold(queue, srs = {}, pairs = personalPairs, now = Date.now()) {
+  const twins = twinsOf(pairs, srs);
+  if (!twins.size) return { queue, held: [] };
+  const kept = new Set();
+  const held = [];
+  [...queue].sort((a, b) => lastSeen(srs[a.id]) - lastSeen(srs[b.id]) || (a.id < b.id ? -1 : 1)).forEach((it) => {
+    const mine = twins.get(it.id) || [];
+    const recent = mine.map((id) => lastSeen(srs[id])).filter((t) => now - t < TWIN_GAP);
+    if (recent.length) held.push({ id: it.id, until: Math.max(...recent) + TWIN_GAP });
+    else if (mine.some((id) => kept.has(id))) held.push({ id: it.id, until: now + TWIN_GAP });
+    else kept.add(it.id);
+  });
+  return { queue: queue.filter((it) => kept.has(it.id)), held };
 }
 function LeechDrill({ open, leeches, mode, font, onClose, onFinish, pair = false, pairs = null }) {
   const [rounds, setRounds] = useState([]);
@@ -5884,11 +6033,13 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const waitOpen = (i) => unlockedLevels.has(i.level) && stageOf(i.id) === STAGE.LOCKED && boxOpen(i) && (!i.garden || garden.includes(i.garden));
   const waitingCount = useMemo(() => course.filter((i) => waitOpen(i) && !chain.ready(i)).length, [course, unlockedLevels, chain, garden, boxes]); // eslint-disable-line react-hooks/exhaustive-deps
   const waitCards = useMemo(() => (sandbox ? [] : waitingLetters(course, chain, waitOpen, mode)), [course, unlockedLevels, chain, garden, boxes, mode, sandbox]); // eslint-disable-line react-hooks/exhaustive-deps
-  const reviewQueue = useMemo(
+  // Due cards; a twin you mix up waits an hour after the other (audit item 7).
+  const dueHold = useMemo(
     // Test mode opens levels but never brings a card due early, so the schedule stays real (IA-7).
-    () => course.filter((i) => { const s = srs[i.id]; return s && s.stage >= STAGE.SEED && s.stage < STAGE.NIRVANA && s.next <= (prefs.vacation?.since ?? now); }),
+    () => twinHold(course.filter((i) => { const s = srs[i.id]; return s && s.stage >= STAGE.SEED && s.stage < STAGE.NIRVANA && s.next <= (prefs.vacation?.since ?? now); }), srs, personalPairs, now),
     [srs, now, course, prefs.vacation]
   );
+  const reviewQueue = dueHold.queue;
   const reviewDirections = useMemo(() => Object.fromEntries(reviewQueue.map((i) => [i.id, reviewDirection(srs[i.id], i, prefs.hearIt !== false)])), [reviewQueue]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opened from the home-screen "Reviews" shortcut.
   useEffect(() => {
@@ -5898,8 +6049,9 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   }, [autoReview]); // eslint-disable-line react-hooks/exhaustive-deps
   const nextReview = useMemo(() => {
     const times = course.map((i) => srs[i.id]).filter((s) => s && s.stage >= STAGE.SEED && s.stage < STAGE.NIRVANA && s.next > now).map((s) => s.next);
+    dueHold.held.forEach((h) => times.push(h.until));
     return times.length ? Math.min(...times) : null;
-  }, [srs, now]);
+  }, [srs, now, dueHold]);
 
   // Words in beds you haven't planted don't count as locked items.
   const counted = course.filter((i) => !i.garden || garden.includes(i.garden) || stageOf(i.id) >= STAGE.SEED);
@@ -5970,6 +6122,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     // A wrong spelling pick or a reading typed as another card is a pair you mix up (G5).
     const mixed = parts.spell === false ? parts.pick : parts.read === false ? parts.as : null;
     if (mixed && mixed !== id) notePair(id, mixed);
+    // A meaning typed as another word's is already in the log (mt): count the pair, log nothing more.
+    else if (parts.mw && parts.mw !== id) bumpPair(id, parts.mw);
     // What moved up (GAM-6): stage climbs, items reaching Novice Monk, and drops back to the ladder.
     logActivity({ reviews: 1, reviewsRight: correct ? 1 : 0, ...Object.fromEntries(Object.entries(moved).filter(([, v]) => v)) });
   };
@@ -6210,7 +6364,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       <ReviewModal open={reviewOpen} queue={reviewQueue} stageOf={stageOf} directions={reviewDirections} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={() => setReviewOpen(false)} onAnswer={answer} order={reviewSheetOrder} classRuleSeen={!!prefs.classRule} onClassRuleSeen={() => setPref?.("classRule", true)} srsNow={srs} onEarMiss={setEar ? (k) => setEar((e) => ({ ...e, confusions: { ...(e.confusions || {}), [k]: ((e.confusions || {})[k] || 0) + 1 } })) : null} />
       {linesRun?.step === "pat" && <PatternSession onClose={() => setLinesRun((r) => (r?.sent.length ? { ...r, step: "sent" } : null))} queue={linesRun.pat} deck={sentSrs} setDeck={setSentSrs} logActivity={logActivity} stageOf={stageOf} />}
       {linesRun?.step === "sent" && <SentenceSession open onClose={() => setLinesRun(null)} cards={lineCards} queue={linesRun.sent} deck={sentSrs} setDeck={setSentSrs} mode={mode} font={font} logActivity={logActivity} />}
-      <ReviewModal practice open={!!practiceRun} queue={practiceRun?.queue || []} directions={practiceRun?.directions || {}} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={closePractice} onAnswer={practiceAnswer} order={(q) => q} />
+      <ReviewModal practice open={!!practiceRun} queue={practiceRun?.queue || []} directions={practiceRun?.directions || {}} mode={mode} font={font} fontFor={(it) => reviewFontFor(it, srs[it.id], font, prefs)} onClose={closePractice} onAnswer={practiceAnswer} order={(q) => q} srsNow={srs} />
       <LeechDrill open={leechOpen} leeches={leeches} mode={mode} font={font} onClose={() => setLeechOpen(false)} onFinish={finishLeechDrill} />
       <LeechDrill pair pairs={mixupRun} open={!!mixupRun} leeches={[]} mode={mode} font={font} onClose={() => setMixupRun(null)} onFinish={() => { logActivity({ drills: 1, mixups: 1 }); setMixupRun(null); }} />
       <LeechDrill pair open={!!pairDrill} leeches={pairDrill || []} mode={mode} font={font} onClose={() => setPairDrill(null)} onFinish={() => { logActivity({ drills: 1 }); setPairDrill(null); }} />
@@ -9240,6 +9394,75 @@ function ClassChoice({ onPick, picked, correct, disabled }) {
   );
 }
 
+/**
+ * The contrast on a miss screen (audit item 1): the tell, then two quick questions, the missed card
+ * and then its partner, tiles swapped. Keys 1–3 pick. `onDone(right)` once both are answered.
+ */
+function ContrastCheck({ c, item, font, onDone }) {
+  const [rounds] = useState(() => contrastRounds(c, item));
+  const [step, setStep] = useState(0);
+  const [pick, setPick] = useState(null);
+  const right = useRef(0);
+  const boxRef = useRef(null);
+  const round = rounds[Math.min(step, rounds.length - 1)];
+  const done = step >= rounds.length;
+  const choose = (o) => {
+    if (pick || done) return;
+    const ok = o.id === round.target.id;
+    if (ok) right.current += 1;
+    haptic(ok ? "ok" : "bad");
+    setPick(o.id);
+    getAudio().speakHumanVoice(round.target.ttsTh);
+  };
+  // A moment to see the answer, longer after a miss; then the next question, or done.
+  useEffect(() => {
+    if (!pick) return undefined;
+    const t = setTimeout(() => {
+      if (step + 1 >= rounds.length) { setStep(rounds.length); onDone(right.current); }
+      else { setStep(step + 1); setPick(null); }
+    }, pick === round.target.id ? 700 : 1500);
+    return () => clearTimeout(t);
+  }, [pick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (pick || done) return undefined;
+    const onKey = (e) => { const n = Number(e.key); if (n >= 1 && n <= round.options.length) { e.preventDefault(); choose(round.options[n - 1]); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [step, pick, done]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { boxRef.current?.scrollIntoView?.({ block: "end", behavior: "smooth" }); }, []);
+  const q = contrastPrompt(c, round.target);
+  const label = (o) => (c.field === "class" ? `${CLASSES[o.cls].name} class` : `${R(o.thRoman.split(" ·")[0])} · ${plainMeaning(o.meaning).split(" · ").pop()}`);
+  const long = c.set.some((o) => baseLen(o.th) > 3);
+  const size = round.options.length > 2 ? (long ? "text-2xl" : "text-4xl") : long ? "text-3xl" : "text-5xl";
+  return (
+    <div ref={boxRef} data-contrast={c.field} data-contrast-step={done ? "done" : step + 1} className="mt-3 rounded-2xl border border-amber-300/30 bg-amber-500/10 p-3 text-sm">
+      <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-amber-300">Tell them apart</div>
+      <p data-contrast-tell className="sk-script mt-1 text-slate-200"><ScriptRuns text={c.tell} font={font} /></p>
+      {done ? (
+        <p data-contrast-result className="mt-2 font-semibold text-slate-200">{right.current} of {rounds.length} right. {right.current === rounds.length ? "Both come back on their own days." : "They come back apart, an hour or more between them."}</p>
+      ) : (
+        <>
+          <p className="mt-3 text-center text-slate-300">{q.lead} <b className="text-white">{q.text}</b>{q.sub ? <span className="text-slate-400"> · {q.sub}</span> : null}<span className="ml-1 text-xs text-slate-500">({step + 1} of {rounds.length})</span></p>
+          <div className={`mt-2 grid gap-2 ${round.options.length > 2 ? "grid-cols-3" : "grid-cols-2"}`}>
+            {round.options.map((o, i) => {
+              const isRight = o.id === round.target.id;
+              const state = !pick ? "border-white/15 bg-white/[0.04]" : isRight ? "border-emerald-400 bg-emerald-500/20" : o.id === pick ? "border-rose-400 bg-rose-500/20" : "border-white/10 opacity-50";
+              return (
+                <button key={o.id} type="button" data-contrast-opt={isRight ? "right" : "wrong"} onClick={() => choose(o)} className={`relative min-h-[64px] rounded-2xl border-2 px-2 py-2 text-center transition active:scale-95 ${state}`}>
+                  <span className="absolute left-1.5 top-0.5 text-[0.6875rem] text-slate-500">{i + 1}</span>
+                  <ResultMark state={!pick ? null : isRight ? "right" : o.id === pick ? "wrong" : null} mine={o.id === pick} />
+                  <Glyph text={o.th} script="th" font={font} className={`${size} leading-[1.5] text-white`} />
+                  {pick && <div className="text-[0.75rem] text-slate-300">{label(o)}</div>}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnswer, fontFor, order = shuffle, practice = false, onEarMiss = null, stageOf = null, classRuleSeen = true, onClassRuleSeen = null, srsNow = null }) {
   // Stages when the reviews opened, for the "moved up" summary (GAM-6).
   const startStages = useRef({});
@@ -9257,6 +9480,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const [tonePicks, setTonePicks] = useState([]);
   const [dirs, setDirs] = useState({});
   const [spell, setSpell] = useState(null); // { options, pick }
+  const [contrast, setContrast] = useState(null); // { c, done } after a miss on another card's answer (audit item 1)
   const [score, setScore] = useState({ right: 0, wrong: 0 });
   const inputRef = useRef(null);
   const pending = useRef(null);
@@ -9304,6 +9528,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
       setPick(null);
       setTonePicks([]);
       setTypoUsed(false);
+      setContrast(null);
       setScore({ right: 0, wrong: 0 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -9321,7 +9546,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     if (!open || phase !== "result") return;
     nextRef.current?.focus({ preventScroll: true });
     actionsRef.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
-  }, [open, idx, phase]);
+  }, [open, idx, phase, contrast?.done]);
 
   // Reverse reviews: hear the word, see its reading and meaning, pick the spelling.
   useEffect(() => {
@@ -9398,9 +9623,14 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     const firstPick = Array.isArray(picked) ? picked[0] : picked;
     const why = kind === "tone" && sOk === false && firstPick !== item.tone?.[0] ? toneMissCode(item, firstPick) : undefined;
     const as = rOk ? undefined : typedAs(item, input, mode)?.id;
+    const mt = two && !mOk && meaningInput.trim() ? meaningInput.trim() : undefined;
+    const mw = mt && mode !== "lo" ? meaningAs(item, mt)?.id : undefined;
     pending.current = only
       ? { id: item.id, ok, parts: { second: sOk, kind, only: "second", ms: Date.now() - shownAt.current, p: picked, why } }
-      : { id: item.id, ok, parts: { read: recall, second: sOk, kind, ...(two ? { reading: rOk, meaning: !!mOk } : {}), ...(two && !mOk && meaningInput.trim() ? { mt: meaningInput.trim() } : {}), ms: answerMs.current ?? undefined, as, p: picked, why } };
+      : { id: item.id, ok, parts: { read: recall, second: sOk, kind, ...(two ? { reading: rOk, meaning: !!mOk } : {}), ...(mt ? { mt } : {}), ...(mw ? { mw } : {}), ms: answerMs.current ?? undefined, as, p: picked, why } };
+    // Another card's answer: a contrast to answer before Next (audit item 1).
+    const c = ok ? null : contrastFor(item, { as: only ? null : as, mt: two && mOk === false && !only ? mt ?? "" : null, mw, kind: sOk === false ? kind : null, pick: sOk === false ? firstPick : null, srs: srsNow || {}, mode });
+    setContrast(c ? { c, done: false } : null);
     setPhase("result");
     speak();
   };
@@ -9434,12 +9664,13 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     setPick(null);
     setTonePicks([]);
     setTypoUsed(false);
+    setContrast(null);
     setIdx(idx + 1);
   };
 
   const submit = (e) => {
     e.preventDefault();
-    if (phase === "result") return next();
+    if (phase === "result") return contrast && !contrast.done ? undefined : next();
     if (phase === "meaning") {
       if (!meaningInput.trim()) return undefined;
       const mOk = meaningMatch(item, meaningInput);
@@ -9531,6 +9762,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     setReadOk(rOk);
     if (two) setMeaningOk(mOk);
     setTypoUsed(true);
+    setContrast(null);
     haptic("ok");
   };
   const missLabel = (() => {
@@ -9772,7 +10004,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
                 return <SignFamilies item={item} other={other || signFoil(item, mode)} mode={mode} font={font} mine={!!other} />;
               })()}
               {meaningNote && <p className="sk-script text-rose-200"><ScriptRuns text={meaningNote} /></p>}
-              {meaningMissed && mode !== "lo" && (() => { const trap = meaningTrap(item, srsNow || {}); return trap ? <p data-meaning-trap className="sk-script rounded-xl border border-amber-300/30 bg-amber-500/10 px-3 py-2 text-slate-200"><ScriptRuns text={trap} /></p> : null; })()}
+              {meaningMissed && mode !== "lo" && contrast?.c.field !== "meaning" && (() => { const trap = meaningTrap(item, srsNow || {}); return trap ? <p data-meaning-trap className="sk-script rounded-xl border border-amber-300/30 bg-amber-500/10 px-3 py-2 text-slate-200"><ScriptRuns text={trap} /></p> : null; })()}
               {secondNote && <p className="sk-script text-rose-200"><ScriptRuns text={secondNote} /></p>}
               {secondNote && thaiClass && <ClassRule item={item} font={font} />}
               <div className="text-slate-200">
@@ -9783,6 +10015,12 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
               {allOk && <p className="text-slate-400">{item.mnemonic}</p>}
               <AudioButtons ttsTh={item.ttsTh} ttsLo={item.ttsLo} loRaw={item.lo} tones={item.tone} mode={mode} compact />
             </div>
+          )}
+          {phase === "result" && contrast && (
+            <ContrastCheck key={`${idx}-${item.id}`} c={contrast.c} item={item} font={font} onDone={(right) => {
+              if (pending.current?.id === item.id) pending.current = { ...pending.current, parts: { ...pending.current.parts, cx: contrast.c.partner.id, cxo: right, cxf: contrast.c.field } };
+              setContrast((x) => (x ? { ...x, done: true } : x));
+            }} />
           )}
           {phase !== "second" && phase !== "slip" && (
             <div ref={actionsRef} className="mt-4 flex gap-2 scroll-mb-4" data-review-actions>
@@ -9796,8 +10034,8 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
                   I guessed<span className="block text-[0.625rem] font-normal text-slate-400">see it sooner</span>
                 </button>
               )}
-              <button ref={nextRef} type="submit" className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black active:scale-[0.99]">
-                {phase === "result" ? "Next" : "Check"}
+              <button ref={nextRef} type="submit" disabled={phase === "result" && !!contrast && !contrast.done} data-review-next className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black active:scale-[0.99] disabled:opacity-40">
+                {phase === "result" ? (contrast && !contrast.done ? "Answer the two above" : "Next") : "Check"}
               </button>
             </div>
           )}
@@ -20231,4 +20469,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { mixupPairs, mixupTell, MIXUP_TELLS, MIXUP_MIN, meaningParts, meaningTrap, waitingLetters, waitLabel, signHold, signFamily, signFoil, SIGN_HOLD_MIN, classWhy, letterNameTh, HIGH_SENTENCE, CLASS_MID_TH, diagnoseClass, reviewPartTracks, TRACE_SIZE, gradeDeck, applyTrial, applyReview, STAGE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { contrastFor, contrastRounds, contrastPrompt, meaningAs, swappedWord, meaningTell, consonantSound, twinsOf, twinHold, TWIN_GAP, lastSeen, mixupPairs, mixupTell, MIXUP_TELLS, MIXUP_MIN, meaningParts, meaningTrap, waitingLetters, waitLabel, signHold, signFamily, signFoil, SIGN_HOLD_MIN, classWhy, letterNameTh, HIGH_SENTENCE, CLASS_MID_TH, diagnoseClass, reviewPartTracks, TRACE_SIZE, gradeDeck, applyTrial, applyReview, STAGE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
