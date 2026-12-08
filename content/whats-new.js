@@ -1,5 +1,10 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.82.0", title: "Passed letters keep counting, and an honest forecast", points: [
+    "A letter that has reached Novice Monk now keeps counting toward the level test and toward new words after a slip. The slip still brings it back to the ladder for review; it just no longer sets the gate back. The course map says how many slipped and still count.",
+    "The level test forecast now uses how often you've got each card right over the last two weeks, at your usual hours on the days you usually study, instead of assuming every answer is right. It still shows the every-answer-right date beside it.",
+    "It also names the fastest win: the part that holds you back most, such as \"ข's class, 2 of 24 right lately\".",
+  ] },
   { v: "0.81.0", title: "Tell them apart", points: [
     "When your answer belongs to another card (ค typed as ถ, ◌ำ as โ◌ะ, a tone mark as a vowel, ดีใจ as ใจ's \"heart\"), the miss screen now shows the two side by side with what tells them apart, then asks which is which twice, the tiles swapped. Next opens once you've answered both.",
     "A class miss on a letter that shares its sound with one you know gets the same: ข picked as Low meets ค. Both say kh; ขอ rises, so ข is High.",

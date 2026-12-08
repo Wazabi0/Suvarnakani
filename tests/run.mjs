@@ -3538,6 +3538,58 @@ for (const mode of ["th", "lo"]) {
   eq(T.countPairs(log).map((p) => p.n), [2], "a meaning typed as another word's counts as a mix-up, from the log already kept");
 }
 
+// Audit item 2 (0.82): a letter counts for the gate once it has passed Novice Monk.
+{
+  const course = T.courseItems("th");
+  const l2 = course.filter((i) => i.level === 2 && i.tier === "glyph");
+  const now = Date.UTC(2026, 11, 8, 12);
+  const monk = { stage: 2, ladder: null, grad: true, next: now + 864e5 };
+  const slipped = { stage: 1, ladder: 1, grad: true, next: now + 3600e3 };
+  check(T.passedCard(monk) && T.passedCard(slipped) && !T.passedCard({ stage: 1, ladder: 3 }) && !T.passedCard(null), "passed: at Novice Monk now, or climbed off the ladder before a slip");
+  const srs = Object.fromEntries(l2.slice(0, 9).map((i, k) => [i.id, k < 8 ? monk : slipped]));
+  const chain = T.unlockChain(srs, "th");
+  const g = T.levelGoal(2, course, srs, chain);
+  eq([g.done, g.slipped], [9, 1], "a slipped letter still counts toward the level test, and is told apart");
+  const ho = course.find((i) => i.id === "g-ho-nokhuuk");
+  check(T.unlockChain({ [ho.id]: slipped }, "th").mastered.has("ฮ"), "...and toward word unlocks");
+  const eta = T.guardianEta(2, course, { ...srs }, chain, { now });
+  check(eta && eta.at > now, "the guardian estimate still waits for the letters not yet passed");
+}
+
+// Audit item 3 (0.82): the forecast runs on your accuracy and names the fastest win.
+{
+  const course = T.courseItems("th");
+  const l2 = course.filter((i) => i.level === 2 && i.tier === "glyph");
+  const now = new Date(2026, 11, 8, 12).getTime();
+  const D = 864e5;
+  const srs = Object.fromEntries(l2.map((i) => [i.id, { stage: 1, ladder: 2, next: now + 3600e3, stats: { read: [9, 10], second: [9, 10] } }]));
+  const chain = T.unlockChain(srs, "th");
+  const good = new Map(l2.map((i) => [i.id, { read: [20, 20], second: [20, 20] }]));
+  const fcGood = T.gateForecast(2, course, srs, chain, { now, acc: good, seed: 3 });
+  check(fcGood && Number.isFinite(fcGood.at) && fcGood.share === 1 && fcGood.at - now < 5 * D, `all right lately: the test within days (${(fcGood.at - now) / D} d)`);
+  check(fcGood.at >= fcGood.earliest - 60e3, "never sooner than the every-answer-right estimate");
+  const kho = l2.find((i) => i.id === "g-kho");
+  const weak = new Map(good); l2.slice(0, 6).forEach((i) => weak.set(i.id, { read: [4, 10], second: [2, 10] }));
+  weak.set(kho.id, { read: [23, 23], second: [2, 19] });
+  const fcWeak = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
+  check(fcWeak.at > fcGood.at + 7 * D, "misses push the forecast out");
+  eq([fcWeak.blocker?.item.id, fcWeak.blocker?.part, fcWeak.blocker?.r, fcWeak.blocker?.n], [kho.id, "class", 2, 19], "the fastest win is the weakest part: ข's class, 2 of 19");
+  check(/^Your level test: likely around .* at your recent accuracy.*Fastest win: ข's class, 2 of 19 right lately\.$/.test(T.forecastLine(fcWeak, now)), `the line says it plainly (${T.forecastLine(fcWeak, now)})`);
+  eq(T.forecastLine({ at: Infinity, blocker: null }, now), "Not likely within 4 months at your recent accuracy.", "and says so when it's out of reach");
+  eq(T.gateForecast(2, course, Object.fromEntries(l2.map((i) => [i.id, { stage: 2, grad: true }])), chain, { now }), null, "no forecast once the gate is met");
+  const again = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
+  eq(again.at, fcWeak.at, "the same hour gives the same forecast");
+  // Sittings: your usual hours on the days you study; a miss's 10-minute return fits once.
+  const sit = T.sittingClock(now, [19], 1, () => 0);
+  const at19 = new Date(2026, 11, 8, 19).getTime();
+  eq([sit(at19 + 5 * 60e3), sit(at19 + 25 * 60e3)], [at19 + 5 * 60e3, at19 + D], "inside a sitting at once; after it, the next day's");
+  eq(T.sittingClock(now, [], 1, () => 0)(now + 5), now + 5, "no usual hours yet: on time");
+  const log = Object.fromEntries(Array.from({ length: 7 }, (_, k) => [T.todayKey(now - (k + 1) * D), { reviews: 3 }]));
+  eq(T.studyRate(log, now), 0.5, "studied 7 of the last 14 days");
+  const rec = T.countRecent([{ t: now, id: "a", track: "read", g: 3 }, { t: now, id: "a", track: "read", g: 1 }, { t: now, id: "a", track: "second", g: 2 }, { t: now, id: "a", track: "read", g: 3, sc: "lo" }, { t: 0, id: "a", track: "read", g: 3 }], now - D);
+  eq(rec.get("a"), { read: [1, 2], second: [1, 1] }, "recent accuracy counts the last two weeks of Thai answers");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.
