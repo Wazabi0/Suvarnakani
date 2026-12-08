@@ -16,7 +16,7 @@ export const WHATS_NEW = [
     "When your answer belongs to another card (ค typed as ถ, ◌ำ as โ◌ะ, a tone mark as a vowel, ดีใจ as ใจ's \"heart\"), the miss screen now shows the two side by side with what tells them apart, then asks which is which twice, the tiles swapped. Next opens once you've answered both.",
     "A class miss on a letter that shares its sound with one you know gets the same: ข picked as Low meets ค. Both say kh; ขอ rises, so ข is High.",
     "Words that join the other way round come as three: ใจ heart, ดีใจ glad, ใจดี kind.",
-    "Cards you keep mixing up are never in the same review round. The one you saw longer ago comes first; its twin waits at least an hour, so one answer can't prompt the other.",
+    "Cards you keep mixing up are never back to back in a review round. Words you mix up, like ใจ and ดีใจ, are never in the same round: the one you saw longer ago comes first and its twin waits at least an hour, so one answer can't prompt the other.",
   ] },
   { v: "0.80.0", title: "Mix-ups and meanings that explain themselves", points: [
     "Mix-ups: when you've confused the same two cards twice or more this month (ค and ถ, ช and ข …), the day's plan gets a 2-minute step that names them and drills them side by side, saying what tells each pair apart, such as ช's hook on the right shoulder. Practice only: it changes nothing in your reviews.",

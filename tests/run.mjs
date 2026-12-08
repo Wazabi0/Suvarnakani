@@ -3536,6 +3536,16 @@ for (const mode of ["th", "lo"]) {
   eq(T.twinHold([glad, jai], srs, new Map([[T.pairKey(jai.id, glad.id), 1]]), now).queue.length, 2, "one slip doesn't make twins");
   const log = [{ t: now - 5 * H, id: glad.id, track: "read", g: 1, mt: "heart", sc: "th" }, { t: now - 4 * H, id: glad.id, track: "read", g: 1, mt: "mind", sc: "th" }, { t: now - 3 * H, id: glad.id, track: "read", g: 1, mt: "giid", sc: "th" }];
   eq(T.countPairs(log).map((p) => p.n), [2], "a meaning typed as another word's counts as a mix-up, from the log already kept");
+  // Letters are spaced in the round, not held: they gate new words.
+  const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
+  const [kho, tho, ko, so] = ["ค", "ถ", "ก", "ส"].map(g);
+  const lsrs = Object.fromEntries([kho, tho, ko, so].map((i) => [i.id, seen(now - 30 * H)]));
+  const lp = new Map([[T.pairKey(kho.id, tho.id), 6]]);
+  eq(T.twinHold([kho, tho, ko], lsrs, lp, now).queue.length, 3, "letter twins are both in the round");
+  const twins = T.twinsOf(lp, lsrs);
+  const spaced = T.spaceTwins([ko, kho, tho, so], twins).map((i) => i.th);
+  check(Math.abs(spaced.indexOf("ค") - spaced.indexOf("ถ")) > 1, `...never back to back (${spaced.join(" ")})`);
+  eq(T.spaceTwins([kho, tho], twins).map((i) => i.th), ["ค", "ถ"], "with nothing to put between them, the order stays");
 }
 
 // Audit item 2 (0.82): a letter counts for the gate once it has passed Novice Monk.

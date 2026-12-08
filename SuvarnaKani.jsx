@@ -1586,6 +1586,7 @@ async function loadRecentAccuracy(now = Date.now()) {
   recentAcc.clear();
   m.forEach((v, k) => recentAcc.set(k, v));
   recentAccVersion += 1;
+  logLoaded();
   return m;
 }
 /** A seeded random source, so the forecast holds still between renders. */
@@ -3009,7 +3010,20 @@ async function loadPersonalPairs(now = Date.now()) {
   const list = countPairs(await readReviews(since), since);
   personalPairs.clear();
   list.forEach(({ a, b, n }) => personalPairs.set(pairKey(a, b), n));
+  logLoaded();
   return list;
+}
+/*
+ * The review log's counts (personalPairs, recentAcc) load after the first paint. Screens that plan
+ * with them (Mix-ups, twins kept apart, the forecast) listen here, so they don't wait for the next
+ * answer to notice (0.83).
+ */
+const logListeners = new Set();
+function logLoaded() { logListeners.forEach((fn) => fn()); }
+function useLogLoaded() {
+  const [ver, setVer] = useState(0);
+  useEffect(() => { const fn = () => setVer((v) => v + 1); logListeners.add(fn); return () => logListeners.delete(fn); }, []);
+  return ver;
 }
 
 /**
@@ -5802,27 +5816,32 @@ function contrastPrompt(c, target) {
 /*
  * Twins kept apart (audit item 7, 0.81). ใจ and ดีใจ were reviewed within 3 minutes of each other on
  * all 22 days both came up, and their meanings kept swapping. Cards you mix up (two or more mix-ups in
- * 30 days, both started) are never in the same review round: the one seen longer ago goes first, and
- * its twin waits until an hour after it.
+ * 30 days, both started) are never back to back in a review round (reviewOrder). Words go further:
+ * they are never in the same round. The one seen longer ago goes first, and its twin waits until an
+ * hour after it. Letters aren't held back: on Josh's save that would hold ค ◌่ ◌้ ◌า for a sitting,
+ * and those are the letters new words wait for; their misses get the contrast instead.
  */
 const TWIN_GAP = HOUR;
 /** When a card was last answered, on any track. */
 const lastSeen = (s) => Math.max(0, ...Object.values(s?.fsrs || {}).map((t) => t?.last || 0));
-/** Each started card's twins: id → [ids]. */
-function twinsOf(pairs, srs = {}, min = MIXUP_MIN) {
+/** Each started card's twins: id → [ids]. `words` keeps only pairs of two words. */
+function twinsOf(pairs, srs = {}, min = MIXUP_MIN, { words = false } = {}) {
   const out = new Map();
+  const byId = itemIndex().byId;
+  const isWord = (id) => { const it = byId.get(id); return !!it && it.tier !== "glyph"; };
   [...pairs].forEach(([k, n]) => {
     if (n < min) return;
     const [a, b] = k.split("|");
     if (!((srs[a]?.stage || 0) >= STAGE.SEED && (srs[b]?.stage || 0) >= STAGE.SEED)) return;
+    if (words && !(isWord(a) && isWord(b))) return;
     out.set(a, [...(out.get(a) || []), b]);
     out.set(b, [...(out.get(b) || []), a]);
   });
   return out;
 }
-/** Due cards, minus a twin that must wait: { queue, held: [{ id, until }] }. Order is kept. */
+/** Due cards, minus a word twin that must wait: { queue, held: [{ id, until }] }. Order is kept. */
 function twinHold(queue, srs = {}, pairs = personalPairs, now = Date.now()) {
-  const twins = twinsOf(pairs, srs);
+  const twins = twinsOf(pairs, srs, MIXUP_MIN, { words: true });
   if (!twins.size) return { queue, held: [] };
   const kept = new Set();
   const held = [];
@@ -6215,10 +6234,11 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const waitOpen = (i) => unlockedLevels.has(i.level) && stageOf(i.id) === STAGE.LOCKED && boxOpen(i) && (!i.garden || garden.includes(i.garden));
   const waitingCount = useMemo(() => course.filter((i) => waitOpen(i) && !chain.ready(i)).length, [course, unlockedLevels, chain, garden, boxes]); // eslint-disable-line react-hooks/exhaustive-deps
   const waitCards = useMemo(() => (sandbox ? [] : waitingLetters(course, chain, waitOpen, mode)), [course, unlockedLevels, chain, garden, boxes, mode, sandbox]); // eslint-disable-line react-hooks/exhaustive-deps
+  const logVer = useLogLoaded();
   const missionRec = drills.missions?.[missionWeek] || null;
   // While lessons wait on letters, the weakest part of a waiting letter (audit item 6).
   const blockedNow = !sandbox && mode !== "lo" && !lessonQueue.length && waitCards.length > 0;
-  const blocker = useMemo(() => (blockedNow ? gateBlocker(waitCards.map((w) => w.card), srs) : null), [blockedNow, waitCards, srs, recentAccVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blocker = useMemo(() => (blockedNow ? gateBlocker(waitCards.map((w) => w.card), srs) : null), [blockedNow, waitCards, srs, recentAccVersion, logVer]); // eslint-disable-line react-hooks/exhaustive-deps
   const missionArgs = { week: missionWeek, log, shares: drills.shares || [], saved: decoderSaved, srs };
   const mission = useMemo(() => {
     if (mode === "lo") return null;
@@ -6245,7 +6265,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const dueHold = useMemo(
     // Test mode opens levels but never brings a card due early, so the schedule stays real (IA-7).
     () => twinHold(course.filter((i) => { const s = srs[i.id]; return s && s.stage >= STAGE.SEED && s.stage < STAGE.NIRVANA && s.next <= (prefs.vacation?.since ?? now); }), srs, personalPairs, now),
-    [srs, now, course, prefs.vacation]
+    [srs, now, course, prefs.vacation, logVer]
   );
   const reviewQueue = dueHold.queue;
   const reviewDirections = useMemo(() => Object.fromEntries(reviewQueue.map((i) => [i.id, reviewDirection(srs[i.id], i, prefs.hearIt !== false)])), [reviewQueue]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -6464,7 +6484,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const streetOpen = unlockedLevels.has(STREET_LEVEL);
   // Worked out when its inputs change, not on every render and 30-second tick (PRF-3).
   const practiceToday = useMemo(() => todayPractice({ srs, mode, bridgeSched, log, sandbox, streetOpen, ear, storyOpen, prefer: preferPractice, album: drills.album || {} }), [srs, mode, bridgeSched, log, sandbox, streetOpen, ear, storyOpen, preferPractice, drills.album]);
-  const mixupsToday = useMemo(() => (sandbox ? [] : mixupPairs(personalPairs, course, srs, 2, blockedNow ? new Set(waitCards.map((w) => w.card.id)) : null)), [srs, course, sandbox, blockedNow, waitCards]);
+  const mixupsToday = useMemo(() => (sandbox ? [] : mixupPairs(personalPairs, course, srs, 2, blockedNow ? new Set(waitCards.map((w) => w.card.id)) : null)), [srs, course, sandbox, blockedNow, waitCards, logVer]);
   const plan = planToday({
     pinned: pin,
     srs,
@@ -6551,7 +6571,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const fcLevel = currentLvl && readyTrial !== currentLvl.n && nextLvl && !unlockedLevels.has(nextLvl.n) ? currentLvl.n : null;
   const hourKey = Math.floor(now / HOUR);
   const gateFc = useMemo(() => (fcLevel && mode !== "lo" && !sandbox ? gateForecast(fcLevel, course, srs, chain, { now, hours: reviewHours, perDay: lessonBase(dailyMinutes), seed: hourKey, studyRate: studyRate(log, now) }) : null),
-    [fcLevel, mode, sandbox, course, srs, chain, hourKey, recentAccVersion, dailyMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
+    [fcLevel, mode, sandbox, course, srs, chain, hourKey, recentAccVersion, logVer, dailyMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
   const gateLine = (n) => (n === fcLevel && gateFc ? forecastLine(gateFc, now) : etaLine(etaFor(n), now));
   const currentEta = fcLevel ? gateLine(fcLevel) : null;
   // The next tool to open, so the home screen always says what's coming (D3).
@@ -9191,10 +9211,25 @@ function ExampleLines({ item, mode, srs = {} }) {
   );
 }
 
-/** Shuffle, but items you missed in the last day and leeches go first (each group shuffled). */
-function reviewOrder(queue, srs, now = Date.now()) {
+/** Shuffle, but items you missed in the last day and leeches go first (each group shuffled). Twins never back to back. */
+function reviewOrder(queue, srs, now = Date.now(), pairs = personalPairs) {
   const first = (i) => { const s = srs[i.id]; return !!s && ((s.lastMiss && now - s.lastMiss < DAY) || isLeech(s)); };
-  return [...shuffle(queue.filter(first)), ...shuffle(queue.filter((i) => !first(i)))];
+  return spaceTwins([...shuffle(queue.filter(first)), ...shuffle(queue.filter((i) => !first(i)))], twinsOf(pairs, srs));
+}
+/** Move a card that follows its twin to the next place where it doesn't (audit item 7). */
+function spaceTwins(list, twins) {
+  if (!twins.size) return list;
+  const out = [...list];
+  const clash = (a, b) => !!a && !!b && (twins.get(a.id) || []).includes(b.id);
+  for (let i = 1; i < out.length; i += 1) {
+    if (!clash(out[i - 1], out[i])) continue;
+    for (let j = i + 1; j < out.length; j += 1) {
+      const x = out[j], y = out[i];
+      const next = j === i + 1;
+      if (!clash(out[i - 1], x) && !clash(x, next ? y : out[i + 1]) && !clash(next ? x : out[j - 1], y) && !clash(y, out[j + 1])) { out[i] = x; out[j] = y; break; }
+    }
+  }
+  return out;
 }
 
 /**
@@ -20735,4 +20770,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { decodeNucleus, ALWAYS_LIVE, markSyllable, blockerMission, blockerMissionOf, BLOCKER_MISSION_N, studyRate, sittingClock, SITTING_MS, passedCard, gateForecast, forecastLine, simulatePass, cardAccuracy, gateBlocker, countRecent, noteRecent, recentAcc, seededRandom, FORECAST_DAYS, contrastFor, contrastRounds, contrastPrompt, meaningAs, swappedWord, meaningTell, consonantSound, twinsOf, twinHold, TWIN_GAP, lastSeen, mixupPairs, mixupTell, MIXUP_TELLS, MIXUP_MIN, meaningParts, meaningTrap, waitingLetters, waitLabel, signHold, signFamily, signFoil, SIGN_HOLD_MIN, classWhy, letterNameTh, HIGH_SENTENCE, CLASS_MID_TH, diagnoseClass, reviewPartTracks, TRACE_SIZE, gradeDeck, applyTrial, applyReview, STAGE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { spaceTwins, decodeNucleus, ALWAYS_LIVE, markSyllable, blockerMission, blockerMissionOf, BLOCKER_MISSION_N, studyRate, sittingClock, SITTING_MS, passedCard, gateForecast, forecastLine, simulatePass, cardAccuracy, gateBlocker, countRecent, noteRecent, recentAcc, seededRandom, FORECAST_DAYS, contrastFor, contrastRounds, contrastPrompt, meaningAs, swappedWord, meaningTell, consonantSound, twinsOf, twinHold, TWIN_GAP, lastSeen, mixupPairs, mixupTell, MIXUP_TELLS, MIXUP_MIN, meaningParts, meaningTrap, waitingLetters, waitLabel, signHold, signFamily, signFoil, SIGN_HOLD_MIN, classWhy, letterNameTh, HIGH_SENTENCE, CLASS_MID_TH, diagnoseClass, reviewPartTracks, TRACE_SIZE, gradeDeck, applyTrial, applyReview, STAGE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
