@@ -3590,6 +3590,65 @@ for (const mode of ["th", "lo"]) {
   eq(rec.get("a"), { read: [1, 2], second: [1, 1] }, "recent accuracy counts the last two weeks of Thai answers");
 }
 
+// Audit item 4 (0.83): length only where it changes a tone; a tone mark's tone on a real syllable.
+{
+  let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const course = T.courseItems("th");
+  const g = (id) => course.find((i) => i.id === id);
+  ["vw-am", "vw-ai-malai", "vw-ai-muan", "vw-ao"].forEach((id) => eq(T.secondPrompt(g(id)), null, `${g(id).th} is always live: no length question`));
+  eq(T.secondPrompt(g("vw-aa")), "length", "◌า still asks long or short");
+  const now = Date.UTC(2026, 11, 8, 12);
+  const old = { "vw-am": { stage: 1, ladder: 1, part: "second", next: now - 1, fsrs: { read: { S: 1, D: 5, last: now - 864e5 }, second: { S: 0.2, D: 8, last: now - 864e5 } } } };
+  const after = T.applyReview(old, "vw-am", { read: true }, { now }).srs["vw-am"];
+  check(!after.fsrs.second && !after.part && after.ladder === 2, "◌ำ's old length track and pending part go at its next answer, and it climbs");
+  const ek = T.markSyllable(g("mk-ek")), tho = T.markSyllable(g("mk-tho"));
+  eq([ek.th, tho.th, ek.word], ["ป่า", "ป้า", "forest"], "the marks' tone is asked on ป่า and ป้า, real words");
+  eq(T.readThai(ek.th)[0].tone, g("mk-ek").tone[0], "ป่า's tone is mai ek's answer");
+  eq(T.readThai(tho.th)[0].tone, g("mk-tho").tone[0], "ป้า's tone is mai tho's answer");
+  const vow = T.passportQuestions("vowels", { "vw-am": { stage: 1 }, "vw-aa": { stage: 1 }, "vw-i": { stage: 1 }, "vw-ii": { stage: 1 }, "vw-ai-malai": { stage: 1 } }, false, rnd);
+  check(vow.length && vow.every((q) => (q.steps.length === 1) === !!T.ALWAYS_LIVE[q.id]), "the vowels passport skips long or short for the always-live ones");
+}
+
+// Audit item 5 (0.83): Sound it out reads real words you haven't learned, and no made-up ใ.
+{
+  let seed = 13; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const g = (th) => T.CURRICULUM.find((i) => i.th === th && i.tier === "glyph").id;
+  const letters = [..."กดตบปมนหขคช"].map(g);
+  const srs = Object.fromEntries([...letters, "vw-aa", "vw-i", "vw-ii", "vw-ai-malai", "vw-ai-muan", "mk-ek", "mk-tho"].map((id) => [id, { stage: 1 }]));
+  const words = T.courseItems("th").filter((i) => i.tier !== "glyph");
+  const maa = words.find((i) => i.th === "มา");
+  srs[maa.id] = { stage: 1 };
+  const kit = T.decodeKit(srs, false);
+  check(kit.words.length >= 10 && kit.words.every((w) => !srs[w.id]), `real words you haven't started (${kit.words.length})`);
+  check(!kit.words.some((w) => w.th === "มา"), "a started word isn't one (it's in the sprint)");
+  check(kit.words.some((w) => w.th === "ไม่") && kit.words.some((w) => w.th === "หมา"), "ไม่ and หมา are");
+  check(kit.words.every((w) => kit.nuclei.has(T.decodeNucleus(w.thRoman.split(" ·")[0]))), "each with a vowel sound you've met");
+  const round = Array.from({ length: 30 }, () => T.decodeRound(kit, 15, rnd)).flat();
+  check(round.filter((x) => x.unseen).length > round.length / 5, "a good share of each round is unseen real words");
+  check(!round.some((x) => !x.unseen && x.text.includes("ใ")), "no made-up syllable uses ใ");
+  eq(T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 12, decode: true }).planned.find((st) => st.id === "decode")?.label, "Sound out 15 new syllables", "the step's promise now holds");
+}
+
+// Audit item 6 (0.83): while lessons are blocked, the day aims at the blockers.
+{
+  const course = T.courseItems("th");
+  const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
+  const base = { srs: {}, reviewCount: 3, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 15, decode: true, sprint: true };
+  const free = T.planToday(base).planned.map((st) => st.id);
+  const blocked = T.planToday({ ...base, wait: { cards: [{ label: "ข" }], words: 7, onClick: () => {} }, mixups: { label: "ค/ถ", onClick: () => {} } }).planned.map((st) => st.id);
+  check(free.includes("sprint") && !blocked.includes("sprint") && blocked.includes("mixups") && blocked.includes("wait"), `blocked: the sprint gives way to Mix-ups and Waiting letters (${blocked.join(",")})`);
+  check(T.planToday({ ...base, lessonQueue: [g("ก")], wait: { cards: [{ label: "ข" }], words: 7, onClick: () => {} } }).planned.some((st) => st.id === "sprint"), "with lessons to take, the sprint stays");
+  const [kho, tho, cho, khoh] = ["ค", "ถ", "ช", "ข"].map(g);
+  const srs = Object.fromEntries([kho, tho, cho, khoh].map((i) => [i.id, { stage: 1 }]));
+  const pairs = new Map([[T.pairKey(kho.id, tho.id), 6], [T.pairKey(cho.id, khoh.id), 2]]);
+  eq(T.mixupPairs(pairs, course, srs, 1, new Set([khoh.id])).map((p) => [p.a.th, p.b.th].sort().join("/")), ["ข/ช"], "Mix-ups takes a blocker's pair first");
+  const m = T.blockerMission(khoh, "class");
+  eq([m.id, m.track, m.n, m.text], [`blk:${khoh.id}:class`, "second", 5, "Get ข's class right 5 times in your reviews"], "the week's mission aims at the blocker");
+  eq(T.weekMission("2026-12-07", [], m.id)?.text, m.text, "and comes back from its id");
+  const prog = (right, base) => T.missionProgress(m, { week: "2026-12-07", srs: { [khoh.id]: { stats: { second: [right, 30] } } }, base });
+  eq([prog(4, 2), prog(9, 2).done, prog(2, null).n], [{ n: 2, done: false }, true, 0], "counted from the right answers since it began");
+}
+
 // Every screen renders (T1). The whole app is rendered to HTML in Node for each tab and tool,
 // in each course, with and without "unlock all", so a crash on one screen fails CI instead of
 // white-screening the phone. Effects don't run here; tests/smoke.cjs drives the built app in a browser.

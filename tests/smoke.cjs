@@ -105,6 +105,7 @@ async function session(browser, url, label, state, steps) {
           await page.waitForSelector('[data-review-family="mark"]', { timeout: 3000 });
           await page.fill("#review-input", "i");
           await page.keyboard.press("Enter");
+          if (!(await page.locator('[data-mark-syllable="ป่า"]').count())) problems.push(`${label}: the mark's tone isn't asked on ป่า`);
           await page.getByText("Low", { exact: true }).first().click();
           await page.waitForSelector('[data-sign-family-card="vowel"]', { timeout: 2000 });
         });

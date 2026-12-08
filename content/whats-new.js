@@ -1,5 +1,12 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.83.0", title: "Aimed at what holds you back", points: [
+    "◌ำ ไ◌ ใ◌ and เ◌า always end in a sound (m, i, w), so a syllable with one is always live and its length never changes the tone. Their lessons say so, and reviews no longer ask long or short for them.",
+    "A tone mark's tone is now asked on a real word, ป่า (forest) or ป้า (aunt), with its three pieces shown: ป Middle class, the mark, า long and live.",
+    "Sound it out now reads real words you haven't learned yet, spelt only with letters you know (ไม่, หมา, น้ำ, ได้ …), and shows what each one means after you answer. Words you've started stay in the sprint. Made-up syllables no longer use ใ, which only about 20 real words do.",
+    "While new words wait on letters, the day's sprint gives way to Mix-ups on those letters and the Waiting letters step, and the week's mission becomes the weakest of them, such as \"Get ข's class right 5 times\". A mission you've already started this week keeps going.",
+    "The tone-mark box no longer shows \"mai ek\" as its example, which was the answer for ◌่.",
+  ] },
   { v: "0.82.0", title: "Passed letters keep counting, and an honest forecast", points: [
     "A letter that has reached Novice Monk now keeps counting toward the level test and toward new words after a slip. The slip still brings it back to the ladder for review; it just no longer sets the gate back. The course map says how many slipped and still count.",
     "The level test forecast now uses how often you've got each card right over the last two weeks, at your usual hours on the days you usually study, instead of assuming every answer is right. It still shows the every-answer-right date beside it.",
