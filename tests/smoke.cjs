@@ -132,6 +132,30 @@ async function session(browser, url, label, state, steps) {
         });
       });
     }
+
+    // Recovery: a persistent class error gets free recall, schedules the delayed check, and does not change SRS.
+    {
+      const now = Date.now();
+      const card = { stage: 1, ladder: 2, next: now + 864e5, stats: { read: [12, 12], second: [1, 12] }, fsrs: { read: { S: 3, D: 5, last: now, lapses: 0 }, second: { S: .2, D: 9, last: now, lapses: 8 } } };
+      await session(browser, url, "recall recovery", { onboarded: true, tab: "today", mode: "th", seenVersion: VERSION, srs: { "g-kho": card }, dailyMinutes: 20 }, async (page, step, label) => {
+        await step("recovery teach", async () => {
+          await page.click("[data-start-recovery]", { timeout: 5000 });
+          await page.waitForSelector('[data-recovery-skill="class"][data-recovery-step="0"]');
+          await page.getByText("Hide explanation and recall").click();
+          await page.fill("[data-recovery-input]", "high");
+          await page.getByText("Check recall", { exact: true }).click();
+          await page.waitForSelector('[data-recovery-result="right"]');
+          await page.getByRole("button", { name: "Finish", exact: true }).click();
+        });
+        await step("recovery persisted", async () => {
+          await page.waitForTimeout(1200);
+          const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+          const rec = saved.drills?.recovery?.["g-kho|class"];
+          if (!rec || rec.step !== 1 || rec.done || rec.due < Date.now()) problems.push(label + ": delayed check was not persisted");
+          if (saved.srs["g-kho"].ladder !== card.ladder || saved.srs["g-kho"].next !== card.next || saved.srs["g-kho"].stats.second[1] !== 12) problems.push(label + ": recovery changed SRS");
+        });
+      });
+    }
     const broken = '{"onboarded":true,"srs":{"a":';
     await session(browser, url, "unreadable", broken, async (page, step, label) => {
       await step("rescue screen", async () => {

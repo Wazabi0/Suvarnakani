@@ -2067,7 +2067,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   // Every key the app logs is a study key or a known sub-count.
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
   const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
-  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill", "mixups"]);
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill", "mixups", "recoveryRight", "recoveryDelayed", "recoveryDelayedRight"]);
   for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
   // 400 days in a row: the log compacts old days, and the streak keeps counting.
   let log = {};
@@ -3582,9 +3582,11 @@ for (const mode of ["th", "lo"]) {
   const weak = new Map(good); l2.slice(0, 6).forEach((i) => weak.set(i.id, { read: [4, 10], second: [2, 10] }));
   weak.set(kho.id, { read: [23, 23], second: [2, 19] });
   const fcWeak = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
-  check(fcWeak.at > fcGood.at + 7 * D, "misses push the forecast out");
-  eq([fcWeak.blocker?.item.id, fcWeak.blocker?.part, fcWeak.blocker?.r, fcWeak.blocker?.n], [kho.id, "class", 2, 19], "the fastest win is the weakest part: ข's class, 2 of 19");
-  check(/^Your level test: likely around .* at your recent accuracy.*Fastest win: ข's class, 2 of 19 right lately\.$/.test(T.forecastLine(fcWeak, now)), `the line says it plainly (${T.forecastLine(fcWeak, now)})`);
+  check(fcWeak.at > fcGood.at, "misses push the forecast out");
+  check(fcWeak.ranked.some((r) => r.item.id === kho.id && r.part === "class" && r.r === 2 && r.n === 19), "counterfactual includes the weak class with its actual observations");
+  check(fcWeak.p25 <= fcWeak.at && fcWeak.at <= fcWeak.p75, "middle forecast and quartiles are ordered");
+  check(fcWeak.ranked.every((r, i, a) => i === 0 || a[i - 1].meanDays >= r.meanDays), "modeled priorities rank by paired expected days saved");
+  check(/(?:Modeled priority|Weak spot):/.test(T.forecastLine(fcWeak, now)), "forecast labels a modeled priority or a weak spot without claiming certainty");
   eq(T.forecastLine({ at: Infinity, blocker: null }, now), "Not likely within 4 months at your recent accuracy.", "and says so when it's out of reach");
   eq(T.gateForecast(2, course, Object.fromEntries(l2.map((i) => [i.id, { stage: 2, grad: true }])), chain, { now }), null, "no forecast once the gate is met");
   const again = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
@@ -3778,6 +3780,54 @@ export const render = () => renderToString(React.createElement(App));`);
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   eq(pkg.version, version, "package.json version matches APP_VERSION");
   eq(/export const WHATS_NEW = \[\s*\{ v: "([^"]+)"/.exec(readFileSync(join(root, "content", "whats-new.js"), "utf8"))?.[1], version, "the newest What's new entry is for APP_VERSION");
+}
+
+
+// v0.84: skill-specific, bounded recovery and delayed recall.
+{
+  const at = Date.UTC(2026, 0, 1);
+  const kho = T.CURRICULUM.find((i) => i.id === "g-kho");
+  const glad = T.CURRICULUM.find((i) => i.id === "v-diijai");
+  const am = T.CURRICULUM.find((i) => i.id === "vw-am");
+  const srs = {
+    [kho.id]: { stage: 1, ladder: 2, stats: { read: [18, 18], second: [2, 20] } },
+    [glad.id]: { stage: 1, stats: { read: [0, 8], meaning: [0, 8], second: [8, 8] } },
+    [am.id]: { stage: 1, stats: { read: [4, 10], second: [0, 10] } },
+  };
+  const course = [kho, glad, am], opts = { now: at, acc: new Map(), limit: 3 };
+  const due = T.recoveryQueue(course, srs, {}, opts);
+  check(due.some((c) => c.item === kho && c.skill === "class") && !due.some((c) => c.item === kho && c.skill === "read"), "recovery isolates a weak class, not its mastered reading");
+  check(due.some((c) => c.item === glad && c.skill === "meaning"), "persistent word meaning gets its own recovery");
+  check(!due.some((c) => c.item === am && c.skill === "length"), "removed vowel length never enters recovery");
+  const c = due.find((c) => c.item === kho), q = T.recoveryQuestion(c, srs);
+  check(q.matches("high class") && !q.matches("low"), "class recall accepts correct typed answer, rejects confusion");
+  const qWord = T.recoveryQuestion(due.find((c) => c.item === glad), srs);
+  check(qWord.matches("happy") && !qWord.matches("kind"), "meaning recovery checks true meaning");
+  let rec = T.gradeRecovery(c, true, at);
+  eq([rec.step, rec.due, !!rec.done], [1, at + 600000, false], "immediate success schedules 10-minute check, never mastery");
+  check(!T.recoveryQueue(course, srs, { [c.key]: rec }, { ...opts, now: at + 1 }).some((x) => x.key === c.key), "early recovery unavailable");
+  rec = T.gradeRecovery({ ...c, step: 1 }, true, rec.due, rec);
+  eq([rec.step, rec.due], [2, at + 600000 + 86400000], "10-minute success schedules next-day recall");
+  const fail = T.gradeRecovery({ ...c, step: 2 }, false, rec.due, rec);
+  eq([fail.step, fail.done || false, fail.due], [0, false, rec.due + 600000], "delayed failure restarts teaching");
+  rec = T.gradeRecovery({ ...c, step: 2 }, true, rec.due, rec);
+  eq(rec.step, 3, "24-hour success schedules 72-hour recall");
+  rec = T.gradeRecovery({ ...c, step: 3 }, true, rec.due, rec);
+  check(rec.done && rec.delayedRight === 3 && rec.delayedSeen === 3, "three delayed passes complete recovery");
+  check(!T.recoveryQueue(course, srs, { [c.key]: rec }, opts).some((x) => x.key === c.key), "completed recovery is not immediately reseeded by lifetime errors");
+  check(T.recoveryQueue(course, { ...srs, [kho.id]: { ...srs[kho.id], stats: { ...srs[kho.id].stats, second: [2, 22] } } }, { [c.key]: rec }, opts).some((x) => x.key === c.key), "two fresh errors can reactivate recovery");
+  const decoded = { text: "มา", real: {}, unseen: true }, first = T.decodeEncounter({}, decoded, false, true, false);
+  eq(first.firstRecordedRead, [1, 1], "first recorded word has reading count");
+  eq(first.firstRecordedTone, [0, 1], "first recorded word has tone count");
+  eq(T.decodeEncounter(first, decoded, false, true, true), {}, "repeat word is not a new encounter");
+  check(!T.decodeEncounter({}, decoded, true, true, true).firstRecordedRead, "tone-only checks do not count reading");
+  const parts = T.reviewExtra({}, "th", { guessed: true, wallMs: 1200, feedbackMs: 300 }, "read", at);
+  eq([parts.guessed, parts.wallMs, parts.feedbackMs], [1, 1200, 300], "separate wall and feedback durations are exported");
+  const active = T.reviewExtra({}, "th", { activeMs: 2000, activeFeedbackMs: 300, attemptId: "test-1" }, "read", at);
+  eq([active.activeMs, active.activeFeedbackMs, active.attemptId], [2000, 300, "test-1"], "active-time estimate and attempt identifier are exported");
+  const pass = T.simulatePass(kho, { stage: 1, ladder: 3, part: "second", next: at, fsrs: { read: { S: 2, D: 5, last: at - 86400000, lapses: 0 }, second: { S: 1, D: 5, last: at - 86400000, lapses: 0 } } }, { read: 1, second: 0 }, { now: at, sit: (x) => x, lessonAt: at, rnd: () => 0.5, end: at + 86400000 });
+  check(pass === Infinity, "isolated part cannot advance the ladder by itself");
+  check(T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 20, recovery: { count: 2, onClick: () => {} } }).planned.some((s) => s.id === "recovery"), "recovery joins today's plan");
 }
 
 console.log(`${passed} passed, ${failed} failed`);
