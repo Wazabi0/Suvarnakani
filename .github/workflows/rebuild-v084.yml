@@ -1,0 +1,33 @@
+# Temporary branch-only builder. Remove after committing the verified generated HTML.
+name: Rebuild v0.84 standalone
+on:
+  push:
+    branches: [chatgpt/v0.84-learning-recovery]
+    paths: [.github/workflows/rebuild-v084.yml]
+permissions:
+  contents: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: node scripts/check-build.mjs
+      - name: Export verified standalone as Git blob chunks
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const cp = require('node:child_process');
+          const data = fs.readFileSync('SuvarnaKani.html').toString('base64');
+          const sha = cp.execFileSync('git', ['hash-object', 'SuvarnaKani.html'], { encoding: 'utf8' }).trim();
+          const size = 4096;
+          console.log('SK84_META ' + sha + ' ' + data.length + ' ' + Math.ceil(data.length / size));
+          for (let n = 0; n < data.length; n += size) console.log('SK84_CHUNK ' + (n / size) + ' ' + data.slice(n, n + size));
+          NODE
