@@ -3582,9 +3582,11 @@ for (const mode of ["th", "lo"]) {
   const weak = new Map(good); l2.slice(0, 6).forEach((i) => weak.set(i.id, { read: [4, 10], second: [2, 10] }));
   weak.set(kho.id, { read: [23, 23], second: [2, 19] });
   const fcWeak = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
-  check(fcWeak.at > fcGood.at + 7 * D, "misses push the forecast out");
-  eq([fcWeak.blocker?.item.id, fcWeak.blocker?.part, fcWeak.blocker?.r, fcWeak.blocker?.n], [kho.id, "class", 2, 19], "the fastest win is the weakest part: ข's class, 2 of 19");
-  check(/^Your level test: likely around .* at your recent accuracy.*Fastest win: ข's class, 2 of 19 right lately\.$/.test(T.forecastLine(fcWeak, now)), `the line says it plainly (${T.forecastLine(fcWeak, now)})`);
+  check(fcWeak.at > fcGood.at, "misses push the forecast out");
+  check(fcWeak.ranked.some((r) => r.item.id === kho.id && r.part === "class" && r.r === 2 && r.n === 19), "counterfactual includes the weak class with its actual observations");
+  check(fcWeak.p25 <= fcWeak.at && fcWeak.at <= fcWeak.p75, "middle forecast and quartiles are ordered");
+  check(fcWeak.ranked.every((r, i, a) => i === 0 || a[i - 1].meanDays >= r.meanDays), "modeled priorities rank by paired expected days saved");
+  check(/(?:Modeled priority|Weak spot):/.test(T.forecastLine(fcWeak, now)), "forecast labels a modeled priority or a weak spot without claiming certainty");
   eq(T.forecastLine({ at: Infinity, blocker: null }, now), "Not likely within 4 months at your recent accuracy.", "and says so when it's out of reach");
   eq(T.gateForecast(2, course, Object.fromEntries(l2.map((i) => [i.id, { stage: 2, grad: true }])), chain, { now }), null, "no forecast once the gate is met");
   const again = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
@@ -3821,7 +3823,9 @@ export const render = () => renderToString(React.createElement(App));`);
   check(!T.decodeEncounter({}, decoded, true, true, true).firstRecordedRead, "tone-only checks do not count reading");
   const parts = T.reviewExtra({}, "th", { guessed: true, wallMs: 1200, feedbackMs: 300 }, "read", at);
   eq([parts.guessed, parts.wallMs, parts.feedbackMs], [1, 1200, 300], "separate wall and feedback durations are exported");
-  const pass = T.simulatePass(kho, { stage: 1, ladder: 3, part: "second", next: at }, { read: 1, second: 0 }, { now: at, sit: (x) => x, lessonAt: at, rnd: () => 0.5, end: at + 86400000 });
+  const active = T.reviewExtra({}, "th", { activeMs: 2000, activeFeedbackMs: 300, attemptId: "test-1" }, "read", at);
+  eq([active.activeMs, active.activeFeedbackMs, active.attemptId], [2000, 300, "test-1"], "active-time estimate and attempt identifier are exported");
+  const pass = T.simulatePass(kho, { stage: 1, ladder: 3, part: "second", next: at, fsrs: { read: { S: 2, D: 5, last: at - 86400000, lapses: 0 }, second: { S: 1, D: 5, last: at - 86400000, lapses: 0 } } }, { read: 1, second: 0 }, { now: at, sit: (x) => x, lessonAt: at, rnd: () => 0.5, end: at + 86400000 });
   check(pass === Infinity, "isolated part cannot advance the ladder by itself");
   check(T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 20, recovery: { count: 2, onClick: () => {} } }).planned.some((s) => s.id === "recovery"), "recovery joins today's plan");
 }

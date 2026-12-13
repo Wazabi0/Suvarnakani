@@ -1626,25 +1626,25 @@ function sittingClock(now, hours, studyRate, rnd, days = FORECAST_DAYS) {
 }
 /** One card's ladder walk to its pass, or Infinity past the horizon. `sit` is the run's sittingClock. */
 function simulatePass(item, s, p, { now, sit, lessonAt, rnd, end }) {
-  let r = s?.stage ? (s.ladder ?? LADDER_HOURS.length - 1) : 0;
-  let relearn = !!s?.relearn;
-  let part = secondPrompt(item) ? s?.part || null : null;
-  let t = s?.stage ? Math.max(s.next || now, now) : lessonAt + LADDER_HOURS[0] * HOUR;
-  const second = !!secondPrompt(item);
+  // Use the real scheduler on an isolated copy. No synthetic review changes the live save.
+  const kind = secondPrompt(item), partTracks = reviewPartTracks(item.id, kind);
+  let card = s?.stage ? { ...s, fsrs: { ...(s.fsrs || {}) } } : { stage: STAGE.SEED, ladder: 0, next: lessonAt + LADDER_HOURS[0] * HOUR };
+  if (ALWAYS_LIVE[item.id]) {
+    const { second: _gone, ...fsrs } = card.fsrs || {};
+    const { part: _part, ...rest } = card;
+    card = { ...rest, fsrs };
+  }
+  if (passedCard(card)) return now;
+  let t = Math.max(card.next || now, now);
   for (let guard = 0; guard < 4000; guard += 1) {
     const at = sit(t);
-    if (at > end) return Infinity;
-    if (part) {
-      // An isolated part clears on either outcome in scheduleItem; the rung stays put.
-      rnd(); part = null; relearn = false; t = at + LADDER_HOURS[r] * HOUR;
-      continue;
-    }
-    if (rnd() >= p.read) { r = Math.max(0, r - 1); relearn = true; t = at + RELEARN_MS; continue; }
-    if (second && rnd() >= p.second) { part = "second"; relearn = false; t = at + RELEARN_MS; continue; }
-    if (relearn) { relearn = false; t = at + LADDER_HOURS[r] * HOUR; continue; }
-    r += 1;
-    if (r >= LADDER_HOURS.length) return at;
-    t = at + LADDER_HOURS[r] * HOUR;
+    if (!Number.isFinite(at) || at > end) return Infinity;
+    const only = kind && card.part === "second" && !!card.fsrs?.second;
+    const ratings = only ? { second: rnd() < p.second ? 3 : 1 } : { read: rnd() < p.read ? 3 : 1, ...(kind ? { second: rnd() < p.second ? 3 : 1 } : {}) };
+    card = scheduleItem(card, ratings, at, { ladder: true, partTracks, only: !!only });
+    if (passedCard(card)) return at;
+    t = card.next;
+    if (!Number.isFinite(t) || t <= at) return Infinity;
   }
   return Infinity;
 }
@@ -1670,23 +1670,50 @@ function gateForecast(n, course, srs, chain, { now = Date.now(), hours = [], per
   const { key } = levelKey(n, course, chain);
   const g = levelGoal(n, course, srs, chain);
   if (!g.need || g.done >= g.need) return null;
-  const left = key.filter((i) => !passedCard(srs[i.id]));
-  const want = g.need - g.done;
-  const end = now + FORECAST_DAYS * DAY;
-  const rnd = seededRandom(seed);
-  const probs = new Map(left.map((i) => [i.id, cardAccuracy(i.id, srs, acc)]));
+  const left = key.filter((i) => !passedCard(srs[i.id])), want = g.need - g.done;
+  const end = now + FORECAST_DAYS * DAY, rnd = seededRandom(seed);
+  const probs = left.map((i) => cardAccuracy(i.id, srs, acc));
   let k = 0;
-  const lessonAt = new Map(left.map((i) => { if (srs[i.id]?.stage) return [i.id, now]; const day = Math.floor(k / Math.max(1, perDay)); k += 1; return [i.id, day ? snapToHours(now + day * DAY, hours) : now]; }));
-  const days = [];
-  for (let run = 0; run < runs; run += 1) {
+  const lessonAt = left.map((i) => { if (srs[i.id]?.stage) return now; const day = Math.floor(k / Math.max(1, perDay)); k += 1; return day ? snapToHours(now + day * DAY, hours) : now; });
+  const gateAt = (times) => [...times].sort((a, b) => a - b)[want - 1] ?? Infinity;
+  const results = [];
+  for (let run = 0; run < Math.max(1, runs); run += 1) {
     const sit = sittingClock(now, hours, studyRate, rnd);
-    const times = left.map((i) => simulatePass(i, srs[i.id], probs.get(i.id), { now, sit, lessonAt: lessonAt.get(i.id), rnd, end })).sort((a, b) => a - b);
-    days.push(times[want - 1] ?? Infinity);
+    // Keep each card's random stream independent; counterfactuals reuse the same study days and seeds.
+    const seeds = left.map(() => Math.floor(rnd() * 4294967296));
+    const times = left.map((i, j) => simulatePass(i, srs[i.id], probs[j], { now, sit, lessonAt: lessonAt[j], rnd: seededRandom(seeds[j]), end }));
+    results.push({ sit, seeds, times, at: gateAt(times) });
   }
-  days.sort((a, b) => a - b);
-  const at = days[Math.floor(days.length / 2)];
+  const days = results.map((r) => r.at).sort((a, b) => a - b);
+  const percentile = (a, q) => a[Math.min(a.length - 1, Math.floor(a.length * q))];
+  const at = percentile(days, .5), share = days.filter(Number.isFinite).length / days.length;
+  // Ask the model what changes when only one weak skill reaches 80%. Rank by paired
+  // days saved, capped at the horizon, not by the lowest observed accuracy.
+  const capped = (t) => Math.min(Number.isFinite(t) ? t : end + DAY, end + DAY);
+  const ranked = [];
+  left.forEach((item, j) => {
+    const p = probs[j];
+    const tracks = secondPrompt(item) ? ["read", "second"] : ["read"];
+    tracks.forEach((track) => {
+      const [r, n] = p.raw[track];
+      if (n < 3 || p[track] >= .8) return;
+      const improved = { ...p, [track]: .8 };
+      const scenario = results.map((run) => {
+        const times = run.times.slice();
+        times[j] = simulatePass(item, srs[item.id], improved, { now, sit: run.sit, lessonAt: lessonAt[j], rnd: seededRandom(run.seeds[j]), end });
+        return gateAt(times);
+      });
+      const meanDays = results.reduce((sum, run, z) => sum + (capped(run.at) - capped(scenario[z])) / DAY, 0) / results.length;
+      const mid = percentile([...scenario].sort((a, b) => a - b), .5);
+      const gainDays = Math.max(0, (capped(at) - capped(mid)) / DAY);
+      const chanceGain = scenario.filter(Number.isFinite).length / scenario.length - share;
+      ranked.push({ item, track, part: track === "second" ? secondPrompt(item) : item.mark ? "name" : item.sign ? "sound" : "reading", r, n, p: p[track], gainDays, meanDays, chanceGain });
+    });
+  });
+  ranked.sort((a, b) => b.meanDays - a.meanDays || b.gainDays - a.gainDays || b.chanceGain - a.chanceGain || a.p - b.p || a.item.id.localeCompare(b.item.id));
+  const winner = ranked.find((r) => r.meanDays > 0.1);
   const eta = guardianEta(n, course, srs, chain, { now, hours, perDay });
-  return { at, share: days.filter((d) => d < Infinity).length / days.length, earliest: eta?.at ?? null, lessons: eta?.lessons || 0, blocker: gateBlocker(left, srs, acc) };
+  return { at, share, p25: percentile(days, .25), p75: percentile(days, .75), earliest: eta?.at ?? null, lessons: eta?.lessons || 0, blocker: winner || gateBlocker(left, srs, acc), ranked, modeled: !!winner };
 }
 /** The share of the last 14 days with reviews, at least 0.3: how often the forecast's days are studied. */
 function studyRate(log = {}, now = Date.now()) {
@@ -1698,7 +1725,7 @@ const PART_NAMES = { class: "class", length: "vowel length", tone: "tone", readi
 function forecastLine(fc, now = Date.now()) {
   if (!fc) return null;
   const b = fc.blocker;
-  const win = b ? ` Fastest win: ${b.item.th}'s ${PART_NAMES[b.part] || b.part}, ${b.r} of ${b.n} right lately.` : "";
+  const win = b ? ` ${fc.modeled ? "Modeled priority" : "Weak spot"}: ${b.item.th}'s ${PART_NAMES[b.part] || b.part}, ${b.r} of ${b.n} right lately.` : "";
   if (!Number.isFinite(fc.at)) return `Not likely within 4 months at your recent accuracy.${win}`;
   const soonest = fc.earliest && etaText(fc.earliest, now) !== etaText(fc.at, now) ? ` (${etaText(fc.earliest, now)} if every answer is right)` : "";
   return `Your level test: likely around ${etaText(fc.at, now)} at your recent accuracy${soonest}.${win}`;
@@ -3112,6 +3139,9 @@ function reviewExtra(cur, sc, parts = {}, track, now = Date.now()) {
   if (parts.guessed) out.guessed = 1;
   if (Number.isFinite(parts.wallMs)) out.wallMs = Math.round(parts.wallMs);
   if (Number.isFinite(parts.feedbackMs)) out.feedbackMs = Math.round(parts.feedbackMs);
+  if (Number.isFinite(parts.activeMs)) out.activeMs = Math.round(parts.activeMs);
+  if (Number.isFinite(parts.activeFeedbackMs)) out.activeFeedbackMs = Math.round(parts.activeFeedbackMs);
+  if (parts.attemptId) out.attemptId = parts.attemptId;
   // The memory as it stood (S9): stability and days since the last answer on this track.
   const t = cur?.fsrs?.[track];
   if (t?.S && t.last) { out.S = Math.round(t.S * 100) / 100; out.e = Math.round(Math.max(0, (now - t.last) / DAY) * 100) / 100; }
@@ -6192,7 +6222,8 @@ function recoveryQueue(course, srs = {}, records = {}, { now = Date.now(), acc =
       }
       if (old?.done && misses < (old.missesAt || 0) + 2) continue;
       if (n < 4 || n - r < 3 || r / n > 0.6) continue;
-      const score = Math.min(12, waiting.get(item.id) || 0) * 3 + (1 - r / n) * 10 + Math.min(8, n - r) + (card.stage === STAGE.SEED ? 2 + (card.ladder || 0) : 0);
+      const persistentMeaning = skill === "meaning" && n >= 10 && r / n <= .25 ? 25 : 0;
+      const score = Math.min(12, waiting.get(item.id) || 0) * 3 + (1 - r / n) * 10 + Math.min(8, n - r) + (card.stage === STAGE.SEED ? 2 + (card.ladder || 0) : 0) + persistentMeaning;
       all.push({ key, item, skill, r, n, misses, step: 0, due: now, active: false, score });
     }
   }
@@ -6397,7 +6428,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     const stored = missionRec?.id ? weekMission(missionWeek, [], missionRec.id) : null;
     const aim = blocker ? blockerMission(blocker.item, blocker.part) : null;
     // Pause a sprint while lessons are blocked; its weekly log progress survives the switch.
-    if (aim && stored?.id === "sprint7" && !missionRec.done) return aim;
+    if (aim && stored?.id === "sprint7" && !missionRec.done && !missionProgress(stored, missionArgs).done) return aim;
     if (!aim && stored?.kind === "blocker" && !missionRec.done && missionRec.paused) {
       const paused = weekMission(missionWeek, [], missionRec.paused);
       if (paused) return paused;
@@ -6406,7 +6437,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     if (aim) return aim;
     const open = missionsOpen(srs, { sandbox, levels: unlockedLevels, sprint: sprintReady(srs, sandbox) });
     return weekMission(missionWeek, open, null);
-  }, [mode, srs, sandbox, unlockedLevels, missionWeek, missionRec?.id, blocker?.item.id, blocker?.part]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, srs, sandbox, unlockedLevels, missionWeek, missionRec?.id, missionRec?.done, missionRec?.paused, blocker?.item.id, blocker?.part, log, drills.shares, decoderSaved]); // eslint-disable-line react-hooks/exhaustive-deps
   const missionBase = mission?.kind === "blocker" ? (missionRec?.id === mission.id ? missionRec.base : srs[mission.card.id]?.stats?.[mission.track]?.[0] || 0) : undefined;
   const missionDone = useMemo(() => missionProgress(mission, { ...missionArgs, base: missionBase }), [mission, missionWeek, log, drills.shares, decoderSaved, srs, missionBase]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -6684,6 +6715,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     const order = reviewOrder(q, srs);
     if (mode !== "th" || !blockedNow) return order;
     const priority = new Map(waitCards.map((w) => [w.card.id, 10 + w.words + (srs[w.card.id]?.ladder || 0)]));
+    const best = gateFc?.modeled && gateFc.blocker?.item.id;
+    if (best) priority.set(best, (priority.get(best) || 0) + 50);
     return spaceTwins(order.sort((a, b) => (priority.get(b.id) || 0) - (priority.get(a.id) || 0)), twinsOf(personalPairs, srs));
   };
   // Welcome back (GAM-1): three or more days away with more than two days' reviews waiting.
@@ -6887,6 +6920,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
                       : `${course.filter((i) => i.level === currentLvl.n && stageOf(i.id) >= STAGE.MONK).length} of ${course.filter((i) => i.level === currentLvl.n).length} items learned.`}
                 </p>
                 {currentEta && <p className="mt-0.5 text-xs text-amber-200/90" data-guardian-eta>{currentEta}</p>}
+                {gateFc && <p data-guardian-range className="mt-1 text-xs text-slate-400">Model middle 50%: {Number.isFinite(gateFc.p25) ? etaText(gateFc.p25, now) : "over 4 months"} – {Number.isFinite(gateFc.p75) ? etaText(gateFc.p75, now) : "over 4 months"}. {Math.round(gateFc.share * 100)}% of runs pass within 4 months.{gateFc.modeled && gateFc.blocker.gainDays >= 1 ? " If that skill reaches 80%, median wait falls by about " + Math.round(gateFc.blocker.gainDays) + " days in the model." : ""}</p>}
               </div>
             </div>
             {/* UN2: no lessons left because new words wait on letters: say which. */}
@@ -9937,8 +9971,29 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   // When the card appeared, and how long the first answer took (G1).
   const shownAt = useRef(Date.now());
   const answerMs = useRef(null);
-  const resultAt = useRef(null);
-  useEffect(() => { shownAt.current = Date.now(); answerMs.current = null; resultAt.current = null; }, [open, idx, list.length]);
+  const resultAt = useRef(null), activeAtResult = useRef(null), clock = useRef(null);
+  const sampleActive = (at, touched = false) => {
+    const c = clock.current;
+    if (!c) return 0;
+    if (c.visible) c.total += Math.max(0, Math.min(at, c.touch + 90000) - c.last);
+    c.last = at;
+    if (touched) c.touch = at;
+    return c.total;
+  };
+  useEffect(() => {
+    const at = Date.now();
+    shownAt.current = at; answerMs.current = null; resultAt.current = null; activeAtResult.current = null;
+    clock.current = { last: at, touch: at, visible: typeof document === "undefined" || document.visibilityState === "visible", total: 0 };
+  }, [open, idx, list.length]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const touch = () => sampleActive(Date.now(), true);
+    const visibility = () => { const at = Date.now(); sampleActive(at); if (clock.current) { clock.current.visible = document.visibilityState === "visible"; if (clock.current.visible) clock.current.touch = at; } };
+    window.addEventListener("pointerdown", touch, { passive: true });
+    window.addEventListener("keydown", touch);
+    document.addEventListener("visibilitychange", visibility);
+    return () => { window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); document.removeEventListener("visibilitychange", visibility); };
+  }, [open]);
 
   // An answer is saved when the learner moves on, so "I guessed" can still
   // lower its rating. Closing mid-result saves it too.
@@ -9952,7 +10007,8 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
       setList((l) => { const it = l.find((x) => x.id === id); return it ? [...l, it] : l; });
     }
     const at = Date.now();
-    onAnswer(id, ok, { ...parts, guessed, wallMs: Math.max(0, at - shownAt.current), feedbackMs: resultAt.current == null ? undefined : Math.max(0, at - resultAt.current) });
+    const activeMs = sampleActive(at);
+    onAnswer(id, ok, { ...parts, guessed, attemptId: id + "@" + shownAt.current + ":" + idx, wallMs: Math.max(0, at - shownAt.current), feedbackMs: resultAt.current == null ? undefined : Math.max(0, at - resultAt.current), activeMs, activeFeedbackMs: activeAtResult.current == null ? undefined : Math.max(0, activeMs - activeAtResult.current) });
   };
   const close = () => {
     commit();
@@ -10082,7 +10138,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     // Another card's answer: a contrast to answer before Next (audit item 1).
     const c = ok ? null : contrastFor(item, { as: only ? null : as, mt: two && mOk === false && !only ? mt ?? "" : null, mw, kind: sOk === false ? kind : null, pick: sOk === false ? firstPick : null, srs: srsNow || {}, mode });
     setContrast(c ? { c, done: false } : null);
-    resultAt.current = Date.now();
+    resultAt.current = Date.now(); activeAtResult.current = sampleActive(resultAt.current);
     setPhase("result");
     speak();
   };
@@ -10101,7 +10157,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     setSpell({ ...spell, pick: opt.id });
     setScore((s) => ({ ...s, [ok ? "right" : "wrong"]: s[ok ? "right" : "wrong"] + 1 }));
     pending.current = { id: item.id, ok, parts: { spell: ok, ms: Date.now() - shownAt.current, dir: dirs[item.id] || "spell", pick: opt.id } };
-    resultAt.current = Date.now();
+    resultAt.current = Date.now(); activeAtResult.current = sampleActive(resultAt.current);
     setPhase("result");
   };
 
@@ -20744,13 +20800,17 @@ function SuvarnaKaniApp({ boot }) {
       }
     });
     let day = todayKey();
+    const refreshLearningLog = () => { if (stateRef.current.onboarded && document.visibilityState === "visible") loadRecentAccuracy().catch(() => {}); };
     const onVisible = () => {
-      if (document.visibilityState !== "visible" || todayKey() === day) return;
+      if (document.visibilityState !== "visible") return;
+      refreshLearningLog();
+      if (todayKey() === day) return;
       day = todayKey();
       if (stateRef.current.onboarded) snapshotToday(stateRef.current);
     };
+    const refresh = setInterval(refreshLearningLog, HOUR);
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(refresh); document.removeEventListener("visibilitychange", onVisible); };
   }, []);
   // The progress as it was saved by the previous version, kept once per update.
   useEffect(() => {
