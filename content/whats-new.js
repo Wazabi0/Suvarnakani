@@ -1,5 +1,10 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.84.0", title: "Recall recovery", points: [
+    "Recovery identifies repeated mistakes in reading, meaning, consonant class, vowel length or tone. Study the explanation, hide it, type the answer, then return after 10 minutes, 24 hours and 72 hours. These exercises do not change your normal SRS progress.",
+    "While lessons are blocked, waiting letters go first in regular reviews and an unfinished sprint mission can pause. Its existing weekly progress is preserved.",
+    "The level forecast clears an isolated second-part review just like the actual scheduler. New review history includes app version and elapsed feedback time; new real-word decoding encounters are counted separately from older totals.",
+  ] },
   { v: "0.83.0", title: "Aimed at what holds you back", points: [
     "◌ำ ไ◌ ใ◌ and เ◌า always end in a sound (m, i, w), so a syllable with one is always live and its length never changes the tone. Their lessons say so, and reviews no longer ask long or short for them.",
     "A tone mark's tone is now asked on a real word, ป่า (forest) or ป้า (aunt), with its three pieces shown: ป Middle class, the mark, า long and live.",
