@@ -103,6 +103,23 @@ const rec = { n: 2, due: t0, last: t0, t0, ok: 4, miss: 1, dir: "say" };
 eq(W.sanitizeWords(JSON.parse(JSON.stringify({ "ดี": rec, bad: rec, "มา": null, "ไป": { n: 99, due: t0 }, __proto__x: 1 }))), { "ดี": rec, "ไป": { n: 5, due: t0, last: 0, t0: 0, ok: 0, miss: 0, dir: "hear" } }, "sanitizeWords");
 eq(W.sanitizeWords(null), {}, "no save");
 
+// Moving over from Mali: checks passed and due dates come along, and pasting twice changes nothing.
+{
+  const day = Math.floor(t0 / DAY), card = (o) => ({ s: 5, d: 5, day, grade: 3, start: day - 20, reps: 9, lapses: 2, stamp: t0 - DAY, due: t0 + 2 * DAY, mode: "read", ...o });
+  const save = JSON.stringify({ version: 1, cards: { 1: card({ step: "long", due: t0 + 15 * DAY }), 2: card({ step: "week", mode: "say" }), 3: card({ step: "three" }), 4: card({ step: "short", due: t0 }), 7: card({ step: "long", due: t0 + 60 * DAY }), 1011: card({ step: "day" }), 1095: card({ step: "day" }) } });
+  const m = W.importMali(save, list, {}, t0), at = (num) => m.words[list.find((w) => w.num === num).th];
+  eq([1, 2, 3, 4, 7].map((k) => at(k).n), [3, 2, 1, 0, 5], "Mali's steps become checks passed");
+  eq([m.moved, m.known, m.phrases, m.own], [5, 2, 1, 1], "what moved is counted");
+  eq([at(2).due, at(2).dir, at(2).ok, at(2).miss], [W.dayStart(t0, 2), "say", 7, 2], "the due date, direction and answers come along");
+  const again = W.importMali(save, list, m.words, t0);
+  eq([again.moved, again.kept, JSON.stringify(again.words) === JSON.stringify(m.words)], [0, 5, true], "a second paste changes nothing");
+  const newer = { ...m.words, [by.get("ขอบคุณ").th]: { ...rec, last: t0 } };
+  eq(W.importMali(save, list, newer, t0).words["ขอบคุณ"], newer["ขอบคุณ"], "a word practised here since then keeps its own record");
+  eq(["", "hello", "{}", '{"version":1,"cards":[]}', '{"version":2,"cards":{}}'].map((x) => W.importMali(x, list)), [null, null, null, null, null], "anything else is refused");
+  eq(W.sanitizeWords(m.words), m.words, "moved records pass the save check");
+  if (process.env.MALI_SAVE) { const real = W.importMali(readFileSync(process.env.MALI_SAVE, "utf8"), list, {}, Date.now()); console.log("  real Mali export:", real && [real.moved, real.known, real.phrases, real.own]); check(!!real && real.moved > 0, "a real Mali export moves over"); }
+}
+
 // 9. The sprint draws from every met word and doesn't repeat the last ones.
 { const state = {}; list.slice(0, 10).forEach((w, i) => { state[w.th] = { ...rec, n: i % 5 }; }); const pool = W.sprintPool(list, state); eq(pool.length, 10, "sprint pool"); const seen = new Set(); let last = []; for (let i = 0; i < 300; i += 1) { const w = W.sprintWord(pool, last, rng); check(!last.includes(w.th), "no quick repeat"); seen.add(w.th); last = [w.th, ...last].slice(0, 3); } eq(seen.size, 10, "every word comes up"); }
 
