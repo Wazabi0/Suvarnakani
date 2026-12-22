@@ -1,11 +1,11 @@
 {
   "name": "suvarnakani",
   "private": true,
-  "version": "0.88.0",
+  "version": "0.89.0",
   "description": "Learn to read Thai and Lao: SRS, tone physics, tracing and listening drills.",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node tests/run.mjs"
+    "test": "node tests/run.mjs && node tests/words.mjs"
   },
   "devDependencies": {
     "esbuild": "0.24.0",

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, Search, Volume2 } from "lucide-react";
+import { Search, Volume2 } from "lucide-react";
 import { KNOWN_STEP, answerCard, claimKnown, dayStart, inCourse, meaningOptions, meaningRight, startSitting, wordStats } from "./track.js";
 
 /**
@@ -10,6 +10,8 @@ import { KNOWN_STEP, answerCard, claimKnown, dayStart, inCourse, meaningOptions,
  *   canRead(th)                  whether every letter of a word has been taught
  *   roman(text), polite(line)    the reading system and polite particle from Settings
  *   drill                        "tap" or "type": how a meaning is answered
+ *   autoStart                    open straight into a sitting, as a step of the daily session does
+ *   away                         when time off began: nothing new comes due after it
  *   ui                           the study frame: Run, Stage, Foot, Main, Side, Ask, Verdict, RoundFoot
  */
 const CARD_SECONDS = 30; // a longer pause on one card doesn't eat the sitting's minutes
@@ -18,25 +20,25 @@ const THAI = { fontFamily: "'Noto Serif Thai', 'Noto Sans Thai', serif" };
 const thaiSize = (t) => ([...t].length > 12 ? "text-4xl" : [...t].length > 7 ? "text-5xl" : "text-6xl");
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-const main = "min-h-14 w-full rounded-2xl bg-amber-500 px-4 text-lg font-bold text-black active:scale-[0.985]";
 const plain = "min-h-14 w-full rounded-2xl border border-white/15 px-4 text-base font-semibold text-slate-200 hover:bg-white/5";
 
 function Hear({ onClick, label = "Hear it again" }) {
   return <button type="button" onClick={onClick} aria-label={label} className="mx-auto mt-3 flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white"><Volume2 size={20} /></button>;
 }
 
-export default function WordsTrack({ list, state, setState, srs = {}, speak, canRead = () => false, roman = (x) => x, polite = (x) => x, drill = "tap", minutes = 5, session = false, muted = false, onAnswer, onFinish, haptic = () => {}, announce = () => {}, ui, now = () => Date.now() }) {
+export default function WordsTrack({ list, state, setState, srs = {}, speak, canRead = () => false, roman = (x) => x, polite = (x) => x, drill = "tap", minutes = 3, autoStart = false, away = Infinity, muted = false, onAnswer, onFinish, haptic = () => {}, announce = () => {}, ui, now = () => Date.now() }) {
   const by = useMemo(() => new Map(list.map((w) => [w.th, w])), [list]);
-  const [view, setView] = useState("home");
-  const [sitting, setSitting] = useState(null);
+  const open = (mins) => startSitting({ list, state, srs, now: Math.min(now(), away), minutes: mins });
+  const [sitting, setSitting] = useState(() => (autoStart ? open(minutes) : null));
+  const [view, setView] = useState(sitting?.queue.length ? "sit" : "home"); // home | sit | done | list
   const spent = useRef(0);
 
-  const stats = useMemo(() => wordStats(list, state, srs, now()), [list, state, srs, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stats = useMemo(() => wordStats(list, state, srs, Math.min(now(), away)), [list, state, srs, view]); // eslint-disable-line react-hooks/exhaustive-deps
   const card = sitting?.queue[0] || null;
 
-  const begin = (mins = minutes) => {
+  const begin = () => {
     spent.current = 0;
-    const s = startSitting({ list, state, srs, now: now(), minutes: mins });
+    const s = open(minutes);
     setSitting(s); setView(s.queue.length ? "sit" : "home");
   };
   const step = (res, th) => {
@@ -47,10 +49,14 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
   /** A finished card: the answer, and how long it was on screen. */
   const next = (ok, ms) => {
     spent.current += Math.min(CARD_SECONDS, ms / 1000);
-    if (card.kind === "ask") onAnswer?.({ th: card.th, ok, dir: card.dir, review: card.review, first: card.first, ms });
-    step(answerCard(sitting, state, ok, now(), spent.current), card.th);
+    const res = answerCard(sitting, state, ok, now(), spent.current);
+    if (card.kind === "ask") onAnswer?.({ word: by.get(card.th), ok, dir: card.dir, review: card.review, first: card.first, step: state[card.th]?.n || 0, learned: !state[card.th] && !!res.record, ms });
+    step(res, card.th);
   };
   const know = (ms) => { spent.current += Math.min(CARD_SECONDS, ms / 1000); step(claimKnown(sitting, now(), spent.current), card.th); };
+
+  // The phone's back button closes the list before it leaves Words.
+  ui.useBack(view === "list", () => setView("home"));
 
   if (view === "list") return <WordList list={list} state={state} srs={srs} speak={speak} roman={roman} onBack={() => setView("home")} now={now()} />;
 
@@ -60,7 +66,7 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
     const turn = `${sitting.answers}|${sitting.queue.length}|${card.th}|${card.kind}`;
     const total = sitting.answers + sitting.queue.reduce((a, c) => a + (c.kind === "meet" ? 2 : c.need), 0);
     return (
-      <Run title="Words" at={sitting.answers} of={total} count={`${sitting.right} right`} turn={turn} onLeave={() => setView(sitting.answers ? "done" : "home")}>
+      <Run title="Words" at={sitting.answers} of={total} count={`${sitting.right} right`} turn={turn} onLeave={() => setView("home")}>
         <Turn key={turn} card={card} sitting={sitting} by={by} list={list} step={state[card.th]?.n || 0}
           {...{ speak, canRead, roman, polite, drill, muted, haptic, announce, ui, now }} onNext={next} onKnow={know} />
       </Run>
@@ -80,23 +86,25 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
           </div>
           {learnt.length > 0 && <ul className="mx-auto mt-5 w-full max-w-sm divide-y divide-white/10">{learnt.map((th) => <li key={th} className="flex items-baseline justify-between gap-3 py-2"><span className="text-xl text-white" lang="th" style={THAI}>{th}</span><span className="text-right text-sm text-slate-300">{by.get(th).meaning}</span></li>)}</ul>}
         </Stage>
-        <RoundFoot onAgain={() => begin()} again={plural(minutes, "more minute")} data-words-again />
+        <RoundFoot onAgain={begin} again={plural(minutes, "more minute")} data-words-again />
       </Run>
     );
   }
 
-  const fresh = stats.met === 0;
+  const { Foot, Main } = ui;
+  const fresh = stats.met === 0, size = stats.total - stats.course;
   return (
-    <div data-words-home>
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="text-3xl font-bold tabular-nums text-white">{stats.met}<span className="text-base font-semibold text-slate-400"> of {(stats.total - stats.course).toLocaleString("en")} words met</span></div>
-        <button type="button" onClick={() => setView("list")} className="min-h-11 text-sm font-semibold text-slate-200 underline underline-offset-4" data-words-list>All words</button>
+    <Stage data-words-home>
+      <div className="text-center">
+        <div className="text-7xl font-black leading-none tabular-nums text-white">{stats.met}</div>
+        <div className="mt-2 text-lg text-slate-300">of {size.toLocaleString("en")} words met</div>
+        <div className="mx-auto mt-5 flex h-2.5 max-w-sm gap-0.5 overflow-hidden rounded-full bg-white/10" role="img" aria-label={`${stats.known} known, ${stats.met - stats.known} still learning`}><div className="bg-emerald-400" style={{ width: `${(stats.known / size) * 100}%` }} /><div className="bg-amber-400" style={{ width: `${((stats.met - stats.known) / size) * 100}%` }} /></div>
+        <p className="mx-auto mt-4 max-w-sm text-base leading-relaxed text-slate-300">{fresh ? "The most useful Thai words first, by sound. Two right answers today, then checks after 1, 3 and 7 days." : `${stats.known} past the 7-day check · ${stats.due ? `${stats.due} due now` : "nothing due now"}`}</p>
+        {stats.course > 0 && <p className="mx-auto mt-2 max-w-sm text-sm text-slate-400">{plural(stats.course, "more word is", "more words are")} already in your reviews, so {stats.course === 1 ? "it isn't" : "they aren't"} asked here.</p>}
+        <button type="button" onClick={() => setView("list")} className="mt-3 min-h-11 px-3 text-base font-semibold text-amber-300" data-words-list>See all words</button>
       </div>
-      <div className="mt-2 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-white/10" role="img" aria-label={`${stats.known} known, ${stats.met - stats.known} still learning`}><div className="bg-emerald-400" style={{ width: `${(stats.known / stats.total) * 100}%` }} /><div className="bg-amber-400" style={{ width: `${((stats.met - stats.known) / stats.total) * 100}%` }} /></div>
-      <p className="mt-2 text-sm text-slate-300">{fresh ? "Learn the most useful Thai words by sound, without waiting for the letters. Two right answers today, then checks after 1, 3 and 7 days." : `${stats.known} past the 7-day check · ${stats.due ? `${stats.due} due now` : "nothing due now"}`}</p>
-      {!session && stats.course > 0 && <p className="mt-1 text-sm text-slate-400">{plural(stats.course, "word")} you already review with their letters {stats.course === 1 ? "isn't" : "aren't"} asked here.</p>}
-      <button type="button" onClick={() => begin()} className={`${main} mt-4`} data-words-start>{fresh ? "Learn your first words" : stats.due ? `Check ${stats.due}, then new words` : "Learn new words"}</button>
-    </div>
+      {(stats.due > 0 || stats.left > 0) && <Foot><Main onClick={begin} data-words-start>{fresh ? "Learn your first words" : stats.due ? `Check ${stats.due}, then new words` : "Learn new words"}</Main></Foot>}
+    </Stage>
   );
 }
 
@@ -143,7 +151,7 @@ function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, dr
           <div className="mb-2 text-center text-sm font-semibold text-amber-300">New word</div>
           {thai}{reading}
           <div className="mt-3 text-center text-2xl font-bold text-white" data-word-meaning>{word.meaning}</div>
-          <div className="mt-5 text-center text-xl leading-relaxed text-slate-200" lang="th" translate="no" style={THAI}>{polite(word.ex)}</div>
+          <div className="mt-5 text-center text-xl leading-relaxed text-slate-200" lang="th" translate="no" style={THAI}>{word.th === "ครับ" ? word.ex : polite(word.ex)}</div>
           <div className="text-center text-[0.9375rem] text-slate-400">{word.en}</div>
           {hear}
         </Stage>
@@ -216,8 +224,10 @@ function WordList({ list, state, srs, speak, roman, onBack, now }) {
   };
   return (
     <div data-words-all>
-      <button type="button" onClick={onBack} className="-ml-1 flex min-h-11 items-center gap-1 text-sm font-semibold text-slate-200"><ChevronLeft size={18} />Words</button>
-      <label className="mt-1 flex items-center gap-2 rounded-2xl border border-white/15 bg-white/[0.04] px-3"><Search size={18} className="text-slate-400" /><input value={q} onChange={(e) => { setQ(e.target.value); setMore(PAGE); }} placeholder="Thai, reading or English" aria-label="Search the words" className="min-h-12 w-full min-w-0 bg-transparent text-base text-white placeholder:text-slate-500 focus:outline-none" data-words-search /></label>
+      <div className="flex items-center gap-1">
+        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-2xl border border-white/15 bg-white/[0.04] px-3"><Search size={18} className="text-slate-400" /><input value={q} onChange={(e) => { setQ(e.target.value); setMore(PAGE); }} placeholder="Thai, reading or English" aria-label="Search the words" className="min-h-12 w-full min-w-0 bg-transparent text-base text-white placeholder:text-slate-500 focus:outline-none" data-words-search /></label>
+        <button type="button" onClick={onBack} className="min-h-11 shrink-0 pl-3 text-base font-semibold text-amber-300" data-words-list-done>Done</button>
+      </div>
       <ul className="mt-3 divide-y divide-white/10">
         {rows.slice(0, more).map((w) => (
           <li key={w.th}><button type="button" onClick={() => speak?.(w.th)} className="flex min-h-14 w-full items-center gap-3 py-2 text-left"><span className="min-w-0 flex-1"><span className="text-xl text-white" lang="th" style={THAI}>{w.th}</span> <span className="text-sm text-slate-400">{roman(w.roman)}</span><span className="block text-sm text-slate-300">{w.meaning}</span></span><span className="shrink-0 text-right text-xs text-slate-400">{status(w)}</span></button></li>

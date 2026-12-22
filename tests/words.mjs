@@ -104,7 +104,9 @@ eq(W.sanitizeWords(JSON.parse(JSON.stringify({ "ดี": rec, bad: rec, "มา"
 eq(W.sanitizeWords(null), {}, "no save");
 
 // 9. The sprint draws from every met word and doesn't repeat the last ones.
-{ const state = {}; list.slice(0, 10).forEach((w, i) => { state[w.th] = { ...rec, n: i % 5 }; }); const pool = W.sprintPool(list, state); eq(pool.length, 10, "sprint pool"); const seen = new Set(); let last = []; for (let i = 0; i < 300; i += 1) { const w = W.sprintWord(pool, last, rng); check(!last.includes(w.th), "no quick repeat"); seen.add(w.th); last = [w.th, ...last].slice(0, 3); } eq(seen.size, 10, "every word comes up"); }
+{ const state = { [list[3].th]: { ...rec } }; const own = list.find((w) => w.courseId); const srs = { [own.courseId]: { stage: 1 } }; eq(W.metWords(list, state, srs).map((w) => w.th).sort(), [list[3].th, own.th].sort(), "the sprint asks words met here or with their letters"); eq(W.metWords(list, {}, {}).length, 0, "and nothing else"); }
+// Time off moves a word that came due while away, and leaves the rest alone.
+{ const since = t0 + DAY, back = t0 + 6 * DAY; const s = W.shiftWords({ a: { ...rec, last: t0, due: W.dayStart(t0, 3) }, b: { ...rec, last: t0, due: W.dayStart(t0) }, c: { ...rec, last: t0 + 2 * DAY, due: W.dayStart(t0, 5) } }, since, back); eq([s.a.due, s.b.due, s.c.due], [W.dayStart(t0, 8), W.dayStart(t0), W.dayStart(t0, 5)], "time off"); }
 
 // 10. Sixty days at 12 minutes with one answer in four wrong: the queue never jams, and new words keep coming.
 {

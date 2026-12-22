@@ -12,7 +12,7 @@ const { chromium } = require("playwright");
 const root = path.join(__dirname, "..", "dist");
 const KEY = "suvarnakani.v1";
 const VERSION = /const APP_VERSION = "([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, "..", "SuvarnaKani.jsx"), "utf8"))[1];
-const TOOLS = ["dojo", "shadow", "talk", "bank", "write", "reactor", "orbit", "bridge", "decode", "loans", "sprint", "passport", "tonetaps", "slicer", "fonts", "ride", "clock", "corral"];
+const TOOLS = ["words", "dojo", "shadow", "talk", "bank", "write", "reactor", "orbit", "bridge", "decode", "loans", "sprint", "passport", "tonetaps", "slicer", "fonts", "ride", "clock", "corral"];
 const READ = ["Library", "Street Reader", "Decoder"];
 const LEARN = ["garden", "decks", "path"];
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".webmanifest": "application/manifest+json", ".png": "image/png", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg" };
@@ -224,7 +224,7 @@ async function session(browser, url, label, state, steps) {
           await page.evaluate(() => window.scrollTo(0, 300)); // or as far as Practice goes: it is short since 0.88
           const left = await at();
           if (!left) problems.push(`${label}: Practice doesn't scroll, so its place can't be checked`);
-          await page.click("[data-tool=clock]");
+          await page.click("[data-tool=dojo]"); // on screen from there: a click on one that isn't would scroll first
           await page.waitForTimeout(150);
           await place("a tool", 0);
           await page.goBack();
@@ -345,8 +345,8 @@ async function session(browser, url, label, state, steps) {
         for (const tool of TOOLS) {
           await step(`tool ${tool}`, async () => { await page.click("[data-nav=practice]"); await page.click(`[data-tool=${tool}]`); await page.waitForSelector("[data-practice-back]", { timeout: 3000 }); });
         }
-        // Sprint, Sound it out, Loanwords and Tone in three taps are Thai only for now.
-        const runs = [["sprint", "[data-sprint-start]"], ["decode", "[data-decode-start]"], ["tonetaps", "[data-decode-start]"], ["loans", "[data-loan-start]"], ["dojo", "[data-ear-start]"]].filter(([t]) => mode !== "lo" || t === "dojo");
+        // Words, Sprint, Sound it out, Loanwords and Tone in three taps are Thai only for now.
+        const runs = [["words", "[data-words-start]"], ["sprint", "[data-sprint-start]"], ["decode", "[data-decode-start]"], ["tonetaps", "[data-decode-start]"], ["loans", "[data-loan-start]"], ["dojo", "[data-ear-start]"]].filter(([t]) => mode !== "lo" || t === "dojo");
         for (const [tool, sel] of runs) {
           await step(`run ${tool}`, async () => {
             await page.click("[data-nav=practice]");
@@ -356,7 +356,7 @@ async function session(browser, url, label, state, steps) {
             await b.click({ timeout: 2000 });
             await page.waitForTimeout(400);
             for (let i = 0; i < 3; i += 1) {
-              const o = page.locator("[data-sprint-opt],[data-step-opt],[data-read-opt],[data-loan-opt]").first();
+              const o = page.locator("[data-words-next],[data-words-opt],[data-sprint-opt],[data-step-opt],[data-read-opt],[data-loan-opt]").first();
               if (await o.count()) await o.click({ timeout: 1000 }).catch(() => {});
               await page.waitForTimeout(200);
             }

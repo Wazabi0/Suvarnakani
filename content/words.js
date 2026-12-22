@@ -1,12 +1,12 @@
 // The Words list, most useful first. One word per line: number|thai|reading|meaning|kind|example thai|example english.
 // It joins the 1,010 words of Mali with the course and the Word Garden. An empty reading and meaning
 // means the word is in the course too, and both come from its card, so each word has one entry.
-// The number is Mali's own id: it moves Mali progress over, so never change or reuse one.
+// The number names the word in the answer log and the sprint, so never change or reuse one.
 export const WORDS_SRC = `1|สวัสดี|||greeting|สวัสดีครับ สบายดีไหม|Hello, how are you?
-2|ขอบคุณ|||phrase|ขอบคุณมากค่ะ|Thank you very much.
+2|ขอบคุณ|||phrase|ขอบคุณมากครับ|Thank you very much.
 212|ครับ|||particle|ขอบคุณครับ|Thank you (polite).
 939|ขอโทษ|||phrase|ขอโทษที่มาช้า|Sorry for being late.
-3|ไม่เป็นไร|||phrase|ขอโทษครับ / ไม่เป็นไรค่ะ|Sorry! / No worries.
+3|ไม่เป็นไร|||phrase|ขอโทษครับ / ไม่เป็นไรครับ|Sorry! / No worries.
 165|ใช่|||particle|ใช่ครับ ถูกต้อง|Yes, that's correct.
 211|ไม่|||particle|ไม่เป็นไร ไม่ต้องห่วง|It's fine, don't worry.
 215|ไหม|||particle|ชอบไหม|Do you like it?
@@ -18,7 +18,7 @@ export const WORDS_SRC = `1|สวัสดี|||greeting|สวัสดีค�
 5|ข้าว|||n|ข้าวผัดกุ้งหนึ่งจาน|One plate of shrimp fried rice.
 6|อร่อย|||adj|อาหารร้านนี้อร่อยมาก|The food at this place is really good.
 10|เท่าไหร่|||question word|อันนี้เท่าไหร่|How much is this one?
-302|บาท|||n|ห้าสิบบาท|Fifty baht.
+302|บาท||baht (Thai money)|n|ห้าสิบบาท|Fifty baht.
 11|แพง|||adj|แพงไปหน่อย ลดได้ไหม|A bit pricey. Can you knock it down?
 571|จ่าย|||v|จ่ายด้วยบัตรได้ไหม|Can I pay by card?
 34|เงิน|||n|ไม่มีเงินสด|I don't have any cash.
@@ -50,7 +50,7 @@ export const WORDS_SRC = `1|สวัสดี|||greeting|สวัสดีค�
 22|ช่วย|||v|ช่วยพูดอีกครั้งได้ไหม|Could you say that again?
 515|ด้วย|||particle|ผมไปด้วย|I'll come too.
 256|ได้เลย|dâi-ləəi|sure; no problem|phrase|ได้เลยครับ|Sure thing.
-716|รอ|||v|รอสักครู่นะคะ|Please wait a moment.
+716|รอ|||v|รอสักครู่นะครับ|Please wait a moment.
 974|ขอบใจ|khɔ̀ɔp-jai|thanks (to a younger person)|phrase|ขอบใจนะน้อง|Thanks, kiddo.
 66|หนึ่ง|||number|ขอกาแฟหนึ่งแก้ว|One coffee, please.
 67|สอง|||number|สองคนครับ|Two people, please.
@@ -456,7 +456,7 @@ export const WORDS_SRC = `1|สวัสดี|||greeting|สวัสดีค�
 584|แถว|thɛ̌ɛw|area; row; line|n|แถวนี้มีเซเว่นไหม|Is there a 7-Eleven around here?
 558|เกือบ|kʉ̀ap|almost|adv|เกือบลืม|I almost forgot.
 591|ตัด|tàt|to cut|v|ตัดเล็บ|Cut your nails.
-592|เก็บ|||v|เก็บเงินด้วยค่ะ|Could I pay, please?
+592|เก็บ|||v|เก็บเงินด้วยครับ|Could I pay, please?
 251|แอป|ɛ̀ɛp|app|n|โหลดแอปนี้สิ|Download this app.
 253|ส่วนลด|sùan-lót|discount|n|มีส่วนลดไหม|Is there a discount?
 254|ใบเสร็จ|||n|ขอใบเสร็จด้วย|A receipt, please.
@@ -648,7 +648,7 @@ export const WORDS_SRC = `1|สวัสดี|||greeting|สวัสดีค�
 475|ช้อน|||n|ขอช้อนส้อมหน่อย|Could I have a spoon and fork?
 459|ด้วยความยินดี|dûai-khwaam-yin-dii|with pleasure|phrase|ด้วยความยินดีครับ|It's my pleasure.
 460|โชคร้าย|chôok-ráai|bad luck; unlucky|adj|โชคร้ายจัง|What bad luck.
-527|ป้า|||n|ป้าคะ อันนี้เท่าไหร่|Auntie, how much is this?
+527|ป้า|||n|ป้าครับ อันนี้เท่าไหร่|Auntie, how much is this?
 466|วันพฤหัส|||n|วันพฤหัสว่างไหม|Are you free on Thursday?
 776|หนุ่ม|nùm|young man|n|หนุ่มคนนั้นเป็นใคร|Who's that young guy?
 467|วันศุกร์|||n|วันศุกร์ไปเที่ยวกัน|Let's go out on Friday.
@@ -793,7 +793,7 @@ export const WORDS_SRC = `1|สวัสดี|||greeting|สวัสดีค�
 976|รีบ|||v|ไม่ต้องรีบ|No need to rush.
 700|คม|khom|sharp|adj|มีดคมมาก|The knife is very sharp.
 651|หนี้|nîi|debt|n|ใช้หนี้หมดแล้ว|I've paid off the debt.
-722|กลับบ้าน|klàp-bâan|to go home; takeaway|phrase|เอากลับบ้านค่ะ|To go, please.
+722|กลับบ้าน|klàp-bâan|to go home; takeaway|phrase|เอากลับบ้านครับ|To go, please.
 659|สุดยอด|sùt-yɔ̂ɔt|awesome; the best|adj|อาหารสุดยอดมาก|The food is amazing.
 660|เข้มข้น|khêm-khôn|rich; concentrated; intense|adj|กาแฟเข้มข้น|Strong coffee.
 693|ไหว้|wâi|to wai; to greet with palms together|v|ไหว้พระ|Pay respect to the Buddha.
@@ -839,7 +839,7 @@ export const WORDS_SRC = `1|สวัสดี|||greeting|สวัสดีค�
 719|ฤดู|||n|ไทยมีสามฤดู|Thailand has three seasons.
 916|หาร|hǎan|to divide; split the bill|v|หารกันนะ|Let's split it.
 720|หน้าฝน|nâa-fǒn|rainy season|n|หน้าฝนต้องพกร่ม|In the rainy season you need an umbrella.
-723|ทาน|||v|ทานข้าวด้วยกันไหมคะ|Would you like to eat together?
+723|ทาน|||v|ทานข้าวด้วยกันไหมครับ|Would you like to eat together?
 724|หิวน้ำ|hǐw-náam|thirsty|adj|หิวน้ำมาก|I'm really thirsty.
 728|โสด|sòot|single|adj|ยังโสดอยู่|I'm still single.
 734|ถึงแล้ว|thʉ̌ng-lɛ́ɛw|we're here; I've arrived|phrase|ถึงแล้วโทรมานะ|Call me when you get there.

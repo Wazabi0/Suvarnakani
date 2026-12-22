@@ -1,5 +1,13 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.89.0", title: "Words", points: [
+    "Mali's 1,010 everyday words are now in SuvarṇaKani, the most useful first. You learn them by sound and meaning, so you can start today without waiting for their letters.",
+    "A new word needs two right answers today: once by its meaning, once by saying it. It comes back after 1, 3 and 7 days, then further apart. After the 3-day check you hear it without seeing it.",
+    "Words is a 3-minute step in your session, and it's in Practice whenever you want more. All words has a search.",
+    "A word is only ever asked in one place. Once you start its lesson, your reviews take it over, and a word you already know by ear skips the first hours there.",
+    "The one-minute sprint has a new deck, Meanings. It opens once you've met 8 words.",
+    "Your session has one drill for weak spots a day instead of up to four in a row. Recall recovery, Waiting letters, Mix-ups and Tricky items take turns, so you get to the rest.",
+  ] },
   { v: "0.88.0", title: "Lighter screens", points: [
     "Today fits on one screen: the minutes left, what comes first, the sprint one tap away, and the letters your next words wait for. Tap the session card to see or pick its steps.",
     "The one-minute sprint now comes straight after your reviews. A plan you already started today keeps its order until tomorrow.",

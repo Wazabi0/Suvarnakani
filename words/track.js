@@ -23,7 +23,7 @@ export function parseWords(src, course = []) {
   return src.trim().split("\n").map((line, rank) => {
     const [num, th, roman, meaning, pos, ex, en] = line.split("|");
     const card = cards.get(th);
-    return { num: Number(num), rank, th, roman: roman || (card?.thRoman || "").split(" ·")[0], meaning: meaning || card?.meaning || "", pos, ex, en, courseId: card?.id || null };
+    return { num: Number(num), rank, th, roman: roman || (card?.thRoman || "").split(" ·")[0], meaning: (meaning || card?.meaning || "").replace(/ \(Lao [^)]*\)/, ""), pos, ex, en, courseId: card?.id || null };
   });
 }
 
@@ -45,6 +45,11 @@ export function sanitizeWords(map) {
     out[th] = { n: Math.min(STEPS.length - 1, Math.max(0, Math.floor(r.n))), due: r.due, last: Number.isFinite(r.last) ? r.last : 0, t0: Number.isFinite(r.t0) ? r.t0 : 0, ok: count(r.ok), miss: count(r.miss), dir: r.dir === "say" ? "say" : "hear" };
   });
   return out;
+}
+
+/** Time off: words that came due while you were away move on by whole days, unless you practised them since. */
+export function shiftWords(state, since, now) {
+  return Object.fromEntries(Object.entries(state).map(([th, r]) => [th, r.due > since && r.last < since ? { ...r, due: dayStart(r.due + Math.max(0, now - since)) } : r]));
 }
 
 /** Words due now: the shakiest first, then the longest overdue. */
@@ -180,17 +185,9 @@ export function meaningOptions(word, list, rng = Math.random, near = []) {
   return out;
 }
 
+/** Words met, here or with their letters, before the one-minute sprint can ask their meanings. */
 export const SPRINT_MIN = 8;
-/** The words a one-minute word sprint asks: every word met here, the missed and newest a little more often. */
-export function sprintPool(list, state) {
-  return list.filter((w) => state[w.th]).map((w) => { const r = state[w.th]; return { word: w, weight: 1 + (r.n < KNOWN_STEP ? 1 : 0) + Math.min(2, r.miss / Math.max(1, r.ok)) }; });
-}
-export function sprintWord(pool, last = [], rng = Math.random) {
-  const open = pool.filter((p) => !last.includes(p.word.th));
-  const from = open.length ? open : pool;
-  let x = rng() * from.reduce((a, p) => a + p.weight, 0);
-  return (from.find((p) => (x -= p.weight) < 0) || from[from.length - 1]).word;
-}
+export const metWords = (list, state, srs = {}) => list.filter((w) => w.meaning && (state[w.th] || inCourse(w, srs)));
 
 /** A typed meaning is right when it matches one of the word's meanings, with one slip allowed in longer words. */
 export function meaningRight(typed, word) {
