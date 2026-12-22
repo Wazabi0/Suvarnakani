@@ -81,6 +81,47 @@ async function session(browser, url, label, state, steps) {
         if (!(await page.locator("[data-try-compare]").count())) problems.push(`${label}: a wrong letter isn't shown beside the right one`);
       });
     });
+    // Glide (0.87): the old screen leaves as a copy nobody can tap or read out, the new one works from its
+    // first frame, nothing stays behind, and a phone with animations off gets none of it.
+    await session(browser, url, "motion", { onboarded: true, mode: "th", seenVersion: VERSION, srs: {}, prefs: { tonePrimerSeen: true } }, async (page, step, label) => {
+      const leaving = () => page.locator("[data-leaving]").count();
+      await step("a tab glides", async () => {
+        const mid = await page.evaluate(() => new Promise((done) => {
+          document.querySelector("[data-nav=learn]").click();
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const box = document.querySelector("[data-leaving]");
+            done({ box: !!box, inert: box?.inert, hidden: box?.getAttribute("aria-hidden"), named: box?.querySelectorAll("[id],[name],[role=dialog]").length, wide: document.documentElement.scrollWidth, moving: document.getAnimations().length, view: !!document.querySelector("[data-view=learn]") });
+          }));
+        }));
+        if (!mid.box || !mid.moving) problems.push(`${label}: changing tabs doesn't move`);
+        if (!mid.inert || mid.hidden !== "true" || mid.named) problems.push(`${label}: the screen that leaves can still be reached (${JSON.stringify(mid)})`);
+        if (!mid.view) problems.push(`${label}: the new screen waits for the movement`);
+        if (mid.wide > 413) problems.push(`${label}: the page is ${mid.wide}px wide while it moves`);
+      });
+      await step("taps in a row", async () => {
+        await page.evaluate(() => ["practice", "today", "read", "learn"].forEach((id) => document.querySelector(`[data-nav=${id}]`).click()));
+        await page.waitForSelector("[data-view=learn]", { timeout: 2000 });
+        await page.waitForTimeout(1000);
+        if (await leaving()) problems.push(`${label}: ${await leaving()} old screens stayed behind`);
+      });
+      await step("a lesson opens, moves on and folds back", async () => {
+        await page.click("[data-learn-lessons]", { timeout: 2000 });
+        await page.click("[data-lesson-try]", { timeout: 2000 });
+        await page.click("[data-try-opt=right]", { timeout: 2000 });
+        await page.click("[data-lesson-next]", { timeout: 2000 });
+        await page.waitForSelector("[data-lesson-meet]", { timeout: 2000 });
+        await page.keyboard.press("Escape");
+        if (await page.locator("[data-leave-go]").count()) await page.click("[data-leave-go]");
+        await page.waitForSelector("[data-frame]", { state: "detached", timeout: 2000 });
+        await page.waitForTimeout(1000);
+        if (await leaving()) problems.push(`${label}: the lesson stayed behind after it closed`);
+      });
+      await step("animations off", async () => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const n = await page.evaluate(() => new Promise((done) => { document.querySelector("[data-nav=read]").click(); requestAnimationFrame(() => requestAnimationFrame(() => done(document.querySelectorAll("[data-leaving]").length))); }));
+        if (n) problems.push(`${label}: the screen still moves with animations off`);
+      });
+    });
     // A save with damaged parts opens the app with the damage repaired; an unreadable one opens
     // the rescue screen, which must not overwrite the saved data (K1).
     await session(browser, url, "damaged", { onboarded: true, sandbox: true, mode: "dual", seenVersion: VERSION, srs: { a: null, b: { stage: 2, next: null } }, garden: {}, log: [], trials: 5 }, async (page, step) => {
@@ -171,7 +212,7 @@ async function session(browser, url, label, state, steps) {
       const prefs = { classRule: true, toolsSeen: Object.fromEntries(TOOLS.map((t) => [t, true])) };
       await session(browser, url, "flow", { onboarded: true, mode: "th", seenVersion: VERSION, srs, prefs, dailyMinutes: 20 }, async (page, step, label) => {
         const at = () => page.evaluate(() => Math.round(window.scrollY));
-        const nav = async (t) => { await page.click(`[data-nav=${t}]`); await page.waitForTimeout(150); };
+        const nav = async (t) => { await page.click(`[data-nav=${t}]`); await page.waitForTimeout(450); }; // once it stands still: the test tool scrolls to reach a moving button
         const place = async (what, want) => { const y = await at(); if (Math.abs(y - want) > 2) problems.push(`${label}: ${what} is at ${y}px, not ${want}px`); };
         await step("tabs keep their place", async () => {
           await nav("learn");

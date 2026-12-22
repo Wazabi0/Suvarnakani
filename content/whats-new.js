@@ -1,5 +1,13 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.87.0", title: "Screens glide", points: [
+    "Going to another tab, part or card slides the new screen in from the side it's on, and going back slides it the other way.",
+    "Reviews, lessons and rounds grow out of the button you tapped and fold back into it when you leave. Settings and other sheets slide up and down.",
+    "Between questions the top bar and the gold button stay still. The letter keeps its place while its next question arrives, and moves up when an answer needs the room.",
+    "In the one-minute sprint, a right answer flies into your count.",
+    "Learn and Today open right away. They used to freeze for a moment while the level test forecast was worked out, and so did each answer in a review.",
+    "You never have to wait for a movement: tap or type straight away. If your phone has animations turned off, nothing moves.",
+  ] },
   { v: "0.86.0", title: "The button stays under your thumb", points: [
     "Reviews, lessons, drills, trials, sentences, ear sets and the sprint now share one layout: how far you are on top, the letter in the middle, answers and the gold button at the bottom. The button never moves, and it says what it's waiting for.",
     "A lesson card shows its picture and sound first. The rest of what there is to know is under More, so Try it is always on the screen.",
