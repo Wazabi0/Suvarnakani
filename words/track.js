@@ -150,37 +150,6 @@ export function claimKnown(s, now, spent = 0) {
   };
 }
 
-/** Mali's step names, and how many of the checks here each one has already passed. */
-const MALI_STEPS = { read: 0, say: 0, short: 0, day: 0, three: 1, week: 2, long: 3 };
-/**
- * Moves progress over from Mali: the text of its Settings → Export. A word keeps its due date and
- * the checks it has passed. Where both apps know a word, the one practised last wins, so pasting
- * the same export twice changes nothing. Returns null when the text isn't a Mali export.
- */
-export function importMali(text, list, state = {}, now = Date.now()) {
-  let d;
-  try { d = JSON.parse(text); } catch { return null; }
-  if (!d || typeof d !== "object" || d.version !== 1 || !d.cards || typeof d.cards !== "object" || Array.isArray(d.cards)) return null;
-  const by = new Map(list.map((w) => [w.num, w]));
-  const words = { ...state };
-  const out = { words, moved: 0, kept: 0, known: 0, phrases: 0, own: 0 };
-  Object.entries(d.cards).forEach(([id, c]) => {
-    const w = by.get(Number(id));
-    if (!w) { if (Number(id) > 1090) out.own += 1; else if (Number(id) > 1010) out.phrases += 1; return; }
-    if (!c || typeof c !== "object" || !Number.isFinite(c.due)) return;
-    const last = Number.isFinite(c.stamp) ? c.stamp : Number.isFinite(c.day) ? c.day * DAY : 0;
-    if (words[w.th] && words[w.th].last >= last) { out.kept += 1; return; }
-    // Mali's long reviews can already be a month or two apart.
-    const gap = (c.due - last) / DAY;
-    const n = c.step === "long" ? (gap >= 60 ? 5 : gap >= 28 ? 4 : 3) : MALI_STEPS[c.step] ?? 0;
-    const tries = Math.max(0, c.reps || 0), miss = Math.min(tries, Math.max(0, c.lapses || 0));
-    words[w.th] = { n, due: Math.min(dayStart(c.due), dayStart(now, STEPS[STEPS.length - 1])), last, t0: Number.isFinite(c.start) ? c.start * DAY : last, ok: tries - miss, miss, dir: c.mode === "say" ? "say" : "hear" };
-    out.moved += 1;
-    if (n >= KNOWN_STEP) out.known += 1;
-  });
-  return out;
-}
-
 /** Where the track stands. */
 export function wordStats(list, state, srs, now) {
   let met = 0, known = 0, due = 0, course = 0;
