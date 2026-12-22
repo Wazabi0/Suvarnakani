@@ -1475,7 +1475,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
 {
   let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const all = T.sprintDecks({}, true, rnd);
-  eq(all.map((d) => d.id), ["letters", "vowels", "marks", "syllables", "words", "signs", "numbers", "loans"], "five decks in ladder order, then the three real-world decks (0.75)");
+  eq(all.map((d) => d.id), ["letters", "vowels", "marks", "syllables", "words", "meanings", "signs", "numbers", "loans"], "five decks in ladder order, Meanings (0.89), then the three real-world decks (0.75)");
   check(all.every((d) => d.ready && d.items.length >= 4), "sandbox fills every deck");
   check(T.sprintOpen(all, {}, true).size === all.length, "sandbox opens every deck");
   const none = T.sprintDecks({}, false, rnd);
@@ -1645,7 +1645,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   eq([T.streakText(35, 0, 5), T.streakText(1, 0, 5), T.streakText(0, 2, 5)], ["35 days in a row", "1 day in a row", "2 of 5 full days this week"], "the line under the day's name");
   eq(T.recoverySummary({}, 0, String), null, "nothing about recovery before the first one");
   eq(T.recoverySummary({ a: { done: true, delayedSeen: 3, delayedRight: 2 }, b: { due: 9 } }, 0, (t) => `${t} h`), "Recall recovery: 1 recovered · 2 of 3 later checks right · next check in 9 h", "recovery in one line on Me");
-  eq(ids(plan(20, 15)), ["reviews", "sprint", "leech", "lessons", "decode", "ear"], "20 min fits everything in screen order, the sprint straight after reviews");
+  eq(ids(plan(20, 15)), ["reviews", "sprint", "lessons", "leech", "decode", "ear"], "20 min fits everything in screen order, the sprint straight after reviews");
   const paused = plan(12, 40);
   check(ids(paused).includes("lessons") && paused.total <= 12, "paused lessons are shown but don't use up the day");
   // X2: once the session opens, the day's steps stay put while misses come back (IA-1).
@@ -2077,7 +2077,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   // Every key the app logs is a study key or a known sub-count.
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
   const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
-  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill", "mixups", "recoveryRight", "recoveryDelayed", "recoveryDelayedRight"]);
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill", "mixups", "wordsRight", "wordsNew", "wordSets", "recoveryRight", "recoveryDelayed", "recoveryDelayedRight"]);
   for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
   // 400 days in a row: the log compacts old days, and the streak keeps counting.
   let log = {};
@@ -3169,7 +3169,22 @@ for (const mode of ["th", "lo"]) {
   // Real-world decks: Thai only, beside the ladder, open once Letters is fluent.
   check(["signs", "numbers", "loans"].every((id) => deck(id)?.side && deck(id).ready), "Signs, Numbers and Loanwords decks are ready with every letter");
   check(T.sprintDecksLo({}, true).every((d) => !d.side), "the Lao sprint has no Thai-only decks");
-  eq([...T.sprintOpen(decks, {}, false)], ["letters"], "only Letters opens at first");
+  // Meanings (0.89): the words you've met in Words or with their letters.
+  {
+    const w = T.wordList(), rec = { n: 0, due: 0, last: 0, t0: 0, ok: 2, miss: 0, dir: "hear" };
+    const met = (n) => Object.fromEntries(w.slice(0, n).map((x) => [x.th, rec]));
+    const at = (n, srs = {}) => T.sprintDecks(srs, false, () => 0.3, met(n)).find((d) => d.id === "meanings");
+    eq([at(0).ready, at(7).ready, at(8).ready, at(8).items.length], [false, false, true, 8], "Meanings opens with 8 words met");
+    check(T.sprintOpen(T.sprintDecks({}, false, () => 0.3, met(8)), {}, false).has("meanings"), "and needs no letters at all");
+    eq(T.sprintSessionDeck(T.sprintDecks({}, true, () => 0.3), new Set(["letters", "meanings"]), {})?.id, "letters", "the daily sprint still starts with Letters");
+    const it = at(8).items[0];
+    check(it.sub && !T.sprintDecks(Object.fromEntries(T.courseItems("th").filter((i) => i.tier === "glyph").map((i) => [i.id, { stage: 1 }])), false, () => 0.3, met(8)).find((d) => d.id === "meanings").items[0].sub, "its reading shows only while its letters are new");
+    ["see", "hear"].forEach((m) => { const o = T.sprintOptions(at(8), it, m, () => 0.4); eq([o.length, o.filter((x) => x.right).map((x) => x.label)], [4, [it.answer]], `${m}: four meanings, one right`); });
+    const st = { onboarded: true, srs: {}, log: { "2026-12-22": { words: 6 } }, words: met(3) };
+    eq(T.readBackup(JSON.stringify(T.makeBackup(st))).state.words, met(3), "a backup carries Words");
+    check(T.sanitizeState({ srs: {}, words: [] }).problems.includes("words"), "a damaged Words map is named and dropped");
+  }
+  eq([...T.sprintOpen(decks, {}, false)], ["letters", "meanings"], "Letters opens at first, and Meanings, which waits for no letters (0.89)");
   const fluentLetters = T.sprintOpen(decks, { fluent: { letters: ["2026-11-01", "2026-11-02"] } }, false);
   check(["vowels", "signs", "numbers", "loans"].every((id) => fluentLetters.has(id)) && !fluentLetters.has("marks"), "fluent Letters opens Vowels and the real-world decks, not Tone marks");
   const signs = deck("signs");
@@ -3661,7 +3676,29 @@ for (const mode of ["th", "lo"]) {
   const blockedPlan = T.planToday({ ...base, ...stuck });
   const blocked = blockedPlan.planned.map((st) => st.id);
   // 0.84.1: 0.83 dropped the sprint here, which took it away for weeks. Now it stays and drills the blockers.
-  check(free.includes("sprint") && blocked.includes("sprint") && blocked.includes("mixups") && blocked.includes("wait"), `blocked: the sprint stays beside Mix-ups and Waiting letters (${blocked.join(",")})`);
+  check(free.includes("sprint") && blocked.includes("sprint") && blocked.includes("wait"), `blocked: the sprint stays beside Waiting letters (${blocked.join(",")})`);
+  // 0.89: one drill for weak spots a day, the one done longest ago, and Words after the lessons.
+  {
+    const k = (n) => T.todayKey(T.calendarDay(Date.now(), -n)), noop = () => {};
+    const all = { ...base, dailyMinutes: 30, ...stuck, leeches: [{ th: "ก" }], recovery: { count: 2, onClick: noop }, words: { met: 12, due: 4, left: 900 } };
+    const ids = (x) => T.planToday({ ...all, ...x }).planned.map((st) => st.id);
+    const weak = (x) => ids(x).filter((id) => T.WEAK_SPOTS.includes(id));
+    eq(ids({}).slice(0, 4), ["reviews", "sprint", "words", "recovery"], "a stuck day: reviews, sprint, Words, then one drill");
+    eq(ids({ lessonQueue: [g("ก")] }).slice(0, 4), ["reviews", "sprint", "lessons", "words"], "with lessons ready they come before Words");
+    const log = {}; const seen = [];
+    for (let day = 0; day < 8; day += 1) { const [id] = weak({ log }); seen.push(id); const older = {}; Object.entries(log).forEach(([key, v]) => { older[T.todayKey(T.calendarDay(new Date(`${key}T12:00:00`).getTime(), -1))] = v; }); Object.keys(log).forEach((key) => delete log[key]); Object.assign(log, older, { [k(1)]: { [{ recovery: "recovery", wait: "waitDrill", mixups: "mixups", leech: "leech" }[id]]: 1 } }); }
+    eq(seen, ["recovery", "wait", "mixups", "leech", "recovery", "wait", "mixups", "leech"], "the drills take turns");
+    eq(weak({ log: { [k(1)]: { recovery: 1 }, [k(0)]: { recovery: 1 } } }), ["recovery"], "today's drill stays once it is done");
+    const morning = T.planToday({ ...all, recovery: null }), pinned = T.planPinFor(morning, "th", 30);
+    eq(weak({ recovery: null }), ["wait"], "with no recovery due, waiting letters go first");
+    eq(weak({ pinned }), ["wait"], "a drill that comes due later doesn't push out the one the day started with");
+    const old = { ...pinned, steps: [{ id: "reviews", label: "Reviews", min: 3 }, { id: "mixups", label: "Mix-ups", min: 2 }, { id: "wait", label: "Wait", min: 2 }] };
+    check(T.planToday({ ...all, pinned: old }).planned.filter((st) => T.WEAK_SPOTS.includes(st.id)).every((st) => !st.disabled), "a day started before the update keeps its drills");
+    const step = (words, today = {}) => T.planToday({ ...base, words, log: { [k(0)]: today } }).planned.find((st) => st.id === "words");
+    eq([step({ met: 0, due: 0, left: 1000 }).label, step({ met: 5, due: 4, left: 9 }).note], ["Your first words", "4 to check, then new ones"], "the Words step says what waits");
+    eq([step({ met: 5, due: 0, left: 9 }, { wordSets: 1, wordsNew: 6 }).done, step({ met: 5, due: 0, left: 9 }, { words: 4 }).done, step({ met: 5, due: 0, left: 9 }, { wordSets: 1, wordsNew: 6 }).note], [true, false, "6 new today"], "a finished sitting ticks it, a few answers don't");
+    eq([step({ met: 9, due: 0, left: 0 }), step(null)], [undefined, undefined], "nothing due and nothing new, or the Lao course: no step");
+  }
   const step = blockedPlan.planned.find((st) => st.id === "sprint");
   eq([step.aim, step.note], [[g("ข").id], "60 seconds · ข come up more"], "and is aimed at the waiting letters");
   check(!T.planToday(base).planned.find((st) => st.id === "sprint").aim, "with nothing waiting it isn't aimed");

@@ -19,7 +19,7 @@ createRoot(document.getElementById("root")).render(<App />);
 const result = await build({ entryPoints: [join(tmp, "entry.jsx")], bundle: true, minify: true, format: "iife", jsx: "automatic", charset: "utf8", write: false, nodePaths: [join(root, "node_modules")], define: { "process.env.NODE_ENV": '"production"' } });
 const js = result.outputFiles[0].text.replaceAll("</script", "<\\/script");
 writeFileSync(join(tmp, "in.css"), "@tailwind base; @tailwind components; @tailwind utilities;");
-writeFileSync(join(tmp, "tailwind.config.cjs"), `module.exports = { presets: [require(${JSON.stringify(join(root, "tailwind.preset.cjs"))})], content: [${JSON.stringify(join(root, "SuvarnaKani.jsx"))}, ${JSON.stringify(join(root, "content", "*.js"))}] };`);
+writeFileSync(join(tmp, "tailwind.config.cjs"), `module.exports = { presets: [require(${JSON.stringify(join(root, "tailwind.preset.cjs"))})], content: [${JSON.stringify(join(root, "SuvarnaKani.jsx"))}, ${JSON.stringify(join(root, "content", "*.js"))}, ${JSON.stringify(join(root, "words", "*.jsx"))}] };`);
 execFileSync(join(root, "node_modules/.bin/tailwindcss"), ["-c", join(tmp, "tailwind.config.cjs"), "-i", join(tmp, "in.css"), "-o", join(tmp, "out.css"), "--minify"], { stdio: "ignore" });
 const css = readFileSync(join(tmp, "out.css"), "utf8");
 let stale = 0;
