@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { WORDS_SRC } from "../content/words.js";
 import * as W from "../words/track.js";
+import * as L from "../words/lines.js";
 
 const root = new URL("..", import.meta.url).pathname;
 const out = join(mkdtempSync(join(tmpdir(), "sk-words-")), "app.mjs");
@@ -115,6 +116,29 @@ eq(W.sanitizeWords(null), {}, "no save");
   const met = Object.keys(state).length, known = Object.values(state).filter((x) => x.n >= W.KNOWN_STEP).length;
   console.log(`  60 days at 74% right: ${metAt30} words met by day 30, ${met} by day 60, ${known} past the 7-day check`);
   check(met > 200 && met > metAt30 + 60 && known > 60, `words keep coming (${metAt30}, ${met}, ${known})`);
+}
+// Every word has a scene, and its gap shows once.
+check(list.every((w) => w.scenes.length >= 1 && w.scenes.every((x) => x.split("_").length === 2)), "every word has a scene with one gap");
+eq(list.filter((w) => /Josh/.test(w.scenes.join(" ") + w.ex + w.en)).length, 0, "no names of real people");
+
+// Everyday lines: only readable ones, due before new, a waiting letter first, and no line twice.
+{
+  const known = new Set([..."กขคงจชดตนบปผมยรลวสหอาิีึืุูเแโใไะัำ็่้์"]);
+  const ready = (t) => [...t].every((c) => !/[ก-๙]/.test(c) || known.has(c));
+  const all = L.everydayLines(list), open = L.readableLines(list, ready);
+  eq(new Set(all.map((w) => w.ex)).size, all.length, "no line twice");
+  check(open.length > 200 && open.every((w) => ready(w.ex)), `only lines whose letters are known (${open.length})`);
+  const none = L.nextLines({ list, ready: () => false, now: t0 }); eq(none, [], "no letters, no lines");
+  const first = L.nextLines({ list, ready, now: t0 }); eq(first.length, 3, "three a day");
+  const aimed = L.nextLines({ list, ready, aim: ["ข"], now: t0 }); check(aimed.every((w) => w.ex.includes("ข")), "a letter that lessons wait on comes first");
+  const met = open.find((w) => w.rank > 300 && [...w.ex].length < 14); eq(L.nextLines({ list, ready, state: { [met.th]: {} }, now: t0 })[0].num, met.num, "then lines whose word you've met");
+  let read = Object.fromEntries(first.map((w, i) => [w.num, L.lineRead(undefined, i > 0, t0)]));
+  const day = (n) => W.dayStart(t0, n) + 9 * 3600e3;
+  eq([read[first[0].num].due, read[first[1].num].due], [W.dayStart(t0, 1), W.dayStart(t0, 7)], "a missed line comes back tomorrow, one you read in a week");
+  check(!L.nextLines({ list, ready, read, now: t0 }).some((w) => read[w.num]), "nothing comes back the same day");
+  eq(L.nextLines({ list, ready, read, now: day(1) })[0].num, first[0].num, "the missed one leads the next day");
+  read = { ...read, [first[1].num]: L.lineRead(read[first[1].num], true, day(7)) }; eq(read[first[1].num].due, W.dayStart(day(7), 30), "then a month");
+  eq(L.sanitizeLines({ 5: { n: 9, due: 3 }, x: { n: 1, due: 1 }, 6: null, 7: { n: 1 } }), { 5: { n: 3, due: 3, last: 0 } }, "sanitizeLines");
 }
 // 11. Josh's kind of save: opening the track changes no course card (run with SK_SAVE=path to use a real backup).
 if (process.env.SK_SAVE && existsSync(process.env.SK_SAVE)) { const b = JSON.parse(readFileSync(process.env.SK_SAVE, "utf8")), srs = b.state.srs, was = JSON.stringify(srs); const s = W.startSitting({ list, state: {}, srs, now: t0, minutes: 5 }); console.log("  on the save:", JSON.stringify(W.wordStats(list, {}, srs, t0)), "first words:", s.met.concat(s.fresh).join(" ")); eq(JSON.stringify(srs), was, "the course's own memory is untouched"); check(!s.met.concat(s.fresh).some((th) => W.inCourse(by.get(th), srs)), "no started course word is offered"); }

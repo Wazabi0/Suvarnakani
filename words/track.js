@@ -21,9 +21,9 @@ const GAP = 3;
 export function parseWords(src, course = []) {
   const cards = new Map(course.filter((i) => i.tier !== "glyph" && i.th).map((i) => [i.th, i]));
   return src.trim().split("\n").map((line, rank) => {
-    const [num, th, roman, meaning, pos, ex, en] = line.split("|");
+    const [num, th, roman, meaning, pos, ex, en, scenes = ""] = line.split("|");
     const card = cards.get(th);
-    return { num: Number(num), rank, th, roman: roman || (card?.thRoman || "").split(" ·")[0], meaning: (meaning || card?.meaning || "").replace(/ \(Lao [^)]*\)/, ""), pos, ex, en, courseId: card?.id || null };
+    return { num: Number(num), rank, th, roman: roman || (card?.thRoman || "").split(" ·")[0], meaning: (meaning || card?.meaning || "").replace(/ \(Lao [^)]*\)/, ""), pos, ex, en, scenes: scenes ? scenes.split("^") : [], courseId: card?.id || null };
   });
 }
 

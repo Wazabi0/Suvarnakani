@@ -22,8 +22,11 @@ import { LIBRARY_SRC } from "./content/library.js";
 import { BRIDGE_LAWS } from "./content/bridge-laws.js";
 import { STREET_PACKS, SIGN_SRC } from "./content/street.js";
 import { WORDS_SRC } from "./content/words.js";
+import { TH_LINE_WORDS, TH_SPLITS, TH_WHOLE, TH_WORDS } from "./content/thai-words.js";
 import { SPRINT_MIN as MEANINGS_MIN, courseRung, meaningOptions, metWords, parseWords, sanitizeWords, shiftWords, wordStats } from "./words/track.js";
 import WordsTrack from "./words/WordsTrack.jsx";
+import { LINES_DAILY, readableLines, sanitizeLines } from "./words/lines.js";
+import LinesRead from "./words/LinesRead.jsx";
 
 /* ============================================================================
  * SuvarṇaKani (สุวรรณกานิ / ສຸວັນນະການິ)
@@ -32,7 +35,7 @@ import WordsTrack from "./words/WordsTrack.jsx";
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.89.0";
+const APP_VERSION = "0.90.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -415,44 +418,6 @@ const TH_TEMPLATES = [
 ];
 /* Words read against their spelling. */
 const TH_EXCEPTIONS = { ก็: { roman: "kɔ̂", tone: "falling" }, น้ำ: { roman: "náam" }, เก้า: { roman: "kâao" }, เช้า: { roman: "cháao" }, เท้า: { roman: "tháao" }, โทร: { roman: "thoo" }, เปล่า: { roman: "plàao" } };
-/* The letters of each spoken syllable, for words whose syllables don't follow from the spelling
- * (TONE-3, TONE-8, TONE-9). The reading comes from the course or TH_WORDS. "(ล)" marks a letter
- * read twice: the final of one syllable is the start of an unwritten linking syllable (ผล-ละ-ไม้). */
-const TH_SPLITS = {
-  ตำรวจ: ["ตำ", "รวจ"], ประโยค: ["ประ", "โยค"],
-  สามารถ: ["สา", "มารถ"], ผลไม้: ["ผล", "(ล)", "ไม้"], ภรรยา: ["ภรร", "(ร)", "ยา"], ญาติ: ["ญาติ"], มกราคม: ["มก", "(ก)", "รา", "คม"],
-  พฤษภาคม: ["พฤษ", "(ษ)", "ภา", "คม"], กรกฎาคม: ["ก", "ร", "ก", "ฎา", "คม"], พฤศจิกายน: ["พฤศ", "(ศ)", "จิ", "กา", "ยน"], โทรศัพท์: ["โท", "ร", "ศัพท์"],
-  ภูมิใจ: ["ภูมิ", "ใจ"], สกปรก: ["สก", "(ก)", "ปรก"], ภาษาอังกฤษ: ["ภา", "ษา", "อัง", "กฤษ"], กรุณา: ["ก", "รุ", "ณา"],
-  // TH_WORDS
-  ชาติ: ["ชาติ"], เหตุ: ["เหตุ"], ธาตุ: ["ธาตุ"], เกียรติ: ["เกียรติ"], ภูมิ: ["ภูมิ"], ประวัติ: ["ประ", "วัติ"], คุณภาพ: ["คุณ", "(ณ)", "ภาพ"],
-  ราชการ: ["ราช", "(ช)", "การ"], สุขภาพ: ["สุข", "(ข)", "ภาพ"], ปกติ: ["ปก", "(ก)", "ติ"], จักรยาน: ["จัก", "(ก)ร", "ยาน"], ตุ๊กตา: ["ตุ๊ก", "(ก)", "ตา"],
-  วิทยาลัย: ["วิท", "(ท)", "ยา", "ลัย"], โทรทัศน์: ["โท", "ร", "ทัศน์"], ประวัติศาสตร์: ["ประ", "วัต", "(ต)ิ", "ศาสตร์"],
-  มหาวิทยาลัย: ["ม", "หา", "วิท", "(ท)", "ยา", "ลัย"], อุบัติเหตุ: ["อุ", "บัต", "(ต)ิ", "เหตุ"], สมบัติ: ["สม", "บัติ"], แสดง: ["แส", "ดง"],
-  เสมอ: ["เส", "มอ"], เฉพาะ: ["เฉ", "พาะ"], เสด็จ: ["เส", "ด็จ"], แผนก: ["แผ", "นก"], อังกฤษ: ["อัง", "กฤษ"], ทฤษฎี: ["ทฤษ", "(ษ)", "ฎี"],
-  ประพฤติ: ["ประ", "พฤติ"], ธรรมดา: ["ธรรม", "(ม)", "ดา"], ธรรมชาติ: ["ธรรม", "(ม)", "ชาติ"], บริการ: ["บ", "ริ", "การ"], ไปรษณีย์: ["ไปร", "ษ", "ณีย์"],
-  จราจร: ["จ", "รา", "จร"],
-  // Signs (L1, L3)
-  อันตราย: ["อัน", "ต", "ราย"], กรุงเทพมหานคร: ["กรุง", "เทพ", "ม", "หา", "น", "คร"],
-  // The next words (L6)
-  ชาร์จ: ["ชาร์จ"],
-  // Loanwords (L4)
-  คอนเสิร์ต: ["คอน", "เสิร์ต"], อพาร์ตเมนต์: ["อ", "พาร์ต", "เมนต์"], ฟาร์ม: ["ฟาร์ม"], กอล์ฟ: ["กอล์ฟ"], ไอศกรีม: ["ไอ", "ศ", "กรีม"],
-};
-/* Common words outside the course that the spelling rules read wrong (TONE-8, TONE-9), so the
- * Decoder knows them. Their syllables are in TH_SPLITS. */
-const TH_WORDS = [
-  ["ชาติ", "châat", "nation", "falling"], ["เหตุ", "hèet", "cause, reason", "low"], ["ธาตุ", "thâat", "element", "falling"], ["เกียรติ", "kìat", "honour", "low"],
-  ["ภูมิ", "phuum", "land; level", "mid"], ["ประวัติ", "prà-wàt", "history (of a person or place)", "low low"], ["คุณภาพ", "khun-ná-phâap", "quality", "mid high falling"],
-  ["ราชการ", "râat-chá-kaan", "government service", "falling high mid"], ["สุขภาพ", "sùk-khà-phâap", "health", "low low falling"], ["ปกติ", "pòk-kà-tì", "normal, usual", "low low low"],
-  ["จักรยาน", "jàk-krà-yaan", "bicycle", "low low mid"], ["ตุ๊กตา", "túk-kà-taa", "doll", "high low mid"], ["วิทยาลัย", "wít-thá-yaa-lai", "college", "high high mid mid"],
-  ["โทรทัศน์", "thoo-rá-thát", "television", "mid high high"], ["ประวัติศาสตร์", "prà-wàt-tì-sàat", "history", "low low low low"],
-  ["มหาวิทยาลัย", "má-hǎa-wít-thá-yaa-lai", "university", "high rising high high mid mid"], ["อุบัติเหตุ", "ù-bàt-tì-hèet", "accident", "low low low low"],
-  ["สมบัติ", "sǒm-bàt", "property, treasure", "rising low"], ["แสดง", "sà-dɛɛng", "show, perform", "low mid"], ["เสมอ", "sà-mə̌ə", "always; equal", "low rising"],
-  ["เฉพาะ", "chà-phɔ́", "only, specific", "low high"], ["เสด็จ", "sà-dèt", "go (royal)", "low low"], ["แผนก", "phà-nɛ̀ɛk", "department", "low low"],
-  ["อังกฤษ", "ang-krìt", "English, England", "mid low"], ["ทฤษฎี", "thrít-sà-dii", "theory", "high low mid"], ["ประพฤติ", "prà-phrʉ́t", "behave", "low high"],
-  ["ธรรมดา", "tham-má-daa", "ordinary", "mid high mid"], ["ธรรมชาติ", "tham-má-châat", "nature", "mid high falling"], ["บริการ", "bɔɔ-rí-kaan", "service", "mid high mid"],
-  ["ไปรษณีย์", "prai-sà-nii", "post office", "mid low mid"], ["จราจร", "jà-raa-jɔɔn", "traffic", "low mid mid"],
-].map(([th, thRoman, meaning, tones]) => ({ th, thRoman, meaning, tone: tones.split(" ") }));
 /* Syllables spelt long but said short in Bangkok (TONE-10). The tone still follows the spelling. */
 const TH_SHORTENED = { เก่ง: "kèng", เล่น: "lên", เต้น: "tên", เช่น: "chên", เน้น: "nén", แต่ง: "tɛ̀ng", แข่ง: "khɛ̀ng", ห้อง: "hɔ̂ng", ต้อง: "tɔ̂ng", เพชร: "phét" };
 
@@ -650,8 +615,19 @@ function thaiLexicon() {
     if (it.tier === "glyph" || it.sense) return;
     add(it.th, { roman: (it.thRoman || "").split(" ·")[0], meaning: it.meaning, tone: it.tone, id: it.id });
   });
+  // The Words list's own words (0.90), so everyday lines and the Decoder know them. One made of
+  // words that are already here (ทุกวัน, เก็บเงิน) stays out, or a line would show it as one piece.
+  parseWords(WORDS_SRC).filter((w) => w.roman && !/[ๆฯ ]/.test(w.th)).sort((a, b) => a.th.length - b.th.length).forEach((w) => {
+    if (TH_WHOLE.has(w.th) || !madeOfWords(w.th, lex)) add(w.th, { roman: w.roman, meaning: w.meaning, tone: w.roman.split(/[-\s]+/).map(toneOfRoman) });
+  });
+  TH_LINE_WORDS.split("\n").forEach((l) => { const [th, roman, meaning] = l.split("|"); add(th, { roman, meaning, tone: roman.split("-").map(toneOfRoman) }); });
   thaiLexiconCache = lex;
   return lex;
+}
+function madeOfWords(th, lex) {
+  const ends = new Set([0]);
+  for (let i = 0; i < th.length; i += 1) if (ends.has(i)) for (let j = i + 1; j <= th.length; j += 1) if (lex.has(th.slice(i, j))) ends.add(j);
+  return ends.has(th.length);
 }
 const extraLexicon = [];
 /* Words from the slicer sentences and street signs also count as known readings. */
@@ -5273,7 +5249,7 @@ const lawShift = (sched, since, now) => Object.fromEntries(Object.entries(sched)
  * moves, GAM-6), `partMiss` (reviews wrong only on a part, PL1), `waitDrill` (the waiting-letters
  * drill, UN2, inside `drills`) and `planDone` (the whole plan done, GAM-11).
  */
-const ACTIVITY_KEYS = ["recovery", "reviews", "lessons", "words", "ear", "shadow", "traces", "bridge", "signs", "drills", "reads", "decode", "prod", "sprint", "a"];
+const ACTIVITY_KEYS = ["recovery", "reviews", "lessons", "words", "lineReads", "ear", "shadow", "traces", "bridge", "signs", "drills", "reads", "decode", "prod", "sprint", "a"];
 const dayActivity = (d) => (d ? ACTIVITY_KEYS.reduce((n, k) => n + (Number(d[k]) || 0), 0) : 0);
 const isStudyDay = (d) => dayActivity(d) > 0;
 /** Noon on the calendar day `n` days from `t`. Steps by date, so daylight saving can't skip or repeat a day. */
@@ -5687,7 +5663,7 @@ function todayPractice({ srs, mode, bridgeSched, log, sandbox = false, now = Dat
  * are skipped past. The rotating practice step goes ahead of the fillers every other day.
  * From SPRINT_DAILY_MIN minutes the sprint is no filler: its 2 minutes are set aside first (0.84.1).
  */
-const PLAN_PRIORITY = ["reviews", "trial", "lessons", "words", "recovery", "wait", "plant", "ear", "prod", "leech", "mixups", "lines", "practice", "sprint", "decode"];
+const PLAN_PRIORITY = ["reviews", "trial", "lessons", "words", "read", "recovery", "wait", "plant", "ear", "prod", "leech", "mixups", "lines", "practice", "sprint", "decode"];
 const PLAN_FILLERS = new Set(["sprint", "decode"]);
 const SPRINT_DAILY_MIN = 10;
 /** One sitting of Words a day: about six new words and the day's checks. */
@@ -5713,7 +5689,7 @@ const planRank = (id, practiceLast = false) => {
   return i < 0 ? PLAN_PRIORITY.length + 1 : i;
 };
 /** Which log key shows a step ran today, for a step the day's plan holds that has since gone. */
-const STEP_LOG = { recovery: "recovery", lessons: "lessons", words: "wordSets", wait: "waitDrill", mixups: "mixups", leech: "leech", trial: "trial", decode: "decode", sprint: "sprint", prod: "prod", ear: "ear", lines: "lines", "practice-trace": "traces", "practice-mekong": "bridge", "practice-sign": "signs", "practice-shadow": "shadow", "practice-story": "reads" };
+const STEP_LOG = { recovery: "recovery", lessons: "lessons", words: "wordSets", read: "lineSets", wait: "waitDrill", mixups: "mixups", leech: "leech", trial: "trial", decode: "decode", sprint: "sprint", prod: "prod", ear: "ear", lines: "lines", "practice-trace": "traces", "practice-mekong": "bridge", "practice-sign": "signs", "practice-shadow": "shadow", "practice-story": "reads" };
 /** The day's plan as it was when the session first opened: which steps, with their labels. */
 const planPinFor = (plan, mode, minutes, now = Date.now()) => ({ day: todayKey(now), mode, minutes, steps: plan.planned.map(({ id, label, short, min, thai }) => ({ id, label, short, min, thai: !!thai })) });
 /** New items a day by the daily minutes (S2, CUR-6): 3 for 5 minutes, 5 for 12, 10 for 20. */
@@ -5741,7 +5717,7 @@ function lessonGuard({ reviewCount, log, dailyMinutes, catchUp = false, queueSiz
   if (!note && load != null && load > budget * 0.8) batch = Math.max(1, Math.min(batch, Math.round((base * (budget - load)) / (budget * 0.2))));
   return { paused: !!note, note, slow, batch, base, acc, load, budget };
 }
-function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, onReviews, onLessons, onLeech, practice, trial, prod, lines = null, plant = null, decode = false, sprint = false, pinned = null, comeback = false, wait = null, mixups = null, recovery = null, words = null }) {
+function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, onReviews, onLessons, onLeech, practice, trial, prod, lines = null, plant = null, decode = false, sprint = false, pinned = null, comeback = false, wait = null, mixups = null, recovery = null, words = null, read = 0 }) {
   const today = log[todayKey()] || {};
   const budget = reviewBudget(dailyMinutes);
   // Catch-up (S5): when more than two days' worth is due (or a comeback is still under way), today's
@@ -5765,6 +5741,8 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
     const ran = (today.wordSets || 0) > 0;
     steps.push({ id: "words", label: words.met || ran ? "Words" : "Your first words", short: "Words", min: WORDS_DAILY_MIN, done: ran, note: ran ? (today.wordsNew ? `${today.wordsNew} new today` : "Done today") : words.due ? `${words.due} to check, then new ones` : "New words by sound, most useful first", tool: "words" });
   }
+  // Everyday lines (0.90): real phrases whose every letter you know, read aloud.
+  if (read >= LINES_DAILY || today.lineSets) steps.push({ id: "read", label: `Read ${LINES_DAILY} everyday lines`, short: "Lines", min: 2, done: (today.lineSets || 0) > 0, note: today.lineSets ? "Done today" : `${read} lines use only letters you know`, tool: "read", ...(wait?.cards?.length ? { aim: wait.cards.map((w) => w.label.replace("◌", "")).filter((x) => [...x].length === 1) } : {}) });
   // Only the leech drill itself ticks this step, not a sprint or a trial (BUGR-5).
   if (leeches.length || today.leech) steps.push({ id: "leech", label: leeches.length ? `Tricky items drill: ${leeches.slice(0, 3).map((l) => l.th).join(" ")}` : "Tricky items drill", short: "Tricky items", thai: leeches.length > 0, min: 2, done: (today.leech || 0) > 0, onClick: onLeech, disabled: !leeches.length && !today.leech });
   // Mix-ups (PL3): the pairs you confuse, named, two minutes side by side.
@@ -5816,10 +5794,10 @@ function planToday({ srs, reviewCount, lessonQueue, leeches, log, dailyMinutes, 
   // Opt-in production track: about ten English-to-Thai cards a day.
   if (prod) steps.push({ id: "prod", label: prod.label, short: "Build and say", min: 3, done: prod.done, note: prod.note, onClick: prod.onClick });
   if (practice) steps.push({ id: `practice-${practice.kind}`, label: practice.label, short: { trace: "Trace", mekong: "Mekong", sign: "Sign", shadow: "Shadow", story: "Story" }[practice.kind], thai: practice.thai, min: 3, done: practice.done, note: practice.note, tool: practice.kind });
-  // Lessons, then Words, then the day's one drill for weak spots. A day already started keeps the drills it had.
+  // Lessons, Words, everyday lines, then the day's one drill for weak spots. A day already started keeps the drills it had.
   const inPin = WEAK_SPOTS.filter((id) => pinned?.steps.some((p) => p.id === id));
   const drill = inPin.length ? inPin : weakSpotFor(steps.map((st) => st.id), log);
-  const place = (st) => (WEAK_SPOTS.includes(st.id) ? 3 : ["reviews", "trial", "sprint"].includes(st.id) ? 0 : { lessons: 1, words: 2 }[st.id] || 4);
+  const place = (st) => (WEAK_SPOTS.includes(st.id) ? 4 : ["reviews", "trial", "sprint"].includes(st.id) ? 0 : { lessons: 1, words: 2, read: 3 }[st.id] || 5);
   steps = steps.filter((st) => !WEAK_SPOTS.includes(st.id) || drill.includes(st.id)).sort((x, y) => place(x) - place(y));
   // The budget is filled by priority, not by screen order. Paused lessons are shown but cost nothing.
   const cost = (st) => (st.disabled ? 0 : st.min);
@@ -5890,7 +5868,7 @@ function PlanStep({ step, isNext, onRun }) {
 }
 
 /** What a step is called in the middle of a sentence. */
-const STEP_SAY = { trial: "the level test", recovery: "recall recovery", wait: "the letters your words wait for", sprint: "the one-minute sprint", words: "words", ear: "the ear set", leech: "tricky items", mixups: "mix-ups", decode: "new syllables", prod: "building words", lines: "sentences", plant: "a new garden bed", "practice-trace": "tracing", "practice-mekong": "Mekong rules", "practice-sign": "a street sign", "practice-shadow": "shadowing", "practice-story": "a story" };
+const STEP_SAY = { trial: "the level test", recovery: "recall recovery", wait: "the letters your words wait for", sprint: "the one-minute sprint", words: "words", read: "everyday lines", ear: "the ear set", leech: "tricky items", mixups: "mix-ups", decode: "new syllables", prod: "building words", lines: "sentences", plant: "a new garden bed", "practice-trace": "tracing", "practice-mekong": "Mekong rules", "practice-sign": "a street sign", "practice-shadow": "shadowing", "practice-story": "a story" };
 const stepSay = (st) => STEP_SAY[st.id] || (st.id === "lessons" ? st.label : st.short || st.label).toLowerCase();
 /** The rest of the day in one line: "11 reviews first, then the one-minute sprint and 5 more steps." */
 function planLine(planned) {
@@ -6004,7 +5982,7 @@ function nextReviewLine(at, now) {
  * the next step ready, and it ends on a summary of the day.
  */
 /** Which Practice tool a session step runs, for its one-time intro and the "New" badge (IA-5). */
-const STEP_TOOL_ID = { words: "words", ear: "dojo", shadow: "shadow", trace: "write", mekong: "bridge", decode: "decode", sprint: "sprint" };
+const STEP_TOOL_ID = { words: "words", read: "lines", ear: "dojo", shadow: "shadow", trace: "write", mekong: "bridge", decode: "decode", sprint: "sprint" };
 /** The step after `id` that still needs doing. */
 const nextOpenStep = (planned, id) => planned.find((st) => st.id !== id && !st.done && !st.disabled) || null;
 /** What a sheet's finish button says when the session will carry on: "Next: Ear set". */
@@ -7382,6 +7360,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   const practiceToday = useMemo(() => todayPractice({ srs, mode, bridgeSched, log, sandbox, streetOpen, ear, storyOpen, prefer: preferPractice, album: drills.album || {} }), [srs, mode, bridgeSched, log, sandbox, streetOpen, ear, storyOpen, preferPractice, drills.album]);
   const mixupsToday = useMemo(() => (sandbox ? [] : mixupPairs(personalPairs, course, srs, 2, blockedNow ? new Set(waitCards.map((w) => w.card.id)) : null)), [srs, course, sandbox, blockedNow, waitCards, logVer]);
   const wordsNow = useMemo(() => (mode === "lo" ? null : wordStats(wordList(), words, srs, Math.min(now, runtimePrefs.vacationSince ?? Infinity))), [mode, words, srs, now]);
+  const linesOpen = useMemo(() => (mode === "lo" ? 0 : readableLines(wordList(), letterGate(srs, "th", sandbox).ready).length), [mode, srs, sandbox]);
   const plan = planToday({
     pinned: pin,
     srs,
@@ -7403,6 +7382,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     decode: readFaster.decode,
     sprint: readFaster.sprint,
     words: wordsNow,
+    read: linesOpen,
     mixups: mixupsToday.length ? { label: mixupsToday.map((p) => `${mode === "lo" ? p.a.lo : p.a.th}/${mode === "lo" ? p.b.lo : p.b.th}`).join(" · "), onClick: () => setMixupRun(mixupsToday) } : null,
     wait: waitCards.length ? { cards: waitCards.map((w) => ({ id: w.card.id, label: mode === "lo" ? w.card.lo : w.card.th })), words: waitingCount, onClick: () => practiseIds(waitCards.slice(0, 6).map((w) => w.card.id), { tag: "wait", twice: true }) } : null,
   });
@@ -9412,6 +9392,7 @@ const RECALL_ROWS = [
   ["pattern", "Patterns", (r) => r.track === "pattern"],
   ["produce", "Production", (r) => r.track === "produce"],
   ["word", "Words", (r) => r.track === "word"],
+  ["line", "Everyday lines", (r) => r.track === "line"],
   ["sound", "Sounds", (r) => r.track === "sound"],
 ];
 /** An answer on a settled card: past the 4h-2d steps and not a relearn. Older entries count as settled. */
@@ -16926,6 +16907,14 @@ const SPRINT_DECK_INFO = [
 /** The Words list, built once: its readings and meanings come from the course cards where there is one. */
 let wordListCache = null;
 const wordList = () => (wordListCache ||= parseWords(WORDS_SRC, courseItems("th")));
+/** A line's words with their readings and meanings. The word the line was written for stays whole (ไม่ต้อง, not ไม่ + ต้อง). */
+function lineParts(text, word = null) {
+  const parts = segmentThai(text).filter((w) => !w.other).map((w) => ({ text: w.text, roman: w.roman || w.syllables.map((x) => x.roman).filter(Boolean).join("-"), meaning: w.meaning || "" }));
+  for (let i = 0; word && i < parts.length; i += 1) for (let j = i + 1; j < parts.length; j += 1) {
+    if (parts.slice(i, j + 1).map((p) => p.text).join("") === word.th) { parts.splice(i, j - i + 1, { text: word.th, roman: word.roman, meaning: word.meaning }); return parts; }
+  }
+  return parts;
+}
 /** What the Words screens take from the app: the study frame, and the back button. */
 const WORDS_UI = { Run: StudyRun, Stage, Foot, Main: MainButton, Side: SideButton, Ask, Verdict, RoundFoot, useBack: useBackClose };
 /* The sign deck: words from the signs you can read, each in its sign's own face and colours. */
@@ -17052,12 +17041,14 @@ const sprintAimed = (x, aim) => !!aim?.length && (aim.includes(x.key) || (!!x.si
 /**
  * The deck the daily session runs: the first open one that isn't fluent yet (else the last open one).
  * While new words wait on vowels or tone marks, every other day goes to a deck holding one of them,
- * open or not, so those get their minute too.
+ * open or not, so those get their minute too. Every third day is Meanings, once it's open (0.90).
  */
 function sprintSessionDeck(decks, open, sprint = {}, aim = null, day = todayKey()) {
   const base = decks.find((d) => open.has(d.id) && (sprint.fluent?.[d.id] || []).length < SPRINT_FLUENT_DAYS) || [...decks].reverse().find((d) => open.has(d.id)) || null;
   const others = decks.filter((d) => d.ready && !d.side && d.id !== base?.id && d.items.some((x) => sprintAimed(x, aim)));
   const n = Math.round(Date.parse(`${day}T00:00:00Z`) / DAY);
+  const meanings = decks.find((d) => d.meaning && d.ready);
+  if (meanings && n % 3 === 0) return meanings;
   return others.length && n % 2 ? others[Math.floor(n / 2) % others.length] : base;
 }
 
@@ -19446,7 +19437,7 @@ function toolWaits({ srs = {}, sandbox = false, mode = "th", ear = null }) {
   const passport = thaiOnly || (PASSPORT_TESTS.some((t) => passportReady(t.id, srs, false)) ? null : "with more letters");
   const shadow = TONE_ORDER.some((t) => (ear?.tones?.[t]?.[1] || 0) >= SHADOW_UNLOCK.trials && earAccuracy(ear, t) >= SHADOW_UNLOCK.acc) ? null : "after 10 Ear Dojo trials on one tone at 80%";
   const loans = thaiOnly || (loanDeck(srs, false).ready ? null : `after the letters of ${LOAN_MIN} loanwords`);
-  return { decode, tonetaps: decode, sprint, passport, shadow, loans, words: thaiOnly };
+  return { decode, tonetaps: decode, sprint, passport, shadow, loans, words: thaiOnly, lines: thaiOnly || (readableLines(wordList(), letterGate(srs, "th", false).ready).length >= LINES_DAILY ? null : "with more letters") };
 }
 /** Practice (0.88): the sprint on top with the score to beat, then every tool by name. What a tool does is on its own page. */
 function PracticeHub({ levelsOpen, sandbox, seen, onOpen, waits = {}, sprint = null }) {
@@ -20856,6 +20847,7 @@ const PRACTICE_TOOLS = [
   { id: "reactor", tab: "lab", sub: "reactor", group: "Script", label: "Tone Reactor", icon: FlaskConical, blurb: "Build a syllable, watch its tone.", intro: "Pick a consonant class, a live or dead ending, a vowel length and a tone mark. The reactor works out the tone and shows the rule it used.", level: 2 },
   { id: "orbit", tab: "lab", sub: "orbit", group: "Script", label: "Vowel Orbit", icon: Orbit, blurb: "Where each vowel sits.", intro: "Vowels go in front of, above, below, after or around the consonant. Spin a consonant through them to see each shape." },
   { id: "bridge", tab: "lab", sub: "bridge", group: "Script", label: "Mekong Predictor", icon: Languages, blurb: "Thai spelling to Lao, by rule.", intro: "Ten rules turn a Thai spelling into Lao and back. Build the other script's word from tiles.", level: 3 },
+  { id: "lines", tab: "lab", sub: "lines", group: "Read faster", label: "Everyday lines", icon: BookOpen, blurb: "Real phrases you know every letter of.", intro: "Short everyday phrases, picked because you know every letter in them. Read one aloud, then check it word by word. One you miss comes back tomorrow." },
   { id: "decode", tab: "lab", sub: "decode", group: "Read faster", label: "Sound it out", icon: Target, blurb: "Read syllables you've never seen.", intro: "Every syllable is built from letters, vowels and marks you've had lessons on: real words you haven't learned yet and made-up ones, so you can't have memorised them. Pick how it sounds, then work out the tone. Nothing here changes your reviews." },
   { id: "loans", tab: "lab", sub: "loans", group: "Read faster", label: "Loanwords", icon: Globe, blurb: "English words in Thai letters.", intro: "Words like เซเว่น and ไวไฟ are English written in Thai letters, so once you can sound them out you know what they mean. Read the word, pick the English, then hear how it's said: loans often take a tone the spelling doesn't show. Each word joins as you meet its letters. Nothing here changes your reviews." },
   { id: "sprint", tab: "lab", sub: "sprint", group: "Read faster", label: "One-minute sprint", icon: Timer, blurb: "As many as you can in 60 s.", intro: "See a letter and tap its sound, hear it and tap the letter, or say it aloud and check yourself. Every answer is timed: slow ones come back more, a miss costs 2 seconds, and a ghost shows your best run. Reach a deck's fluent mark on two days to open the next. Nothing here changes your reviews." },
@@ -21240,6 +21232,7 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "decode") { setTab("lab"); setLabTab("decode"); }
     if (kind === "sprint") { setTab("lab"); setLabTab("sprint"); }
     if (kind === "words") { setTab("lab"); setLabTab("words"); }
+    if (kind === "read") { setTab("lab"); setLabTab("lines"); }
     if (kind === "passport") { setTab("lab"); setLabTab("passport"); }
     if (kind === "story") { setTab("read"); setReadTab("library"); }
     toTop();
@@ -21278,6 +21271,13 @@ function SuvarnaKaniApp({ boot }) {
       speak={(th) => getAudio().speakHumanVoice(th)} canRead={(th) => letterGate(srs, "th", sandbox).ready(th)} roman={R} polite={(th) => politeLine({ th }, prefs.particle).th}
       onAnswer={onWord} onFinish={() => logActivity({ wordSets: 1 })} haptic={haptic} announce={announce} />
   ));
+  // Everyday lines (0.90): the Words list's own lines, once every letter in them is known.
+  const linesTool = (autoStart = false, aim = null) => (mode === "lo" ? null : (
+    <LinesRead list={wordList()} read={sanitizeLines(drills.read)} setRead={(fn) => setDrills((d) => ({ ...d, read: fn(sanitizeLines(d.read)) }))} state={words} srs={srs} autoStart={autoStart} ui={WORDS_UI}
+      ready={letterGate(srs, "th", sandbox).ready} aim={aim || EMPTY_LIST} split={lineParts}
+      speak={(th) => getAudio().speakHumanVoice(th)} roman={R} polite={(th) => politeLine({ th }, prefs.particle).th} haptic={haptic} announce={announce}
+      onAnswer={({ word, ok, ms }) => { logReview(`ln-${word.num}`, "line", ok ? 3 : 1, { ms: Math.round(ms) }); logActivity({ lineReads: 1, ...(ok ? { lineReadsRight: 1 } : {}) }); }} onFinish={() => logActivity({ lineSets: 1 })} />
+  ));
   // Practice tools as the daily session shows them (A1).
   // From the daily session (`session`), a tool opens straight into the step's round, its options behind "Change" (IA-5).
   const renderTool = (kind, { session = false, aim = null } = {}) => {
@@ -21285,6 +21285,7 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "shadow") return <ShadowMirror ear={ear} shadow={shadow} setShadow={setShadow} sandbox={sandbox} logActivity={logActivity} />;
     if (kind === "trace") return <Tracer mode={mode} srs={srs} setSrs={setSrs} logActivity={logActivity} kb={kb} setKb={setKb} setPref={setPref} session={session} />;
     if (kind === "mekong") return <MekongPredictor mode={mode} font={font} bridge={bridge} setBridge={setBridge} sched={bridgeSched} setSched={setBridgeSched} logActivity={logActivity} srs={srs} sandbox={sandbox} introSeen={prefs.mekongIntro} onIntroSeen={() => setPrefs((p) => ({ ...p, mekongIntro: true }))} />;
+    if (kind === "read") return linesTool(session && !log[todayKey()]?.lineSets, aim);
     if (kind === "words") return wordsTool(session && !log[todayKey()]?.wordSets);
     if (kind === "sprint") return <OneMinuteSprint mode={mode} srs={srs} words={words} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} session={session} aim={aim} />;
     if (kind === "decode") return <SoundItOut mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} session={session} />;
@@ -21549,6 +21550,7 @@ function SuvarnaKaniApp({ boot }) {
             {labTab === "tonetaps" && <SoundItOut key="tone" focus="tone" rule={toneRule} onClearRule={() => setToneRule(null)} mode={mode} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "passport" && <ScriptPassport mode={mode} srs={srs} setSrs={setSrs} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "words" && wordsTool()}
+            {labTab === "lines" && linesTool()}
             {labTab === "sprint" && <OneMinuteSprint mode={mode} srs={srs} words={words} sandbox={sandbox} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "clock" && <MarketClock mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "corral" && <ClassifierCorral mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} srs={srs} sandbox={sandbox} />}
@@ -21630,4 +21632,4 @@ function SuvarnaKaniApp({ boot }) {
 }
 
 /* Pure functions exposed for the test suite (tests/run.mjs). Not used by the app. */
-export const __test = { weakSpotFor, WEAK_SPOTS, wordList, planLine, recoverySummary, learnedShare, streakText, recoveryStats, recoveryQueue, gradeRecovery, recoveryQuestion, RECOVERY_DELAYS, decodeEncounter, spaceTwins, decodeNucleus, ALWAYS_LIVE, markSyllable, blockerMission, blockerMissionOf, BLOCKER_MISSION_N, studyRate, sittingClock, SITTING_MS, passedCard, gateForecast, forecastLine, simulatePass, cardAccuracy, gateBlocker, countRecent, noteRecent, recentAcc, seededRandom, FORECAST_DAYS, contrastFor, contrastRounds, contrastPrompt, meaningAs, swappedWord, meaningTell, consonantSound, twinsOf, twinHold, TWIN_GAP, lastSeen, mixupPairs, mixupTell, MIXUP_TELLS, MIXUP_MIN, meaningParts, meaningTrap, waitingLetters, waitLabel, signHold, signFamily, signFoil, SIGN_HOLD_MIN, classWhy, letterNameTh, HIGH_SENTENCE, CLASS_MID_TH, diagnoseClass, reviewPartTracks, TRACE_SIZE, gradeDeck, applyTrial, applyReview, STAGE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintSessionDeck, sprintAimed, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
+export const __test = { weakSpotFor, WEAK_SPOTS, wordList, lineParts, planLine, recoverySummary, learnedShare, streakText, recoveryStats, recoveryQueue, gradeRecovery, recoveryQuestion, RECOVERY_DELAYS, decodeEncounter, spaceTwins, decodeNucleus, ALWAYS_LIVE, markSyllable, blockerMission, blockerMissionOf, BLOCKER_MISSION_N, studyRate, sittingClock, SITTING_MS, passedCard, gateForecast, forecastLine, simulatePass, cardAccuracy, gateBlocker, countRecent, noteRecent, recentAcc, seededRandom, FORECAST_DAYS, contrastFor, contrastRounds, contrastPrompt, meaningAs, swappedWord, meaningTell, consonantSound, twinsOf, twinHold, TWIN_GAP, lastSeen, mixupPairs, mixupTell, MIXUP_TELLS, MIXUP_MIN, meaningParts, meaningTrap, waitingLetters, waitLabel, signHold, signFamily, signFoil, SIGN_HOLD_MIN, classWhy, letterNameTh, HIGH_SENTENCE, CLASS_MID_TH, diagnoseClass, reviewPartTracks, TRACE_SIZE, gradeDeck, applyTrial, applyReview, STAGE, gardenFocus, harvestState, HARVEST_PASS, harvestKey, FIELD_MISSIONS, missionsOpen, weekMission, missionProgress, weekStartOf, MISSION_SHARES, sprintSignItems, sprintNumberItems, SPRINT_NUMBERS, thaiNumeral, sprintRecordKey, SPRINT_RECENT, SPRINT_GHOSTS, sprintGhost, readingSpeed, SPEED_WEEKS, packLetters, passportPool, passportStale, passportFull, PASSPORT_STALE, passportNoun, longestStreak, earnMends, mendOffer, MEND_EVERY, MEND_CAP, weekLamps, weeksAtGoal, STREAK_TITLES, dayNames, timerSeconds, scriptProps, TONE_DECOR, toneDecor, LEARN_PARTS, READ_TABS, READ_MOVED, strokeMask, dilateMask, maskBox, maskPieces, normalizeStrokes, strokeLength, nearestInk, strokeDirection, traceScore, traceNoteText, traceLookalikes, traceTolerance, writeNew, firstWrite, phoneStep, pickPhraseTrial, sentencePairs, PHRASE_ALT_HIGH, EAR_DECKS, LAO_TONE_ORDER, voicedRun, fitError, phraseCore, levelPlan, gateTake, takeFinished, takeCap, frameRms, contourOf, tutorShape, laoToneMismatches, prodPartners, prodSlip, prodPitchCheck, prodAgreement, PROD_PARTNERS, prodTones, sprintDecksLo, sprintReadyLo, LAO_INITIAL, decodeKitLo, decodeReadyLo, makeDecodeItemLo, decodeRoundLo, composeSyllableLo, laoDecodeRoman, LAO_DECODE_VOWELS, segmentLao, laoLexicon, laoSpoken, keysOf, toneBridgeRows, toneBridgeWords, toneBridgeRound, toneBridgeRow, reactorLao, TONE_BRIDGE_ROWS, closeGlosses, corralThisRound, corralGroup, whichOthers, patternReview, patternKinds, patternSiblings, patternExtras, patternLines, patternWordIds, exampleReadable, buildMatches, PATTERN_REPLIES, PATTERN_ORDER, PATTERN_STAGE, patternStageOf, RIDE_LINES, RIDE_MODES, trainRun, stationList, readyStations, stationOpts, nearMisses, rideOptions, rideModeOpen, rideBestKey, sliceLines, slicedFirstTry, findQuestions, MENU_DISHES, MENU_DRINKS, lineWords, srcWordsFor, parseWordList, exportWordList, mergeSaved, keptLine, keptPacks, noteLookups, lookupRepeats, LOOKUP_AGAIN, KEEP_MAX, frameSoon, LEVEL_STORIES, storyCoverage, storyQuestions, storyCheck, frameStory, FRAMES, FRAME_FILLERS, FRAME_SLOTS, readBand, READ_BANDS, wordKnown, laoDraftLine, readsByFace, STORY_FACES, signToken, itemIndex, SENSE_HINTS, courseIdOf, speedClass, noteSpeed, reviewGrades, SPEED_KEEP, fitMemory, fitK, calibration, setPersonalK, trackK, scheduledAnswer, fsrsRetrievability, K_MIN_N, lawGrade, LAW_SITTING, LEECH_AGAIN, migrateLeech, nextOpenStep, stepButtonLabel, STEP_TOOL_ID, saveState, noteLoadedRev, checkStale, backupReminder, BACKUP_SNOOZE_DAYS, albumCards, albumStamp, albumState, packKnown, readReach, ALBUM_STAMP_AT, reviewExtra, toneMissCode, TONE_RULES, typedAs, countPairs, pairKey, personalPairs, projectLoad, recallRows, settledAnswer, toneRuleShares, earGrid, weakSpots, weeklyAnswerMs, ruleMatch, slowLetters, pairOptions, isCardId, ink, tierSurface, LIGHT_INK, contrastRatio, PAPER, LEVELS, TIER, CLASSES, practiceCount, decodeReady, sprintReady, knownLetters, tonePartners, hearOptions, toneSlip, earTalker, earEntry, EAR_PITCHES, earScore, earRecentAccuracy, decayConfusions, earSessionEnd, topConfusedPair, focusSets, focusTrials, focusOutcome, tonePairKey, FOCUS_CLEAR, laoTts, laoSyllableTts, LOANS, loanNotes, loanDeck, loanRound, loanBetter, LOAN_ROUND, LOAN_MIN, readSignText, ttsClean, THAI_ABBR, TH_MONTHS, signPriceRound, signTimeRound, signDateRound, timeOptions, targetSt, PHRASE_PTS, FSRS_W, LEECH_LAPSES, EAR_SETS, EAR_WORD_SETS, EAR_LAO_SETS, SPEECH_TIMING, usualHours, snapToHours, noviceAt, guardianEta, etaText, etaLine, levelPace, isLeech, lapsesOf, leechOptions, pickEarTrial, earAccuracy, nextNewLaw, detectPitch, scoreShadow, scorePhrase, confusables, placementPrompts, placementOutcome, PLACEMENT_PER_LEVEL, toolWaits, nextReviewLine, tryGlyphChoices, glyphName, ipaHints, TONE_PRIMER, COURSE_LEVELS, lessonOrder, lessonBase, nextStory, pastYoung, STREET_LEVEL, stageFromStability, BURN_STABILITY_DAYS, STAGE_STABILITY, reviewBudget, reviewLoad, catchUpOrder, lastStudy, lessonGuard, mainReviews, trackShift, writeShift, lawShift, writeDueAt, lawDueAt, lawsDue, writeDue, PLAN_PRIORITY, storyKnown, tryChoices, joinMeanings, LAO_LETTER_WORDS, diagnoseTyped, soundDiff, diagnoseTone, engineParts, toneWhy, meaningCanon, MEANING_ALSO, glyphCorrect, femaleParticle, politePack, PATTERN_ALSO_OK, thaiLexicon, thaiSplit, thaiFormula, TH_SPLITS, TH_EXCEPTIONS, TH_SHORTENED, decodeBest, bestShown, realReads, readFloorSecs, sprintSpeeds, sprintSessionDeck, sprintAimed, sprintHearAudio, COLORS, CLASS_INK_LIGHT, baseLen, heroFit, voicedSegment, octaveAnchor, micErrorText, exampleIndex, passportQuestions, passportReady, passportStamp, passportRecord, PASSPORT_TESTS, sprintDecks, sprintOpen, sprintPick, sprintOptions, sprintRecord, SPRINT_DECK_INFO, decodeKit, composeSyllable, makeDecodeItem, decodeRound, decodeOptions, decodeLevel, plainRoman, DECODE_LEVELS, planToday, glyphUnits, secondPrompt, signExample, scriptOrder, scriptFirstLessons, SCRIPT_WAVE, SCRIPT_SIGNS, LETTER_PICS, letterPicFor, PATTERNS, patternCards, patternQuestion, patternSession, PATTERN_NEW_PER_DAY, examplePool, examplesFor, textKey, EXAMPLE_GAP_STAGE, thaiLetterOnly, LIBRARY, sentenceCards, reviewDirection, hearOrSpell, hearMeaningOptions, plainMeaning, HEAR_STAGE, nativeKey, nativeClip, applyNativeIndex, nativeInfo, runtimePrefs, practicePool, practiceDirection, PRACTICE_SIZE, voiceGender, speakerGender, SuvarnaMobileAudioEngine, SHADOW_DIALOGUES, PITCH_MALE, PITCH_FEMALE, prodCards, prodSession, prodDirection, prodAnswer, prodTiles, prodNorm, PROD_DAILY, PROD_NEW_PER_DAY, PROD_UNLOCK_STAGE, DEFAULT_PREFS, SENTENCE_GAPS, sentenceSession, gardenBoxes, gardenBoxGoal, GARDEN_CHECK, GARDEN_LAYOUT_SRC: GARDEN_LAYOUT, trialCue, openLevels, legacyTrials, reviewedRightSince, trialState, buildTrial, riverLevels, trialOutcome, trialKey, TRIAL_SIZE, RIVER_SIZE, unlockChain, levelGoal, levelPassed, reviewOrder, LADDER_HOURS, BRIDGE_LAWS, STREET_PACKS, RIDE_ROUTES, CORRAL, resolveToken, letterGate, bridgeAccess, streetPacks, packReady, rideStops, corralFor, todayPractice, KEYMAPS, keyFor, typeable, dictationPool, syllableTargets, traceTargets, SRS_STAGES, ANATOMY, TONES_LIGHT_BASE, applyTonePalette, STREAK_MILESTONES, TALK_PATHS, talkLine, SOUND_SETS, phraseTrials, climbLadder, climbDeck, ladderRate, voiceBankLists, storyText, rideRun, SIGN_PACKS, dailyMenu, numberWords, numberRoman, clockPhrase, interleave, looseRoman, answerSplit, readingMatch, meaningMatch, twoPartReview, soundSlip, slipChoices, computeStreak, PRACTICE_TOOLS, GARDEN_BEDS, GARDEN_ITEMS, laoToThai, laoReading, isCorrect, SENTENCES, readThai, segmentThai, romanize, computeTone, laoSyllables, laoSyllable, laoTone, courseItems, CURRICULUM, LAO_ONLY_ITEMS, TONES, fsrsUpdate, scheduleItem, politeLine, loadPrefs, readBackup, makeBackup, verCmp, sanitizeState, backupSummary, snapshotLabel, SCHEMA, keyboardPick, typoMatch, REVIEW_GAP_MS, fsrsInterval, ACTIVITY_KEYS, dayActivity, isStudyDay, calendarDay, pruneLog, vacationShift, planPinFor, todayKey, weekAccuracy, forecast };
