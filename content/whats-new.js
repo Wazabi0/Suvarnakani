@@ -1,5 +1,10 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.84.1", title: "The one-minute sprint is back", points: [
+    "The sprint is in your session every day again. Since 0.83 it had been left out whenever new words were waiting on letters, which was every day.",
+    "While words wait, those letters come up about twice as often in the sprint. If a vowel or a tone mark is holding words back, every other day's sprint uses that deck instead of Letters.",
+    "When the day's plan is done, Today has a button for another sprint.",
+  ] },
   { v: "0.84.0", title: "Recall recovery", points: [
     "Recovery identifies repeated mistakes in reading, meaning, consonant class, vowel length or tone. Study the explanation, hide it, type the answer, then return after 10 minutes, 24 hours and 72 hours. These exercises do not change your normal SRS progress.",
     "While lessons are blocked, waiting letters go first in regular reviews and an unfinished sprint mission can pause. Its existing weekly progress is preserved.",
