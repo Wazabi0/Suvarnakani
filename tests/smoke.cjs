@@ -156,6 +156,80 @@ async function session(browser, url, label, state, steps) {
         });
       });
     }
+    // Moving around (0.85): tabs keep their scroll place, a finished sheet runs the step its button
+    // names, no sheet opens on its "done" title, and answer marks pass under the sheet's title bar.
+    {
+      const now = Date.now(), D = 864e5, f = (S, l) => ({ S, D: 5, last: now - l * D, lapses: 0 });
+      const card = (due) => ({ stage: 1, ladder: 1, next: now + due, fsrs: { read: f(1, 1), second: f(1, 1) } });
+      const srs = { "g-kho2": card(-60e3), "g-tho-thung": card(D) };
+      const prefs = { classRule: true, toolsSeen: Object.fromEntries(TOOLS.map((t) => [t, true])) };
+      await session(browser, url, "flow", { onboarded: true, mode: "th", seenVersion: VERSION, srs, prefs, dailyMinutes: 20 }, async (page, step, label) => {
+        const at = () => page.evaluate(() => Math.round(window.scrollY));
+        const nav = async (t) => { await page.click(`[data-nav=${t}]`); await page.waitForTimeout(150); };
+        const place = async (what, want) => { const y = await at(); if (Math.abs(y - want) > 2) problems.push(`${label}: ${what} is at ${y}px, not ${want}px`); };
+        await step("tabs keep their place", async () => {
+          await nav("learn");
+          await page.evaluate(() => window.scrollTo(0, 600));
+          await nav("practice");
+          await place("Practice, opened from a scrolled Learn,", 0);
+          await page.evaluate(() => window.scrollTo(0, 300));
+          await page.click("[data-tool=clock]");
+          await page.waitForTimeout(150);
+          await place("a tool", 0);
+          await page.goBack();
+          await page.waitForTimeout(250);
+          await place("Practice after a tool", 300);
+          await nav("learn");
+          await place("Learn on coming back", 600);
+          await page.reload();
+          await page.waitForTimeout(800);
+          await place("Learn after a reload", 600);
+        });
+        await step("Mix-ups hands over", async () => {
+          await page.evaluate((t) => new Promise((done, fail) => {
+            const req = indexedDB.open("suvarnakani");
+            req.onerror = () => fail(req.error);
+            req.onsuccess = () => {
+              const tx = req.result.transaction("reviews", "readwrite");
+              for (let i = 0; i < 3; i += 1) tx.objectStore("reviews").add({ t: t + i, id: "g-kho2", track: "confuse", p: "g-tho-thung" });
+              tx.oncomplete = () => { req.result.close(); done(); };
+              tx.onerror = () => fail(tx.error);
+            };
+          }), now - 36e5);
+          await page.reload();
+          await nav("today");
+          await page.waitForSelector("[data-step-chip=mixups]", { timeout: 6000 });
+          await page.evaluate(() => {
+            window.__titles = [];
+            const see = () => document.querySelectorAll("[role=dialog] h2").forEach((h) => { if (window.__titles.at(-1) !== h.textContent) window.__titles.push(h.textContent); });
+            new MutationObserver(see).observe(document.body, { subtree: true, childList: true, characterData: true });
+          });
+          await page.click("[data-step-chip=mixups]");
+          const sheet = page.locator("[role=dialog][aria-labelledby]").last();
+          await sheet.waitFor({ timeout: 2000 });
+          for (let i = 0; i < 6; i += 1) {
+            await sheet.locator(".grid button").first().click();
+            await sheet.getByRole("button", { name: "Next", exact: true }).click();
+          }
+          const first = await page.evaluate(() => window.__titles[0]);
+          if (!/^Mix-ups 1 /.test(first)) problems.push(`${label}: Mix-ups opens on "${first}"`);
+          const said = (await page.locator("[data-finish]").innerText()).trim();
+          if (!said.startsWith("Next:")) problems.push(`${label}: Mix-ups ends on "${said}", not the next step`);
+          await page.click("[data-finish]");
+          await page.waitForTimeout(400);
+          if (await page.locator("[data-session-list]").count() && !(await page.locator("[role=dialog][aria-labelledby]").count())) problems.push(`${label}: Mix-ups said "${said}" but went back to the step list`);
+          const titles = await page.evaluate(() => window.__titles);
+          if (titles.some((t) => /complete$/.test(t))) problems.push(`${label}: a sheet opened on its finished screen (${titles.join(" → ")})`);
+        });
+        await step("marks under the title bar", async () => {
+          const over = await page.evaluate(() => {
+            const bar = document.querySelector("[role=dialog][aria-labelledby] h2")?.parentElement;
+            return bar ? Number(getComputedStyle(bar).zIndex) : null;
+          });
+          if (!(over > 10)) problems.push(`${label}: the sheet's title bar (z ${over}) is not above the answer marks (z 10)`);
+        });
+      });
+    }
     const broken = '{"onboarded":true,"srs":{"a":';
     await session(browser, url, "unreadable", broken, async (page, step, label) => {
       await step("rescue screen", async () => {

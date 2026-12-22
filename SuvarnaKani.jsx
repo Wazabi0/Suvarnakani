@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback, useId } from "react";
+import React, { useState, useEffect, useMemo, useLayoutEffect, useRef, useCallback, useId } from "react";
 import {
   Globe, PenTool, FlaskConical, Orbit, Scissors, MessageCircle, Clock, Layers, BarChart3, Train, Library, Volume2, VolumeX, Music, Unlock, Lock,
   Dumbbell, Type, Languages, X, ChevronLeft, ChevronRight, Sparkles, RotateCcw, Check, Eye, Info,
@@ -28,7 +28,7 @@ import { STREET_PACKS, SIGN_SRC } from "./content/street.js";
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.84.1";
+const APP_VERSION = "0.85.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -3421,6 +3421,9 @@ async function playLevelled(url) {
 const backStack = [];
 let ignorePops = 0;
 if (typeof window !== "undefined") {
+  // Tabs keep their own scroll place (see `setTab`). Left to itself, the browser would put back the
+  // place it saved with each history entry, which belongs to another tab.
+  try { window.history.scrollRestoration = "manual"; } catch { /* sandboxed frame */ }
   window.addEventListener("popstate", () => {
     if (ignorePops > 0) { ignorePops -= 1; return; }
     const top = backStack.pop();
@@ -3433,6 +3436,14 @@ if (typeof window !== "undefined") {
       try { window.history.pushState({ suvarnakani: backStack.length }, ""); } catch { /* sandboxed frame */ }
     }
   });
+}
+/** Where each tab was scrolled to, kept through a reload (an update, or Android dropping the page), not a fresh start. */
+const PLACES_KEY = "suvarnakani.places";
+function readPlaces() {
+  try { return JSON.parse(window.sessionStorage.getItem(PLACES_KEY)) || {}; } catch { return {}; }
+}
+function savePlaces(places) {
+  try { window.sessionStorage.setItem(PLACES_KEY, JSON.stringify(places)); } catch { /* no storage: tabs open at the top */ }
 }
 /** Returns a ref to this sheet's back-stack entry, so a sheet can tell whether it is on top. */
 function useBackClose(open, onClose) {
@@ -4505,14 +4516,14 @@ function Modal({ open, onClose, children, title, accent = COLORS.gold, wide, dis
         style={{ boxShadow: `0 0 60px ${accent}22` }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/5 bg-sk-panel/95 px-5 py-3 backdrop-blur">
+        <div className="sticky top-0 z-20 flex items-center justify-between border-b border-white/5 bg-sk-panel/95 px-5 py-3 backdrop-blur">
           <h2 id={titleId} className="text-sm font-semibold tracking-wide text-slate-200">{title}</h2>
           <button aria-label="Close" className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-slate-400 hover:bg-white/10 hover:text-white" onClick={tryClose}>
             <X size={18} />
           </button>
         </div>
         {asking && (
-          <div role="alertdialog" aria-label="Leave?" className="sticky top-[49px] z-10 flex flex-wrap items-center gap-2 border-b border-amber-400/30 bg-amber-500/15 px-5 py-3 text-sm text-amber-100" data-leave-ask>
+          <div role="alertdialog" aria-label="Leave?" className="sticky top-[49px] z-20 flex flex-wrap items-center gap-2 border-b border-amber-400/30 bg-amber-500/15 px-5 py-3 text-sm text-amber-100" data-leave-ask>
             <span className="flex-1">{leaveNote}</span>
             <button type="button" autoFocus onClick={() => setAsking(false)} className="rounded-xl bg-white/10 px-3 py-1.5 font-semibold text-white" data-leave-stay>Keep going</button>
             <button type="button" onClick={() => { setAsking(false); closeRef.current?.(); }} className="rounded-xl bg-rose-500/80 px-3 py-1.5 font-semibold text-white" data-leave-go>Leave</button>
@@ -5389,9 +5400,8 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
   }, [goStep]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening from a chip or the big button runs that step straight away.
   useEffect(() => {
-    if (!open) return;
-    setView({ kind: "list" });
-    if (startStep) run(startStep);
+    setView({ kind: "list" }); // on closing too, so the last tool doesn't show again on opening
+    if (open && startStep) run(startStep);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!open) return null;
   const { planned, total, doneMin, nextStep, complete } = plan;
@@ -5903,8 +5913,11 @@ function LeechDrill({ open, leeches, mode, font, onClose, onFinish, pair = false
   const [rounds, setRounds] = useState([]);
   const [idx, setIdx] = useState(0);
   const [pick, setPick] = useState(null);
+  // Off until the rounds are built, or the last run's "done" shows for a moment on opening.
+  const [ready, setReady] = useState(false);
   const results = useRef({});
   useEffect(() => {
+    setReady(open);
     if (!open) return;
     // Mix-ups (PL3): each card of each pair three times, its partner always among the choices.
     if (pairs?.length) {
@@ -5921,7 +5934,7 @@ function LeechDrill({ open, leeches, mode, font, onClose, onFinish, pair = false
     results.current = {};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  if (!open) return null;
+  if (!open || !ready) return null;
   const round = rounds[idx];
   const done = idx >= rounds.length;
   const choose = (opt) => {
@@ -6750,7 +6763,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   // the session runs the next step by itself, as tool steps already do (IA-10).
   const [sheetStep, setSheetStep] = useState(null);
   const [sessionGo, setSessionGo] = useState(null);
-  const sheetOpen = !!(reviewOpen || lessonOpen || leechOpen || trialRun || linesRun || prodOpen || recoveryRun);
+  const sheetOpen = !!(reviewOpen || lessonOpen || leechOpen || mixupRun || practiceRun || trialRun || linesRun || prodOpen || recoveryRun);
   const sheetWasOpen = useRef(false);
   useEffect(() => {
     if (sheetOpen) { sheetWasOpen.current = true; return; }
@@ -9958,6 +9971,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   // Stages when the reviews opened, for the "moved up" summary (GAM-6).
   const startStages = useRef({});
   const [list, setList] = useState([]);
+  const [ready, setReady] = useState(false); // off until the list is built, or the last run's finish shows for a moment
   const [idx, setIdx] = useState(0);
   const [input, setInput] = useState("");
   const [phase, setPhase] = useState("read"); // read → meaning (words) → second → result
@@ -10026,6 +10040,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   };
 
   useEffect(() => {
+    setReady(open);
     if (open) {
       pending.current = null;
       requeued.current = new Set();
@@ -10049,11 +10064,11 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // list.length too: the first card's box exists only once the list has arrived (A11Y-5).
+  // ready too: the first card's box exists only once the list has arrived (A11Y-5).
   useEffect(() => {
     if (open && phase === "read") inputRef.current?.focus();
     if (open && phase === "meaning") meaningRef.current?.focus();
-  }, [open, idx, phase, list.length]);
+  }, [open, idx, phase, ready]);
   // The result: scroll the feedback and Next into view, and give Next the focus, so Enter goes on.
   const actionsRef = useRef(null);
   const nextRef = useRef(null);
@@ -10104,7 +10119,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     announce(pending.current?.ok ? `Right. ${said}` : `Missed. It's ${said}`);
   }, [phase, idx, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!open) return null;
+  if (!open || !ready) return null;
   const item = list[idx];
   const finished = idx >= list.length;
   const kind = item ? secondPrompt(item) : null;
@@ -10336,8 +10351,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
               </details>
             </>
           )}
-          {practice ? <button onClick={close} className="mt-5 rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">Done</button>
-            : <FinishButton onClick={close} className="mt-5 rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">Done</FinishButton>}
+          <FinishButton onClick={close} className="mt-5 rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">Done</FinishButton>
         </div>
       ) : spell && spell.id === item.id ? (
         <div>
@@ -20473,10 +20487,29 @@ function SuvarnaKaniApp({ boot }) {
   const launchGo = typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("text") ? "decoder" : new URLSearchParams(window.location.search).get("go")) : null;
   const [tab, setTabRaw] = useState(launchGo === "decoder" ? "read" : launchGo === "ear" ? "ear" : launchGo === "reviews" ? "today" : LEGACY_TAB[initial.tab]?.[0] || (initial.tab === "read" && READ_MOVED.has(initial.readTab) ? "lab" : initial.tab) || "today");
   const [practiceTab, setPracticeTab] = useState(initial.practiceTab || (isPracticeTab(initial.tab) ? initial.tab : "ear"));
+  // Each tab, and the Practice grid behind its tools, comes back where you left it. `toTop` after
+  // `setTab` opens it at the top instead: a tool, a story or a link into another tab.
+  const [firstPlaces] = useState(readPlaces);
+  const places = useRef(firstPlaces);
+  const landing = useRef(firstPlaces[tab] || 0);
   const setTab = (t) => {
     if (isPracticeTab(t)) setPracticeTab(t);
+    if (t !== tab) {
+      places.current[tab] = window.scrollY;
+      landing.current = places.current[t] || 0;
+    }
     setTabRaw(t);
   };
+  const toTop = () => {
+    landing.current = 0;
+    window.scrollTo?.(0, 0);
+  };
+  useLayoutEffect(() => { window.scrollTo?.(0, landing.current); }, [tab]);
+  useEffect(() => {
+    const keep = () => { if (document.visibilityState === "hidden") savePlaces({ ...places.current, [tab]: window.scrollY }); };
+    document.addEventListener("visibilitychange", keep);
+    return () => document.removeEventListener("visibilitychange", keep);
+  }, [tab]);
   // The Today button can open the daily session straight away.
   const [labTab, setLabTab] = useState(LEGACY_TAB[initial.tab]?.[0] === "lab" ? LEGACY_TAB[initial.tab][1] : initial.tab === "read" && READ_MOVED.has(initial.readTab) ? initial.readTab : initial.labTab || "reactor");
   const [readTab, setReadTab] = useState(launchGo === "decoder" ? "decoder" : (!READ_MOVED.has(initial.readTab) && initial.readTab) || "album");
@@ -20658,7 +20691,7 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "sprint") { setTab("lab"); setLabTab("sprint"); }
     if (kind === "passport") { setTab("lab"); setLabTab("passport"); }
     if (kind === "story") { setTab("read"); setReadTab("library"); }
-    window.scrollTo?.(0, 0);
+    toTop();
   };
   const [inspect, setInspect] = useState(null);
   // Vacation (B3): reviews stop coming due and the streak holds. Coming back moves every due date
@@ -20800,10 +20833,10 @@ function SuvarnaKaniApp({ boot }) {
   const goLearn = (part = "path") => {
     setLearnPart(part);
     setTab("learn");
-    window.scrollTo?.(0, 0);
+    toTop();
     if (part === "path") setTimeout(() => document.querySelector("[data-current-stop]")?.scrollIntoView?.({ block: "start" }), 80);
   };
-  const openAlbumCard = (c) => { setReadStart(c.key); setReadTab(c.kind === "sign" ? "street" : "library"); setTab("read"); window.scrollTo?.(0, 0); };
+  const openAlbumCard = (c) => { setReadStart(c.key); setReadTab(c.kind === "sign" ? "street" : "library"); setTab("read"); toTop(); };
   // Can this item start its lesson now? Its level (or garden bed), its box and its letters must be open.
   const rootChain = useMemo(() => unlockChain(srs, mode, sandbox), [srs, mode, sandbox]);
   const lessonGate = (item) => {
@@ -20920,7 +20953,7 @@ function SuvarnaKaniApp({ boot }) {
             onWelcomeBack={(choice, since) => { if (choice === "spread") { shiftAway(since, Date.now()); setMarks((m) => ({ ...m, comeback: null, welcomeBack: todayKey() })); } else setMarks((m) => ({ ...m, welcomeBack: todayKey() })); }}
             renderTool={renderTool} backup={backupNote} setDrills={setDrills} onGoLearn={goLearn} learnPart={learnPart} setLearnPart={setLearnPart} bestStreak={Math.max(marks.bestStreak || 0, computeStreak(log))} mend={mend} onMend={useMend} />
         )}
-        {tab === "me" && <div className="mt-5"><ReadReach mode={mode} srs={srs} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpenAlbum={() => { setReadStart(null); setReadTab("album"); setTab("read"); window.scrollTo?.(0, 0); }} /></div>}
+        {tab === "me" && <div className="mt-5"><ReadReach mode={mode} srs={srs} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpenAlbum={() => { setReadStart(null); setReadTab("album"); setTab("read"); toTop(); }} /></div>}
         {tab === "me" && backupNote && <div className="mt-5"><BackupReminder note={backupNote} /></div>}
         {tab === "me" && (
           <Card className="mt-5 p-4 sm:p-5" data-me-course>
@@ -20936,7 +20969,7 @@ function SuvarnaKaniApp({ boot }) {
             </div>
           </Card>
         )}
-        {tab === "practice" && <PracticeHub levelsOpen={levelsOpen} sandbox={sandbox} seen={prefs.toolsSeen || {}} waits={toolWaits({ srs, sandbox, mode, ear })} onOpen={(t) => { if (t.tab === "ear") setEarTab(t.sub); if (t.tab === "lab") setLabTab(t.sub); setTab(t.tab); window.scrollTo?.(0, 0); }} />}
+        {tab === "practice" && <PracticeHub levelsOpen={levelsOpen} sandbox={sandbox} seen={prefs.toolsSeen || {}} waits={toolWaits({ srs, sandbox, mode, ear })} onOpen={(t) => { if (t.tab === "ear") setEarTab(t.sub); if (t.tab === "lab") setLabTab(t.sub); setTab(t.tab); toTop(); }} />}
         {isPracticeTab(tab) && (() => {
           const tool = toolFor(tab, earTab, labTab);
           return (
