@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Volume2 } from "lucide-react";
-import { KNOWN_STEP, answerCard, claimKnown, dayStart, inCourse, meaningOptions, meaningRight, startSitting, wordStats } from "./track.js";
+import { Headphones, Search, Volume2 } from "lucide-react";
+import { KNOWN_STEP, LISTEN_MIN, answerCard, claimKnown, dayStart, inCourse, meaningOptions, meaningRight, metWords, startSitting, wordStats } from "./track.js";
+import Listen from "./Listen.jsx";
 
 /**
  * The Words track's screens: the start card, a sitting, its summary and the word list.
@@ -12,6 +13,7 @@ import { KNOWN_STEP, answerCard, claimKnown, dayStart, inCourse, meaningOptions,
  *   drill                        "tap" or "type": how a meaning is answered
  *   autoStart                    open straight into a sitting, as a step of the daily session does
  *   away                         when time off began: nothing new comes due after it
+ *   play(parts), stop(), onHeard walking mode: plays [{ th }] or [{ en }] in turn, resolves once heard
  *   ui                           the study frame: Run, Stage, Foot, Main, Side, Ask, Verdict, RoundFoot
  */
 const CARD_SECONDS = 30; // a longer pause on one card doesn't eat the sitting's minutes
@@ -26,11 +28,11 @@ function Hear({ onClick, label = "Hear it again" }) {
   return <button type="button" onClick={onClick} aria-label={label} className="mx-auto mt-3 flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white"><Volume2 size={20} /></button>;
 }
 
-export default function WordsTrack({ list, state, setState, srs = {}, speak, canRead = () => false, roman = (x) => x, polite = (x) => x, drill = "tap", minutes = 3, autoStart = false, away = Infinity, muted = false, onAnswer, onFinish, haptic = () => {}, announce = () => {}, ui, now = () => Date.now() }) {
+export default function WordsTrack({ list, state, setState, srs = {}, speak, canRead = () => false, roman = (x) => x, polite = (x) => x, drill = "tap", minutes = 3, autoStart = false, away = Infinity, muted = false, play, stop, onHeard, onAnswer, onFinish, haptic = () => {}, announce = () => {}, ui, now = () => Date.now() }) {
   const by = useMemo(() => new Map(list.map((w) => [w.th, w])), [list]);
   const open = (mins) => startSitting({ list, state, srs, now: Math.min(now(), away), minutes: mins });
   const [sitting, setSitting] = useState(() => (autoStart ? open(minutes) : null));
-  const [view, setView] = useState(sitting?.queue.length ? "sit" : "home"); // home | sit | done | list
+  const [view, setView] = useState(sitting?.queue.length ? "sit" : "home"); // home | sit | done | list | listen
   const spent = useRef(0);
 
   const stats = useMemo(() => wordStats(list, state, srs, Math.min(now(), away)), [list, state, srs, view]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,6 +61,8 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
   ui.useBack(view === "list", () => setView("home"));
 
   if (view === "list") return <WordList list={list} state={state} srs={srs} speak={speak} roman={roman} onBack={() => setView("home")} now={now()} />;
+
+  if (view === "listen") return <Listen list={list} state={state} srs={srs} speak={play} stop={stop} roman={roman} polite={polite} muted={muted} onHeard={onHeard} onLeave={() => setView("home")} ui={ui} now={now} />;
 
   // The sitting and its end screen share one frame: it stays put, and only what's inside changes.
   const { Run, Stage, RoundFoot } = ui;
@@ -91,7 +95,8 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
     );
   }
 
-  const { Foot, Main } = ui;
+  const { Foot, Main, Side } = ui;
+  const canListen = play && metWords(list, state, srs).length >= LISTEN_MIN;
   const fresh = stats.met === 0, size = stats.total - stats.course;
   return (
     <Stage data-words-home>
@@ -103,7 +108,7 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
         {stats.course > 0 && <p className="mx-auto mt-2 max-w-sm text-sm text-slate-400">{plural(stats.course, "more word is", "more words are")} already in your reviews, so {stats.course === 1 ? "it isn't" : "they aren't"} asked here.</p>}
         <button type="button" onClick={() => setView("list")} className="mt-3 min-h-11 px-3 text-base font-semibold text-amber-300" data-words-list>See all words</button>
       </div>
-      {(stats.due > 0 || stats.left > 0) && <Foot><Main onClick={begin} data-words-start>{fresh ? "Learn your first words" : stats.due ? `Check ${stats.due}, then new words` : "Learn new words"}</Main></Foot>}
+      {(stats.due > 0 || stats.left > 0 || canListen) && <Foot>{canListen && <Side onClick={() => setView("listen")} data-words-listen><span className="flex items-center gap-2"><Headphones size={18} />Listen</span></Side>}{(stats.due > 0 || stats.left > 0) && <Main onClick={begin} data-words-start>{fresh ? "Learn your first words" : stats.due ? `Check ${stats.due}, then new words` : "Learn new words"}</Main>}</Foot>}
     </Stage>
   );
 }

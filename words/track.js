@@ -189,6 +189,22 @@ export function meaningOptions(word, list, rng = Math.random, near = []) {
 export const SPRINT_MIN = 8;
 export const metWords = (list, state, srs = {}) => list.filter((w) => w.meaning && (state[w.th] || inCourse(w, srs)));
 
+/**
+ * What walking mode plays (0.91): the words that need it most, by ear only. They go in groups of
+ * four, and each group plays twice: first the Thai, for you to think of the meaning, then the
+ * English, for you to say the Thai.
+ */
+export const LISTEN_MIN = 4;
+export function listenList({ list, state, srs = {}, now, count = 12 }) {
+  const need = (w) => { const r = state[w.th]; return r ? (r.due <= now ? 0 : 10) + r.n + (r.ok + r.miss ? r.ok / (r.ok + r.miss) : 0) : 20; };
+  const words = metWords(list, state, srs).map((w) => [need(w), w]).sort((a, b) => a[0] - b[0] || a[1].rank - b[1].rank).slice(0, count).map(([, w]) => w);
+  const out = [];
+  for (let i = 0; i < words.length; i += 4) for (const say of [false, true]) words.slice(i, i + 4).forEach((w) => out.push({ word: w, say }));
+  return out;
+}
+/** A meaning as a voice should read it: no brackets, two senses at most. */
+export const spokenMeaning = (meaning) => meaning.replace(/\(.*?\)/g, "").split(/[;/]/).map((x) => x.trim()).filter(Boolean).slice(0, 2).join(", or ") || meaning.replace(/[()]/g, "");
+
 /** A typed meaning is right when it matches one of the word's meanings, with one slip allowed in longer words. */
 export function meaningRight(typed, word) {
   const tidy = (x) => x.toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z' ]/g, " ").replace(/\s+/g, " ").trim().replace(/^(to|a|an|the) /, "");

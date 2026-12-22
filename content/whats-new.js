@@ -1,5 +1,10 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.91.0", title: "Learn while you walk", points: [
+    "Words has a Listen button once you've met 4 words. It plays a word, waits while you think of the meaning, then says it. Then it turns around: English first, and you say the Thai.",
+    "It picks the words that need it most, and there is nothing to tap.",
+    "Pocket makes the screen black and ignores touches until you hold your finger on it. Keep the app open: a phone stops the voice when its screen turns off.",
+  ] },
   { v: "0.90.0", title: "Real lines to read", points: [
     "Your session has a new 2-minute step: read three everyday lines, like \"Is it far?\" or \"May I use the bathroom?\". They only use letters you know, so more open with every letter you learn.",
     "Read a line aloud, then check it word by word. One you miss comes back tomorrow. Lines with the letters your lessons wait for come first.",
