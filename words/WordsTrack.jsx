@@ -54,19 +54,24 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
 
   if (view === "list") return <WordList list={list} state={state} srs={srs} speak={speak} roman={roman} onBack={() => setView("home")} now={now()} />;
 
+  // The sitting and its end screen share one frame: it stays put, and only what's inside changes.
+  const { Run, Stage, RoundFoot } = ui;
   if (view === "sit" && card) {
+    const turn = `${sitting.answers}|${sitting.queue.length}|${card.th}|${card.kind}`;
+    const total = sitting.answers + sitting.queue.reduce((a, c) => a + (c.kind === "meet" ? 2 : c.need), 0);
     return (
-      <Turn key={`${sitting.answers}|${sitting.queue.length}|${card.th}|${card.kind}`} card={card} sitting={sitting} by={by} list={list} step={state[card.th]?.n || 0}
-        {...{ speak, canRead, roman, polite, drill, muted, haptic, announce, ui, now }} onNext={next} onKnow={know} onStop={() => setView(sitting.answers ? "done" : "home")} />
+      <Run title="Words" at={sitting.answers} of={total} count={`${sitting.right} right`} turn={turn} onLeave={() => setView(sitting.answers ? "done" : "home")}>
+        <Turn key={turn} card={card} sitting={sitting} by={by} list={list} step={state[card.th]?.n || 0}
+          {...{ speak, canRead, roman, polite, drill, muted, haptic, announce, ui, now }} onNext={next} onKnow={know} />
+      </Run>
     );
   }
 
   if (view === "done" && sitting) {
     const tomorrow = Object.entries(state).filter(([th, r]) => by.has(th) && !inCourse(by.get(th), srs) && r.due <= dayStart(now(), 1)).length;
     const learnt = sitting.met.filter((th) => state[th]);
-    const { Run, Stage, RoundFoot } = ui;
     return (
-      <Run title="Words" onLeave={() => setView("home")} data-words-over>
+      <Run title="Words" turn="over" onLeave={() => setView("home")}>
         <Stage>
           <div className="text-center">
             <div className="text-3xl font-bold text-white" data-words-done>{learnt.length ? plural(learnt.length, "new word") : "Words done"}</div>
@@ -99,8 +104,8 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
  * One card. It is a new component for every turn, so nothing of the last card (its answer, its
  * options) can show for a moment on the next one.
  */
-function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, drill, muted, haptic, announce, ui, now, onNext, onKnow, onStop }) {
-  const { Run, Stage, Foot, Main, Side, Ask, Verdict } = ui;
+function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, drill, muted, haptic, announce, ui, now, onNext, onKnow }) {
+  const { Stage, Foot, Main, Side, Ask, Verdict } = ui;
   const word = by.get(card.th);
   const [shown, setShown] = useState(false); // the answer is on screen
   const [picked, setPicked] = useState(null); // { ok, th } for a tapped or typed answer
@@ -127,15 +132,13 @@ function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, dr
     else speak?.(word.th);
   };
 
-  const total = sitting.answers + sitting.queue.reduce((a, c) => a + (c.kind === "meet" ? 2 : c.need), 0);
-  const frame = { title: "Words", at: sitting.answers, of: total, count: `${sitting.right} right`, onLeave: onStop };
-  const thai = <div className={`${thaiSize(word.th)} text-center leading-[1.5] text-white`} lang="th" translate="no" style={THAI} data-word>{word.th}</div>;
+  const thai = <div className={`${thaiSize(word.th)} text-center leading-[1.5] text-white`} lang="th" translate="no" style={THAI} data-word data-shared={word.th}>{word.th}</div>;
   const reading = <div className="mt-1 text-center text-lg text-slate-300" data-word-roman>{roman(word.roman)}</div>;
   const hear = <Hear onClick={() => speak?.(word.th)} />;
 
   if (card.kind === "meet") {
     return (
-      <Run {...frame}>
+      <>
         <Stage>
           <div className="mb-2 text-center text-sm font-semibold text-amber-300">New word</div>
           {thai}{reading}
@@ -145,12 +148,12 @@ function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, dr
           {hear}
         </Stage>
         <Foot><Side onClick={() => onKnow(now() - at.current)} data-words-know>I know it</Side><Main onClick={() => next(true)} data-words-next>Got it, ask me</Main></Foot>
-      </Run>
+      </>
     );
   }
   if (card.dir === "say") {
     return (
-      <Run {...frame}>
+      <>
         <Stage>
           <div className="text-balance text-center text-3xl font-bold text-white" data-word-meaning>{word.meaning}</div>
           {shown ? <div className="mt-4">{thai}{reading}{hear}</div> : <Ask>Say it in Thai, out loud</Ask>}
@@ -160,13 +163,13 @@ function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, dr
             ? <><Side onClick={() => { haptic("bad"); next(false); }} data-words-miss>Missed it</Side><Main onClick={() => { haptic("ok"); next(true); }} data-words-ok>Said it</Main></>
             : <Main onClick={() => { setShown(true); speak?.(word.th); }} data-words-show>Check</Main>}
         </Foot>
-      </Run>
+      </>
     );
   }
   const hidden = soundOnly && !peek && !shown;
   const wrong = shown && !picked?.ok;
   return (
-    <Run {...frame}>
+    <>
       <Stage>
         {hidden
           ? <div className="text-center"><button type="button" onClick={() => speak?.(word.th)} aria-label="Hear it again" className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-amber-500 text-black"><Volume2 size={36} /></button><button type="button" onClick={() => setPeek(true)} className="mt-3 min-h-11 text-sm text-slate-300 underline underline-offset-4" data-words-peek>Show the word</button></div>
@@ -192,7 +195,7 @@ function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, dr
           : drill === "type" ? <Main type="submit" form="words-type" disabled={!typed.trim()}>{typed.trim() ? "Check" : "Type the meaning"}</Main>
           : <Main disabled>Pick the meaning</Main>}
       </Foot>
-    </Run>
+    </>
   );
 }
 
