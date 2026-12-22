@@ -319,7 +319,9 @@ async function session(browser, url, label, state, steps) {
     for (const mode of ["th", "lo", "dual"]) {
       // Thai mode carries a few falling/high mix-ups, so Ear Dojo offers the focus drill (H4).
       const ear = mode === "th" ? { confusions: { "falling>high": 5, "high>falling": 2 } } : undefined;
-      const state = { onboarded: true, sandbox: true, mode, seenVersion: VERSION, prefs, srs: {}, ...(ear ? { ear } : {}) };
+      // And four words met by ear, so Words offers walking mode (0.91).
+      const words = Object.fromEntries(["น้ำ", "กิน", "ดี", "ไป"].map((th) => [th, { n: 1, due: 1, last: 1, t0: 1, ok: 2, miss: 0, dir: "hear" }]));
+      const state = { onboarded: true, sandbox: true, mode, seenVersion: VERSION, prefs, srs: {}, ...(ear ? { ear } : {}), words };
       await session(browser, url, mode, state, async (page, step, label) => {
         for (const t of ["today", "learn", "practice", "read", "me"]) await step(`tab ${t}`, () => page.click(`[data-nav=${t}]`));
         await page.click("[data-nav=learn]");
@@ -371,6 +373,18 @@ async function session(browser, url, label, state, steps) {
         for (const r of READ) await step(`read ${r}`, () => page.getByRole("button", { name: r, exact: true }).first().click());
         // Real sign text (L1, L2, L5): abbreviations and times in the Decoder, written prices and dates, real spacing.
         if (mode === "th") {
+          await step("walking mode", async () => {
+            await page.click("[data-nav=practice]");
+            await page.click("[data-tool=words]");
+            await page.click("[data-words-listen]", { timeout: 2000 });
+            await page.click("[data-listen-lock]", { timeout: 2000 });
+            await page.locator("[data-listen-pocket]").click();
+            if (!(await page.locator("[data-listen-pocket]").count())) problems.push(`${label}: a tap opens the pocket screen`);
+            await page.locator("[data-listen-pocket]").click({ delay: 1000 });
+            await page.waitForSelector("[data-listen-pocket]", { state: "detached", timeout: 2000 });
+            await page.keyboard.press("Escape");
+            await page.waitForSelector("[data-frame]", { state: "detached", timeout: 2000 });
+          });
           await step("ear focus drill", async () => {
             await page.click("[data-nav=practice]");
             await page.click("[data-tool=dojo]");

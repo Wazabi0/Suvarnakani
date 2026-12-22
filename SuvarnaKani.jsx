@@ -35,7 +35,7 @@ import LinesRead from "./words/LinesRead.jsx";
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.90.0";
+const APP_VERSION = "0.91.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -3783,7 +3783,7 @@ class SuvarnaMobileAudioEngine {
     return new Promise((resolve) => {
       const lv = e.lo ? this.laoVoice() : null;
       // No Lao voice: the Thai voice reads the Lao respelt for the nearest tones (H1).
-      const text = lv ? ttsClean(e.lo, "lo") : (e.lo && ttsClean(laoTts(e.lo), "th")) || ttsClean(e.th, "th");
+      const text = e.en || (lv ? ttsClean(e.lo, "lo") : (e.lo && ttsClean(laoTts(e.lo), "th")) || ttsClean(e.th, "th"));
       if (!text || !live()) { resolve(false); return; }
       const u = new SpeechSynthesisUtterance(text);
       this.dress(u, e, !!lv);
@@ -3844,7 +3844,7 @@ class SuvarnaMobileAudioEngine {
   }
   /**
    * Speak several utterances one after another (e.g. "your answer" then "the
-   * right answer"). Each entry: { th, lo?, voice?, rate?, who? } where who is
+   * right answer"). Each entry: { th, lo?, voice?, rate?, who? } (or { en } for English) where who is
    * "male" or "female" for a dialogue speaker. Starting any other
    * sound cancels the rest of the sequence. Resolves true when the whole
    * sequence was heard, false when it was cut off.
@@ -3899,6 +3899,14 @@ class SuvarnaMobileAudioEngine {
    * and an explicit e.pitch (an Ear Dojo talker, H3) sets the pitch.
    */
   dress(u, e, lao) {
+    // English, for walking mode (0.91): the phone's own English voice, at its own pace.
+    if (e.en) {
+      const english = this.voices.filter((v) => /^en\b/i.test(v.lang));
+      const voice = english.find((v) => v.default) || english.find((v) => v.localService) || english[0];
+      u.lang = voice?.lang || "en-US";
+      try { if (voice) u.voice = voice; } catch { /* stale voice object */ }
+      return;
+    }
     u.lang = lao ? "lo-LA" : "th-TH";
     const r = e.voice ? { voice: e.voice, pitch: 1 } : this.resolveVoice(lao ? "lo" : "th", e.who || null, !!e.forceWho);
     try { if (r.voice) u.voice = r.voice; } catch { /* stale voice object */ }
@@ -21269,6 +21277,7 @@ function SuvarnaKaniApp({ boot }) {
   const wordsTool = (autoStart = false) => (mode === "lo" ? null : (
     <WordsTrack list={wordList()} state={words} setState={setWords} srs={srs} autoStart={autoStart} minutes={WORDS_DAILY_MIN} away={prefs.vacation?.since ?? Infinity} muted={muted} ui={WORDS_UI}
       speak={(th) => getAudio().speakHumanVoice(th)} canRead={(th) => letterGate(srs, "th", sandbox).ready(th)} roman={R} polite={(th) => politeLine({ th }, prefs.particle).th}
+      play={(parts) => getAudio().speakSequence(parts, 350)} stop={() => getAudio().cancelSpeech()} onHeard={() => logActivity({ wordsHeard: 1 })}
       onAnswer={onWord} onFinish={() => logActivity({ wordSets: 1 })} haptic={haptic} announce={announce} />
   ));
   // Everyday lines (0.90): the Words list's own lines, once every letter in them is known.

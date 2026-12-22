@@ -140,6 +140,19 @@ eq(list.filter((w) => /Josh/.test(w.scenes.join(" ") + w.ex + w.en)).length, 0, 
   read = { ...read, [first[1].num]: L.lineRead(read[first[1].num], true, day(7)) }; eq(read[first[1].num].due, W.dayStart(day(7), 30), "then a month");
   eq(L.sanitizeLines({ 5: { n: 9, due: 3 }, x: { n: 1, due: 1 }, 6: null, 7: { n: 1 } }), { 5: { n: 3, due: 3, last: 0 } }, "sanitizeLines");
 }
+// Walking mode: what needs it most first, in groups of four, each group once from Thai and once from English.
+{
+  const now = t0 + 10 * DAY, r = (x) => ({ ...rec, ...x });
+  const [a, b, c, d, e] = list.slice(0, 5).map((w) => w.th);
+  const state = { [a]: r({ n: 4, due: now + 9 * DAY }), [b]: r({ n: 0, due: now - 1 }), [c]: r({ n: 0, due: now - 1, ok: 1, miss: 4 }), [d]: r({ n: 2, due: now + DAY }), [e]: r({ n: 3, due: now - 1 }) };
+  const got = W.listenList({ list, state, now });
+  eq(got.map((x) => x.word.th), [c, b, e, d, c, b, e, d, a, a], "due and shaky words first, groups of four");
+  eq(got.map((x) => x.say), [false, false, false, false, true, true, true, true, false, true], "Thai first, then English first");
+  eq(W.listenList({ list, state: {}, now }), [], "nothing met, nothing to play");
+  eq(W.listenList({ list, state: Object.fromEntries(list.slice(0, 40).map((w) => [w.th, rec])), now }).length, 24, "12 words at most");
+  eq([W.spokenMeaning("sorry / excuse me"), W.spokenMeaning("polite particle (male speaker)"), W.spokenMeaning("oil; petrol; gas"), W.spokenMeaning("(hello)")], ["sorry, or excuse me", "polite particle", "oil, or petrol", "hello"], "meanings as a voice reads them");
+  check(list.every((w) => /[a-z]/i.test(W.spokenMeaning(w.meaning)) && !/[()/;]/.test(W.spokenMeaning(w.meaning))), "every meaning can be spoken");
+}
 // 11. Josh's kind of save: opening the track changes no course card (run with SK_SAVE=path to use a real backup).
 if (process.env.SK_SAVE && existsSync(process.env.SK_SAVE)) { const b = JSON.parse(readFileSync(process.env.SK_SAVE, "utf8")), srs = b.state.srs, was = JSON.stringify(srs); const s = W.startSitting({ list, state: {}, srs, now: t0, minutes: 5 }); console.log("  on the save:", JSON.stringify(W.wordStats(list, {}, srs, t0)), "first words:", s.met.concat(s.fresh).join(" ")); eq(JSON.stringify(srs), was, "the course's own memory is untouched"); check(!s.met.concat(s.fresh).some((th) => W.inCourse(by.get(th), srs)), "no started course word is offered"); }
 
