@@ -29,7 +29,7 @@ import { STREET_PACKS, SIGN_SRC } from "./content/street.js";
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.86.0";
+const APP_VERSION = "0.87.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -119,6 +119,16 @@ ${lightTextCss}
 .sk-app:has([data-frame],[data-session]) [data-voice-toast]{bottom:calc(6.75rem + env(safe-area-inset-bottom))}
 [data-kb] .sk-tool-foot{display:none!important}
 .sk-main{transition:background-color .18s,color .18s,transform .1s}
+/* Motion that needs no measuring (see Glide): what appears inside a screen that is already there. */
+@keyframes sk-in{from{opacity:0;translate:0 12px}}
+@keyframes sk-next{from{opacity:.4;translate:48px 0}}
+@keyframes sk-pop{from{scale:.4}60%{scale:1.15}}
+.sk-verdict,.sk-in{animation:sk-in .22s cubic-bezier(.2,0,0,1)}
+.sk-next{animation:sk-next .15s cubic-bezier(.2,0,0,1)}
+[data-result-mark]{animation:sk-pop .22s ease-out}
+[data-voice-toast],[data-update-toast]{animation:sk-in .3s cubic-bezier(.2,0,0,1)}
+.sk-draw{stroke-dasharray:1;animation:sk-pic-draw .55s cubic-bezier(.3,0,.2,1) both}
+@supports (interpolate-size:allow-keywords){:root{interpolate-size:allow-keywords}details::details-content{height:0;overflow-y:clip;opacity:0;transition:height .28s cubic-bezier(.2,0,0,1),opacity .2s,content-visibility .28s allow-discrete}details[open]::details-content{height:auto;opacity:1}}
 .sk-stage{scrollbar-width:none}.sk-stage::-webkit-scrollbar{display:none}
 .sk-stage[data-more]{-webkit-mask-image:linear-gradient(#000 calc(100% - 2.5rem),transparent);mask-image:linear-gradient(#000 calc(100% - 2.5rem),transparent)}
 :where(:lang(th),:lang(lo)){line-height:var(--sk-script-leading)}
@@ -143,7 +153,7 @@ ${lightTextCss}
 .sk-pic-play .sk-pic-glyph{animation:sk-pic-dim 3.4s ease both}
 @keyframes sk-pic-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes sk-pic-dim{0%,70%{opacity:.35}100%{opacity:1}}
-@media (prefers-reduced-motion:reduce){.sk-moment,.sk-moment *,.sk-stop-current,.sk-pic-stroke,.sk-pic-glyph{animation:none!important;opacity:1!important}}`;
+@media (prefers-reduced-motion:reduce){.sk-moment,.sk-moment *,.sk-stop-current,.sk-pic-stroke,.sk-pic-glyph,.sk-draw,.sk-verdict,.sk-in,.sk-next,[data-result-mark],[data-voice-toast],[data-update-toast]{animation:none!important;opacity:1!important}.sk-app *,.sk-app *::before,.sk-app *::after{transition-duration:.01ms!important}details::details-content{transition:none!important}}`;
 
 /* Extra faces for the Font Gauntlet: loopless display, square, and handwriting. */
 const GAUNTLET_FONTS_HREF =
@@ -1674,9 +1684,16 @@ function gateBlocker(cards, srs, acc = recentAcc) {
 }
 /**
  * The level test's forecast at your accuracy: { at (median, or Infinity), share (runs in time),
- * earliest (every answer right), blocker } or null once the gate is met.
+ * earliest (every answer right), blocker } or null once the gate is met. `gateForecastSteps` is the
+ * same work in small steps, for a screen that must keep moving meanwhile.
  */
-function gateForecast(n, course, srs, chain, { now = Date.now(), hours = [], perDay = 5, acc = recentAcc, runs = FORECAST_RUNS, seed = 1, studyRate = 1 } = {}) {
+function gateForecast(...args) {
+  const steps = gateForecastSteps(...args);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+function* gateForecastSteps(n, course, srs, chain, { now = Date.now(), hours = [], perDay = 5, acc = recentAcc, runs = FORECAST_RUNS, seed = 1, studyRate = 1 } = {}) {
   const { key } = levelKey(n, course, chain);
   const g = levelGoal(n, course, srs, chain);
   if (!g.need || g.done >= g.need) return null;
@@ -1693,6 +1710,7 @@ function gateForecast(n, course, srs, chain, { now = Date.now(), hours = [], per
     const seeds = left.map(() => Math.floor(rnd() * 4294967296));
     const times = left.map((i, j) => simulatePass(i, srs[i.id], probs[j], { now, sit, lessonAt: lessonAt[j], rnd: seededRandom(seeds[j]), end }));
     results.push({ sit, seeds, times, at: gateAt(times) });
+    yield;
   }
   const days = results.map((r) => r.at).sort((a, b) => a - b);
   const percentile = (a, q) => a[Math.min(a.length - 1, Math.floor(a.length * q))];
@@ -1701,29 +1719,71 @@ function gateForecast(n, course, srs, chain, { now = Date.now(), hours = [], per
   // days saved, capped at the horizon, not by the lowest observed accuracy.
   const capped = (t) => Math.min(Number.isFinite(t) ? t : end + DAY, end + DAY);
   const ranked = [];
-  left.forEach((item, j) => {
+  for (const [j, item] of left.entries()) {
     const p = probs[j];
-    const tracks = secondPrompt(item) ? ["read", "second"] : ["read"];
-    tracks.forEach((track) => {
+    for (const track of secondPrompt(item) ? ["read", "second"] : ["read"]) {
       const [r, n] = p.raw[track];
-      if (n < 3 || p[track] >= .8) return;
+      if (n < 3 || p[track] >= .8) continue;
       const improved = { ...p, [track]: .8 };
-      const scenario = results.map((run) => {
+      const scenario = [];
+      for (const run of results) {
         const times = run.times.slice();
         times[j] = simulatePass(item, srs[item.id], improved, { now, sit: run.sit, lessonAt: lessonAt[j], rnd: seededRandom(run.seeds[j]), end });
-        return gateAt(times);
-      });
+        scenario.push(gateAt(times));
+        yield;
+      }
       const meanDays = results.reduce((sum, run, z) => sum + (capped(run.at) - capped(scenario[z])) / DAY, 0) / results.length;
       const mid = percentile([...scenario].sort((a, b) => a - b), .5);
       const gainDays = Math.max(0, (capped(at) - capped(mid)) / DAY);
       const chanceGain = scenario.filter(Number.isFinite).length / scenario.length - share;
       ranked.push({ item, track, part: track === "second" ? secondPrompt(item) : item.mark ? "name" : item.sign ? "sound" : "reading", r, n, p: p[track], gainDays, meanDays, chanceGain });
-    });
-  });
+    }
+  }
   ranked.sort((a, b) => b.meanDays - a.meanDays || b.gainDays - a.gainDays || b.chanceGain - a.chanceGain || a.p - b.p || a.item.id.localeCompare(b.item.id));
   const winner = ranked.find((r) => r.meanDays > 0.1);
   const eta = guardianEta(n, course, srs, chain, { now, hours, perDay });
   return { at, share, p25: percentile(days, .25), p75: percentile(days, .75), earliest: eta?.at ?? null, lessons: eta?.lessons || 0, blocker: winner || gateBlocker(left, srs, acc), ranked, modeled: !!winner };
+}
+/**
+ * The forecast for the screen. It plays thousands of reviews, a third of a second's work on a phone, so
+ * it never runs while a screen is being drawn: it waits until no lesson or review is open, then works
+ * in slices too short to notice. Until it is ready the last one for this level shows, also right
+ * after the app opens.
+ */
+const FORECAST_KEY = "suvarnakani.forecast";
+let forecastKept = null; // { of: "th:2", from: what it was worked out from, fc }
+function keptForecast(of, course) {
+  if (!forecastKept) {
+    try {
+      const kept = JSON.parse(localStorage.getItem(FORECAST_KEY) || "null");
+      const item = kept?.fc?.blocker && course.find((i) => i.id === kept.fc.blocker.id);
+      const far = (t) => t ?? Infinity; // JSON has no Infinity
+      if (kept?.of) forecastKept = { of: kept.of, from: null, fc: kept.fc && { ...kept.fc, at: far(kept.fc.at), p25: far(kept.fc.p25), p75: far(kept.fc.p75), blocker: item ? { ...kept.fc.blocker, item } : null } };
+    } catch { /* no storage: it is worked out again */ }
+  }
+  return forecastKept?.of === of ? forecastKept.fc : null;
+}
+function useGateForecast(of, course, from, steps) {
+  const [, seen] = useState(0);
+  useEffect(() => {
+    if (!of || (forecastKept?.of === of && forecastKept.from?.every((x, i) => x === from[i]))) return undefined;
+    let timer, work = null;
+    const slice = () => {
+      if (document.hidden || document.querySelector("[data-frame],[data-session]")) { timer = setTimeout(slice, 1000); return; }
+      work = work || steps();
+      const until = performance.now() + 6;
+      let step;
+      do step = work.next(); while (!step.done && performance.now() < until);
+      if (!step.done) { timer = setTimeout(slice, 10); return; }
+      const fc = step.value;
+      forecastKept = { of, from, fc };
+      try { localStorage.setItem(FORECAST_KEY, JSON.stringify({ of, fc: fc && { at: fc.at, p25: fc.p25, p75: fc.p75, share: fc.share, earliest: fc.earliest, modeled: fc.modeled, blocker: fc.blocker && { ...fc.blocker, item: undefined, id: fc.blocker.item.id } } })); } catch { /* full or off */ }
+      seen((n) => n + 1);
+    };
+    timer = setTimeout(slice, 500);
+    return () => clearTimeout(timer);
+  }, [of, ...from]); // eslint-disable-line react-hooks/exhaustive-deps
+  return of ? keptForecast(of, course) : null;
 }
 /** The share of the last 14 days with reviews, at least 0.3: how often the forecast's days are studied. */
 function studyRate(log = {}, now = Date.now()) {
@@ -4001,7 +4061,7 @@ function StageText({ item, mode, font, small = false }) {
   const rem = n <= 1 ? 10 : n <= 2 ? 8 : n <= 3 ? 6.5 : n <= 5 ? 5 : n <= 7 ? 4 : n <= 10 ? 3 : 2.25;
   const size = small ? Math.min(rem, Math.max(2.25, rem * 0.55)) : rem;
   return (
-    <div className="sk-stage-text text-center text-white" data-tier-card={item.tier} style={{ fontSize: `min(${size}rem, ${small ? 12 : 25}dvh)`, backgroundImage: `radial-gradient(closest-side, ${TIER[item.tier].color}2b, transparent)` }}>
+    <div className="sk-stage-text text-center text-white" data-shared={item.id} data-tier-card={item.tier} style={{ fontSize: `min(${size}rem, ${small ? 12 : 25}dvh)`, backgroundImage: `radial-gradient(closest-side, ${TIER[item.tier].color}2b, transparent)` }}>
       <DualText th={item.th} lo={item.lo} mode={mode} font={font} stack={stack} className="leading-[1.4]" />
     </div>
   );
@@ -4450,6 +4510,292 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
 }
 
 /* ---------------------------------------------------------------------------
+ * Motion (0.87): Glide. A screen arrives from the side you are heading to and the old one leaves
+ * the other way, a sheet grows out of what was tapped and folds back into it, and what stays (the
+ * bar, the main button, the letter) keeps its place. Three rules: nothing waits for a movement, so
+ * the new screen can be tapped and typed in from its first frame; only `transform`, `opacity` and
+ * `clip-path` move; and "remove animations" on the phone switches all of it off.
+ *
+ * Parts of a screen report a change with `cue`, and `playCues` runs once, just before the page is
+ * painted again. So a review that ends as the next step opens is seen as one change, not as a sheet
+ * closing and another one opening, however many renders React needs for it.
+ * ------------------------------------------------------------------------- */
+const GLIDE = { in: 300, out: 110, grow: 360, x: 64, step: 16, ease: "cubic-bezier(.2,0,0,1)", spread: "cubic-bezier(.3,0,.1,1)" };
+const canMove = () => typeof Element !== "undefined" && !!Element.prototype.animate && !document.hidden && !reducedMotion();
+/** What was tapped last, so a sheet can grow out of it. */
+let lastTap = null;
+if (typeof document !== "undefined" && document.addEventListener) {
+  document.addEventListener("click", (e) => { const el = e.target?.closest?.("button,a,summary,[role=button]"); lastTap = el ? { el, rect: el.getBoundingClientRect(), at: performance.now() } : null; }, true);
+}
+/** Where an element is on the screen, or null once it is gone or out of view. */
+function seenAt(el) {
+  if (!el?.isConnected) return null;
+  const r = el.getBoundingClientRect();
+  return r.width && r.height && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth ? r : null;
+}
+
+/** Pinned to the screen, so it doesn't move with a page: sheets, and the main button over the tab bar. */
+const PINNED = ".sk-start-bar,.sk-tool-foot,[role=dialog],[role=presentation],[data-moment]";
+/** The blocks of a page that are in view, top to bottom. `data-blocks` marks a wrapper whose children are the blocks. */
+function blocksOf(root, out = []) {
+  for (const el of root.children) {
+    if (el.matches(PINNED)) continue;
+    if (el.matches("[data-blocks],[data-view],[data-glide]") || el.querySelector(PINNED)) blocksOf(el, out);
+    else if (seenAt(el)) out.push(el);
+  }
+  return out;
+}
+/** What changes from one question to the next: the parts on the stage, and the answers unless you type there. */
+function piecesOf(root) {
+  const out = [];
+  root.querySelectorAll("[data-stage]").forEach((s) => out.push(...(s.firstElementChild?.children || [])));
+  root.querySelectorAll("[data-answers]").forEach((a) => { if (!a.querySelector("input,textarea,select")) out.push(a); });
+  return out.length ? out.filter(seenAt) : blocksOf(root);
+}
+function arrive(els, dir = 1, delay = 0) {
+  els.forEach((el, i) => {
+    const wait = delay + Math.min(i, 8) * GLIDE.step;
+    el.animate({ translate: [`${GLIDE.x * dir}px 0`, "0 0"] }, { duration: GLIDE.in, easing: GLIDE.ease, delay: wait, fill: "backwards" });
+    // It shows once the old screen is half gone, so the two are never read through each other.
+    el.animate({ opacity: [0, 1] }, { duration: 160, delay: wait + 50, fill: "backwards" });
+  });
+}
+
+/** Holds what is leaving, outside the app, out of reach of taps, keys and screen readers. */
+function leavingBox(z) {
+  const box = document.createElement("div");
+  box.dataset.leaving = "";
+  box.setAttribute("aria-hidden", "true");
+  box.inert = true;
+  Object.assign(box.style, { position: "fixed", inset: "0", zIndex: z, pointerEvents: "none", overflow: "hidden", fontFamily: UI_FONT, color: "rgb(var(--sk-slate-100))" });
+  return box;
+}
+/** A copy must not take part: no ids, no radio groups, no dialog. */
+function quiet(el) {
+  [el, ...el.querySelectorAll("[id],[name],[role=dialog],[data-frame],[data-session]")].forEach((n) => ["id", "name", "role", "data-frame", "data-session", "aria-modal"].forEach((a) => n.removeAttribute(a)));
+  return el;
+}
+const goAway = (box, anims) => {
+  const done = () => box.remove();
+  Promise.all(anims.map((a) => a.finished)).then(done, done);
+  setTimeout(done, 900);
+};
+/** Copies of `els`, pinned where they are now, inside `within`. Very large pages just go. */
+function copyOf(els, within, z) {
+  const area = within.getBoundingClientRect();
+  const box = leavingBox(z);
+  Object.assign(box.style, { inset: "auto", left: `${area.left}px`, top: `${Math.max(0, area.top)}px`, width: `${area.width}px`, height: `${Math.min(area.bottom, window.innerHeight) - Math.max(0, area.top)}px` });
+  let nodes = 0;
+  els.forEach((el) => {
+    nodes += el.getElementsByTagName("*").length;
+    if (nodes > 1200) return;
+    const r = el.getBoundingClientRect(), from = getComputedStyle(el.parentElement), copy = quiet(el.cloneNode(true)), hold = document.createElement("div");
+    hold.dataset.of = sharedKey(el) || "";
+    Object.assign(hold.style, { position: "absolute", left: `${r.left - area.left}px`, top: `${r.top - Math.max(0, area.top)}px`, width: `${r.width}px`, height: `${r.height}px`, textAlign: from.textAlign, fontSize: from.fontSize, fontWeight: from.fontWeight, lineHeight: from.lineHeight, color: from.color });
+    Object.assign(copy.style, { position: "absolute", inset: "0", margin: "0", width: "100%", maxWidth: "none", height: "100%" });
+    hold.append(copy);
+    box.append(hold);
+  });
+  return box;
+}
+function depart(box, els, dir) {
+  document.body.append(box);
+  goAway(box, els.map((el) => el.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: `${-GLIDE.x * 0.6 * dir}px 0` }], { duration: GLIDE.out, fill: "forwards" })));
+}
+
+const cues = [];
+function cue(c) {
+  if (!cues.length) requestAnimationFrame(playCues);
+  cues.push(c);
+}
+const isFrame = (el) => !!el.querySelector("[data-frame]") || el.matches("[data-session]");
+function playCues() {
+  const all = cues.splice(0);
+  // A movement is never worth an error on a screen that works.
+  try { stageCues(all); } catch { all.forEach((c) => c.box?.remove()); }
+}
+function stageCues(all) {
+  const opened = all.filter((c) => c.kind === "open" && c.el.isConnected);
+  const shut = all.filter((c) => c.kind === "shut");
+  const swaps = all.filter((c) => c.kind === "swap" && c.root.isConnected);
+  const frames = opened.filter((c) => c.frame), shutFrames = shut.filter((c) => c.frame);
+  const session = swaps.find((c) => c.root.closest("[data-session]"));
+  const moved = [];
+  // One frame hands over to the next: the bar and the button stay, and only what is between them moves on.
+  const onward = shutFrames.length > 0 && (frames.length > 0 || !!session);
+  if (onward) {
+    shutFrames.slice(-1).forEach((c) => passOn(c));
+    const next = frames.length ? frames[frames.length - 1].el : session.root;
+    arrive(piecesOf(next), 1);
+    moved.push(...frames.map((c) => c.el), ...(session ? [session.root] : []));
+  } else {
+    frames.forEach((c) => { grow(c); moved.push(c.el); });
+    shutFrames.slice(-1).forEach((c) => fold(c));
+  }
+  opened.filter((c) => !c.frame).forEach((c) => { slideUp(c); moved.push(c.el); });
+  shut.filter((c) => !c.frame).forEach((c) => slideDown(c));
+  swaps.forEach((c) => {
+    if (moved.some((el) => el.contains(c.root))) return;
+    moved.push(c.root);
+    const now = c.pieces(c.root);
+    // The same letter on both sides travels instead of leaving and coming back.
+    const kept = now.filter((el) => { const was = c.shared[sharedKey(el)]; return was && travel(el, was); });
+    const stays = kept.map(sharedKey);
+    depart(c.box, [...c.box.children].filter((el) => !stays.includes(el.dataset.of) || el.remove()), c.dir);
+    arrive(now.filter((el) => !kept.includes(el)), c.dir);
+    c.root.querySelectorAll(".sk-start-bar,.sk-tool-foot").forEach((el) => el.animate({ opacity: [0, 1] }, { duration: GLIDE.in }));
+  });
+  // A round that starts or ends inside a page or the session: its stage takes over from the last one.
+  const inn = all.filter((c) => c.kind === "stage" && c.el.isConnected && !moved.some((el) => el.contains(c.el)));
+  const out = all.filter((c) => c.kind === "stageGone" && !c.el.isConnected);
+  const last = out[0];
+  if (last && !shutFrames.length && (inn.length || frames.length)) {
+    const box = leavingBox(last.framed ? 60 : 20);
+    Object.assign(box.style, { inset: "auto", left: `${last.at.left}px`, top: `${last.at.top}px`, width: `${last.at.width}px`, height: `${last.at.height}px`, display: "flex" });
+    box.append(quiet(last.el));
+    // Under a frame that is still growing it stays put until it is covered.
+    if (inn.length) depart(box, [last.el], 1);
+    else { document.body.append(box); setTimeout(() => box.remove(), GLIDE.grow); }
+    last.el.scrollTop = last.scroll;
+  }
+  inn.forEach((c) => arrive([...(c.el.firstElementChild?.children || [])].filter(seenAt), 1));
+}
+const sharedKey = (el) => el.dataset.shared || el.querySelector("[data-shared]")?.dataset.shared;
+/** Moves an element from where it was to where it is, growing or shrinking with it. */
+function travel(el, was, duration = GLIDE.grow) {
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  const dx = was.left + was.width / 2 - (r.left + r.width / 2), dy = was.top + was.height / 2 - (r.top + r.height / 2);
+  el.animate([{ translate: `${dx}px ${dy}px`, scale: `${was.height / r.height}` }, { translate: "0 0", scale: "1" }], { duration, easing: GLIDE.ease });
+  return true;
+}
+
+/** A frame grows out of what was tapped. On a wide screen, or with nothing tapped, it rises instead. */
+function grow({ el, panel, from }) {
+  const box = panel.getBoundingClientRect(), at = from?.rect;
+  const inside = [...panel.children].filter((n) => n.matches(".sk-frame-bar,.sk-frame-body,.sk-foot,[data-session-body]"));
+  if (!at || box.width < window.innerWidth - 2) {
+    panel.animate([{ opacity: 0, translate: "0 40px" }, { opacity: 1, translate: "0 0" }], { duration: GLIDE.in, easing: GLIDE.ease });
+    if (el !== panel) el.animate([{ backgroundColor: "rgb(0 0 0/0)" }, {}], { duration: GLIDE.in });
+    return;
+  }
+  panel.animate([{ clipPath: insetTo(at, box), opacity: 0.3 }, { opacity: 1, offset: 0.22 }, { clipPath: "inset(0px 0px 0px 0px round 0px)", opacity: 1 }], { duration: GLIDE.grow, easing: GLIDE.spread });
+  inside.forEach((n) => n.animate({ opacity: [0, 1] }, { duration: 200, delay: 100, fill: "backwards" }));
+}
+const insetTo = (at, box) => `inset(${Math.max(0, at.top - box.top)}px ${Math.max(0, box.right - at.right)}px ${Math.max(0, box.bottom - at.bottom)}px ${Math.max(0, at.left - box.left)}px round 20px)`;
+
+/** Puts a sheet that React just took away back on top, to leave. */
+function backOnTop(c) {
+  if (c.el.isConnected) return null;
+  const box = leavingBox(70);
+  box.append(quiet(c.el));
+  document.body.append(box);
+  c.scrolls.forEach(([n, top]) => { n.scrollTop = top; });
+  return box;
+}
+function fold(c) {
+  const at = seenAt(c.from?.el), box = backOnTop(c);
+  if (!box) return;
+  const full = c.panel.getBoundingClientRect(), anims = [];
+  if (at && full.width >= window.innerWidth - 2) {
+    [...c.panel.children].forEach((n) => n.animate({ opacity: [1, 0] }, { duration: GLIDE.out, fill: "forwards" }));
+    anims.push(c.panel.animate([{ clipPath: "inset(0px 0px 0px 0px round 0px)", opacity: 1 }, { opacity: 1, offset: 0.6 }, { clipPath: insetTo(at, full), opacity: 0 }], { duration: GLIDE.grow, easing: GLIDE.spread, fill: "forwards" }));
+  } else {
+    anims.push(c.panel.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 40px" }], { duration: 200, easing: "ease-in", fill: "forwards" }));
+    if (c.el !== c.panel) anims.push(c.el.animate([{}, { backgroundColor: "rgb(0 0 0/0)", backdropFilter: "blur(0px)" }], { duration: 200, fill: "forwards" }));
+  }
+  goAway(box, anims);
+}
+/** The last question of a sheet leaves over the next sheet; the bar and the button are already there. */
+function passOn(c) {
+  const box = backOnTop(c);
+  if (!box) return;
+  Object.assign(c.el.style, { background: "none", backdropFilter: "none" });
+  Object.assign(c.panel.style, { background: "none", boxShadow: "none", borderColor: "transparent" });
+  c.panel.querySelectorAll(".sk-frame-bar,.sk-foot").forEach((n) => { n.style.visibility = "hidden"; });
+  const body = c.panel.querySelector(".sk-frame-body,[data-session-body]") || c.panel;
+  goAway(box, [body.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: `${-GLIDE.x * 0.6}px 0` }], { duration: GLIDE.out, fill: "forwards" })]);
+}
+const onPhone = () => window.innerWidth < 640;
+function slideUp({ el, panel }) {
+  panel.animate([onPhone() ? { translate: "0 100%" } : { opacity: 0, translate: "0 24px" }, { opacity: 1, translate: "0 0" }], { duration: GLIDE.in, easing: GLIDE.ease });
+  el.animate([{ backgroundColor: "rgb(0 0 0/0)", backdropFilter: "blur(0px)" }, {}], { duration: GLIDE.in });
+}
+function slideDown(c) {
+  const box = backOnTop(c);
+  if (!box) return;
+  goAway(box, [
+    c.panel.animate([{ opacity: 1, translate: "0 0" }, onPhone() ? { translate: "0 100%" } : { opacity: 0, translate: "0 24px" }], { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" }),
+    c.el.animate([{}, { backgroundColor: "rgb(0 0 0/0)", backdropFilter: "blur(0px)" }], { duration: 200, fill: "forwards" }),
+  ]);
+}
+
+/**
+ * Put first inside a sheet's outermost element: reports the sheet opening, and closing while it is
+ * still on the page. It has to be a child, because a parent only hears of it once the page has
+ * already lost the sheet.
+ */
+function SheetMotion() {
+  const mark = useRef(null);
+  useBeforePaint(() => {
+    const el = mark.current?.parentElement, from = lastTap && performance.now() - lastTap.at < 900 ? lastTap : null;
+    if (!el) return undefined;
+    const frame = isFrame(el), panel = el.matches("[role=dialog]") ? el : el.querySelector("[role=dialog]");
+    if (canMove()) cue({ kind: "open", el, panel, frame, from });
+    return () => {
+      if (!canMove()) return;
+      const scrolls = [panel, ...panel.querySelectorAll(".sk-frame-body,[data-stage],[data-session-scroll]")].filter((n) => n.scrollTop > 0).map((n) => [n, n.scrollTop]);
+      cue({ kind: "shut", el, panel, frame, from, scrolls });
+    };
+  }, []);
+  return <i ref={mark} hidden />;
+}
+
+/**
+ * A part of the screen that changes as a whole when `k` does. `dir(was, now)` says which way: 1 is
+ * onward (from the right), -1 is back. A class, because only a class can look at the page just
+ * before React changes it, which is when the old screen has to be copied.
+ */
+class Glide extends React.Component {
+  root = React.createRef();
+
+  getSnapshotBeforeUpdate(was) {
+    if (was.k === this.props.k || !this.root.current || !canMove()) return null;
+    const { pieces = blocksOf, z = 20 } = this.props, root = this.root.current;
+    const els = pieces(root), shared = {};
+    els.forEach((el) => { const key = sharedKey(el); if (key) shared[key] = el.getBoundingClientRect(); });
+    return { box: copyOf(els, root, z), shared };
+  }
+
+  componentDidUpdate(was, _state, shot) {
+    if (!shot) return;
+    const { k, dir = onwards, pieces = blocksOf } = this.props;
+    cue({ kind: "swap", root: this.root.current, dir: dir(was.k, k), pieces, ...shot });
+  }
+
+  render() {
+    const { k, dir, pieces, z, children, ...rest } = this.props;
+    return <div ref={this.root} data-glide {...rest}>{children}</div>;
+  }
+}
+/** Card 3 to card 4 is onward, 4 to 3 is back. */
+const onwards = (was, now) => (parseFloat(now) < parseFloat(was) ? -1 : 1);
+/** In a row of tabs, the one to the right comes from the right. */
+const byOrder = (ids) => (was, now) => (ids.indexOf(now) < ids.indexOf(was) ? -1 : 1);
+
+/** A copy of `el` flies into `into`, which takes it with a small bounce: a right answer joins the count. */
+function flyInto(el, into, hide = true) {
+  if (!el || !into || !canMove()) return;
+  const a = seenAt(el), b = seenAt(into);
+  if (!a || !b) return;
+  const box = copyOf([el], document.documentElement, 60), it = box.firstElementChild;
+  document.body.append(box);
+  goAway(box, [it.animate([{ translate: "0 0", scale: "1", opacity: 1 }, { translate: `${b.left + b.width / 2 - a.left - a.width / 2}px ${b.top + b.height / 2 - a.top - a.height / 2}px`, scale: "0.12", opacity: 0.3 }], { duration: 280, easing: "cubic-bezier(.4,0,.6,1)", fill: "forwards" })]);
+  if (hide) el.animate({ opacity: [0, 0] }, { duration: 200 });
+  into.animate({ scale: ["1.35", "1"] }, { duration: 240, delay: 230 });
+}
+
+/* ---------------------------------------------------------------------------
  * The study frame (0.86). Every screen you answer on has the same four places, so nothing has to be
  * looked for: the bar on top, the question on a stage in the middle, the answers under your thumb,
  * and one main button at the bottom that never moves. A long explanation scrolls on the stage; the
@@ -4490,19 +4836,35 @@ function SideButton({ children, className = "", ...rest }) {
 /** The middle of the frame: what you look at. It takes the room the answers leave, and scrolls by itself. */
 function Stage({ children, className = "", top = false, ...rest }) {
   const ref = useRef(null);
+  useBeforePaint(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    if (canMove()) cue({ kind: "stage", el });
+    return () => { if (canMove()) cue({ kind: "stageGone", el, at: el.getBoundingClientRect(), scroll: el.scrollTop, framed: !!el.closest("[data-frame],[data-session]") }); };
+  }, []);
   // A fade at the bottom edge while there is more to read.
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
     const see = () => el.toggleAttribute("data-more", el.scrollHeight - el.clientHeight - el.scrollTop > 8);
-    const ro = new ResizeObserver(see);
+    // The explanation opens under the letter, which moves up and shrinks to make room for it.
+    let was = null;
+    const settle = () => {
+      const top = el.firstElementChild?.firstElementChild;
+      const now = top && { top, y: top.offsetTop + top.offsetHeight / 2, h: top.offsetHeight };
+      if (was && now && was.top === top && !top.getAnimations?.().length && canMove() && Math.abs(was.y - now.y) > 4) {
+        top.animate([{ translate: `0 ${was.y - now.y}px`, ...(top.matches("[data-shared]") && now.h ? { scale: `${was.h / now.h}` } : {}) }, { translate: "0 0", scale: "1" }], { duration: 240, easing: GLIDE.ease });
+      }
+      was = now;
+    };
+    const ro = new ResizeObserver((seen) => { see(); if (seen.some((x) => x.target !== el)) settle(); });
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     el.addEventListener("scroll", see, { passive: true });
     return () => { ro.disconnect(); el.removeEventListener("scroll", see); };
   }, []);
   return (
-    <div ref={ref} data-stage className="sk-stage flex min-h-[7rem] flex-1 basis-0 flex-col overflow-y-auto overscroll-contain" {...rest}>
+    <div ref={ref} data-stage className="sk-stage flex min-h-[7rem] flex-1 basis-0 flex-col overflow-y-auto overflow-x-hidden overscroll-contain" {...rest}>
       <div className={`${top ? "mb-auto" : "my-auto"} w-full py-2 ${className}`}>{children}</div>
     </div>
   );
@@ -4522,7 +4884,7 @@ function Ask({ children, note, htmlFor, ...rest }) {
 /** Why the answer was right or wrong: the verdict first, then the reason. */
 function Verdict({ ok, title, children, ...rest }) {
   return (
-    <div className={`mt-3 space-y-2 rounded-3xl px-4 py-3.5 text-left text-base leading-relaxed text-slate-200 ${ok ? "bg-emerald-500/15" : "bg-rose-500/15"}`} {...rest}>
+    <div className={`sk-verdict mt-3 space-y-2 rounded-3xl px-4 py-3.5 text-left text-base leading-relaxed text-slate-200 ${ok ? "bg-emerald-500/15" : "bg-rose-500/15"}`} {...rest}>
       <div className={`text-xl font-bold leading-snug ${ok ? "text-emerald-300" : "text-rose-300"}`}>{title}</div>
       {children}
     </div>
@@ -4530,16 +4892,24 @@ function Verdict({ ok, title, children, ...rest }) {
 }
 /** While a session runs, every sheet and tool in it shows the day's plan as its bar: { steps: [{ id, min, done }], now }. */
 const PlanRailCtx = React.createContext(null);
+/** How full each step was on the last sheet, so the next sheet's bar fills on from there. */
+const railWas = {};
 function Rail({ at = 0, of = 0 }) {
   const plan = React.useContext(PlanRailCtx);
+  const ref = useRef(null);
   const part = of ? Math.min(1, at / of) : 0;
   const segs = plan
     ? plan.steps.map((st) => ({ key: st.id, w: st.min || 1, f: st.done ? 1 : st.id === plan.now && of ? part : 0, now: st.id === plan.now }))
     : of > 1 && of <= 12 ? Array.from({ length: of }, (_, i) => ({ key: i, w: 1, f: i < at ? 1 : 0, now: i === at }))
     : [{ key: "all", w: 1, f: part, now: true }];
   const label = plan ? `Step ${Math.max(1, plan.steps.findIndex((st) => st.id === plan.now) + 1)} of ${plan.steps.length} today` : `${Math.min(at, of)} of ${of} done`;
+  useBeforePaint(() => {
+    if (!plan || !ref.current || !canMove()) return;
+    segs.forEach((g, i) => { if (railWas[g.key] < g.f) ref.current.children[i]?.firstElementChild?.animate({ transform: [`scaleX(${railWas[g.key]})`, `scaleX(${g.f})`] }, { duration: 500, easing: GLIDE.ease }); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (plan) segs.forEach((g) => { railWas[g.key] = g.f; }); });
   return (
-    <div className="sk-rail flex h-2.5 min-w-0 flex-1 gap-1" role="img" aria-label={label} data-rail={plan ? "plan" : "cards"}>
+    <div ref={ref} className="sk-rail flex h-2.5 min-w-0 flex-1 gap-1" role="img" aria-label={label} data-rail={plan ? "plan" : "cards"}>
       {segs.map((g) => (
         <span key={g.key} style={{ flex: g.w }} className={`relative overflow-hidden rounded-full ${g.now ? "bg-amber-400/30" : "bg-white/10"}`}>
           <i className="absolute inset-0 origin-left rounded-full bg-amber-400 transition-transform duration-500" style={{ transform: `scaleX(${g.f})` }} />
@@ -4568,7 +4938,7 @@ function FrameBar({ onLeave, leaveLabel = "Close", at, of, count, over = false, 
 /** Closing part-way asks first, right under the bar. */
 function LeaveAsk({ note, onStay, onLeave }) {
   return (
-    <div role="alertdialog" aria-label="Leave?" className="z-20 flex shrink-0 flex-wrap items-center gap-2 border-y border-amber-400/30 bg-amber-500/15 px-5 py-3 text-sm text-amber-100" data-leave-ask>
+    <div role="alertdialog" aria-label="Leave?" className="sk-in z-20 flex shrink-0 flex-wrap items-center gap-2 border-y border-amber-400/30 bg-amber-500/15 px-5 py-3 text-sm text-amber-100" data-leave-ask>
       <span className="flex-1">{note}</span>
       <button type="button" autoFocus onClick={onStay} className="min-h-11 rounded-xl bg-white/10 px-3 py-1.5 font-semibold text-white" data-leave-stay>Keep going</button>
       <button type="button" onClick={onLeave} className="min-h-11 rounded-xl bg-rose-500/80 px-3 py-1.5 font-semibold text-white" data-leave-go>Leave</button>
@@ -4584,15 +4954,16 @@ const ToolHostCtx = React.createContext(null);
 /**
  * A practice round on the study frame. In the daily session it uses the session's bar and foot; from
  * Practice it opens a frame of its own, so a round looks and works the same in both. `count` is text:
- * a new element on every render would set the session's bar again and again.
+ * a new element on every render would set the session's bar again and again. The question glides on
+ * when `turn` changes, which is the count unless told otherwise.
  */
-function StudyRun({ title, at = 0, of = 0, count, onLeave, leaveNote = null, children, ...data }) {
+function StudyRun({ title, at = 0, of = 0, count, turn = count, onLeave, leaveNote = null, children, ...data }) {
   const progress = React.useContext(ToolHostCtx)?.progress;
   useBeforePaint(() => { progress?.({ at, of, count, leaveNote }); }, [progress, at, of, count, leaveNote]);
   useBeforePaint(() => () => progress?.(null), [progress]);
-  const body = <div className="flex flex-1 flex-col" {...data}>{children}</div>;
+  const body = <Glide k={turn} pieces={piecesOf} z={60} className="flex flex-1 flex-col" {...data}>{children}</Glide>;
   if (progress) return body;
-  return <Modal open onClose={onLeave} title={title} dismissible={false} at={at} of={of} count={count} leaveNote={leaveNote}>{body}</Modal>;
+  return <Modal open onClose={onLeave} title={title} dismissible={false} at={at} of={of} count={count} turn="run" leaveNote={leaveNote}>{body}</Modal>;
 }
 /** The foot of a finished round. In the session the next step takes the main place, and another round is the quieter button. */
 function RoundFoot({ onAgain, again, side = null, ...data }) {
@@ -4605,9 +4976,10 @@ function RoundFoot({ onAgain, again, side = null, ...data }) {
  * A sheet. It is a dialog (A11Y-4): focus moves into it and stays there, and goes back where it
  * was on close. Flow sheets (reviews, lessons, trials, drills) pass `dismissible={false}`: they get
  * the study frame, and a stray tap on the dimmed page doesn't end them (MOB-2). `at` and `of` fill
- * its bar, `over` says the sheet is finished. With `leaveNote`, closing asks first.
+ * its bar, `over` says the sheet is finished. With `leaveNote`, closing asks first. What is between
+ * the bar and the button glides on when `turn` changes: the count, unless told otherwise.
  */
-function Modal({ open, onClose, children, title, accent = COLORS.gold, wide, dismissible = true, leaveNote = null, at = 0, of = 0, count, over = false }) {
+function Modal({ open, onClose, children, title, accent = COLORS.gold, wide, dismissible = true, leaveNote = null, at = 0, of = 0, count, over = false, turn = count ?? at }) {
   const titleId = useId();
   const panelRef = useRef(null);
   const [asking, setAsking] = useState(false);
@@ -4664,10 +5036,11 @@ function Modal({ open, onClose, children, title, accent = COLORS.gold, wide, dis
     return (
       <FootCtx.Provider value={foot}>
         <div className="fixed inset-0 z-50 !m-0 flex justify-center sm:items-center sm:bg-black/70 sm:p-4 sm:backdrop-blur-sm" role="presentation">
+          <SheetMotion />
           <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-frame className={`sk-frame flex h-full w-full flex-col overflow-hidden bg-sk-panel outline-none ${wide ? "sm:max-w-3xl" : "sm:max-w-xl"} sm:h-[min(50rem,92dvh)] sm:rounded-3xl sm:border sm:border-white/10 sm:shadow-2xl`}>
             <FrameBar onLeave={tryClose} at={at} of={of} count={count} over={over} title={title} titleId={titleId} />
             {ask}
-            <div className="sk-frame-body flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4">{children}</div>
+            <Glide k={over ? "over" : turn} pieces={piecesOf} z={60} className="sk-frame-body flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-4">{children}</Glide>
             <div ref={holdFoot} className="sk-foot shrink-0 px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3" />
           </div>
         </div>
@@ -4676,6 +5049,7 @@ function Modal({ open, onClose, children, title, accent = COLORS.gold, wide, dis
   }
   return (
     <div className="fixed inset-0 z-50 !m-0 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4" onClick={tryClose} role="presentation">
+      <SheetMotion />
       <div
         ref={panelRef}
         role="dialog"
@@ -4815,7 +5189,7 @@ function ToneContour({ tone, width = 300, height = 160 }) {
           <stop offset="1" stopColor={t.grad[1]} />
         </linearGradient>
       </defs>
-      <path d={d} fill="none" stroke={`url(#tone-grad-${tone})`} strokeWidth="6" strokeLinecap="round" style={{ filter: `drop-shadow(0 0 6px ${t.color}88)` }} />
+      <path key={tone} pathLength="1" className="sk-draw" d={d} fill="none" stroke={`url(#tone-grad-${tone})`} strokeWidth="6" strokeLinecap="round" style={{ filter: `drop-shadow(0 0 6px ${t.color}88)` }} />
       {pts.map(([x, y], i) => (
         <circle key={i} cx={x} cy={y} r={i === 0 ? 5 : 3.5} fill={i === 0 ? "#fff" : t.grad[1]} />
       ))}
@@ -5536,6 +5910,9 @@ function FinishButton({ onClick, children, side = null }) {
   return <Foot>{side}<MainButton onClick={onClick} data-finish={next ? "next" : "done"}>{next ? <>Next: {next} <ChevronRight size={18} className="shrink-0" /></> : children}</MainButton></Foot>;
 }
 
+/** Back to the steps comes from the left; a step, the next one and the end of the day from the right. */
+const sessionWay = (was, now) => (now === "steps" ? -1 : 1);
+
 function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak, tomorrow, letters, nextUp, nextReview, backup = null, toolsSeen = {}, onToolSeen, onSheetStep, goStep = null, levelLine = null, fastRead = 0 }) {
   const [view, setView] = useState({ kind: "list" }); // list | tool
   // The round a tool is in, for the bar: { at, of, count, leaveNote }.
@@ -5593,10 +5970,12 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
     <PlanRailCtx.Provider value={rail}>
     <FootCtx.Provider value={foot}>
     <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="sk-frame fixed inset-0 z-40 !m-0 flex flex-col bg-sk-panel" data-session>
+      <SheetMotion />
       <FrameBar onLeave={leave} leaveLabel={toolStep ? "Back to the steps" : "Pause the session"} title={toolStep ? toolStep.label : "Today's session"} titleId={titleId} at={(toolStep && round?.at) || 0} of={(toolStep && round?.of) || 1} count={toolStep && round?.count ? round.count : `Step ${position}`} />
       {asking && <LeaveAsk note={round?.leaveNote} onStay={() => setAsking(false)} onLeave={toList} />}
+      <Glide k={toolStep ? `${toolStep.id}${view.intro ? ":intro" : ""}` : complete ? "done" : "steps"} dir={sessionWay} pieces={piecesOf} z={60} data-session-body className="flex min-h-0 flex-1 flex-col">
       {toolStep ? (
-        <div className="sk-frame-body flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4" data-session-tool={view.tool}>
+        <div className="sk-frame-body flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-4" data-session-scroll data-session-tool={view.tool}>
           <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
             {view.intro ? (
               <>
@@ -5611,8 +5990,8 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
           </div>
         </div>
       ) : complete ? (
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6" data-session-done>
-          <div className="mx-auto max-w-md text-center">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-6" data-session-scroll data-blocks data-session-done>
+          <div className="mx-auto max-w-md text-center" data-blocks>
             <Trophy size={48} className="mx-auto text-amber-400" />
             <h2 className="mt-3 text-2xl font-extrabold text-white">Session complete</h2>
             <p className="mt-1 text-sm text-slate-400">{total} minutes planned, all done.</p>
@@ -5645,15 +6024,16 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
           </div>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3" data-session-list>
-          <div className="mx-auto max-w-md">
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-3" data-session-scroll data-blocks data-session-list>
+          <div className="mx-auto max-w-md" data-blocks>
             <div className="text-2xl font-bold text-white">{doneN ? `${doneN} of ${planned.length} done` : "Today's session"}</div>
             <p className="mt-0.5 text-base text-slate-400">{doneMin ? `About ${Math.max(1, total - doneMin)} min left` : `About ${total} min`}</p>
-            <ol className="mt-4 space-y-2">{planned.map((st) => <PlanStep key={st.id} step={st} isNext={nextStep?.id === st.id} onRun={run} />)}</ol>
+            <ol className="mt-4 space-y-2" data-blocks>{planned.map((st) => <PlanStep key={st.id} step={st} isNext={nextStep?.id === st.id} onRun={run} />)}</ol>
             {nextStep && <Foot><MainButton onClick={() => run(nextStep)} data-session-go><Play size={20} /><span style={nextStep.thai ? { fontFamily: FONT_STACKS.loop.th } : undefined}>{stepButtonLabel(nextStep)}</span></MainButton></Foot>}
           </div>
         </div>
       )}
+      </Glide>
       <div className="sk-foot shrink-0 px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3">
         <div ref={holdFoot} className="mx-auto max-w-xl" />
         {toolStep && !round && (
@@ -6972,8 +7352,8 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   // The forecast at your accuracy (audit item 3), refreshed each hour and after answers; Thai course.
   const fcLevel = currentLvl && readyTrial !== currentLvl.n && nextLvl && !unlockedLevels.has(nextLvl.n) ? currentLvl.n : null;
   const hourKey = Math.floor(now / HOUR);
-  const gateFc = useMemo(() => (fcLevel && mode !== "lo" && !sandbox ? gateForecast(fcLevel, course, srs, chain, { now, hours: reviewHours, perDay: lessonBase(dailyMinutes), seed: hourKey, studyRate: studyRate(log, now) }) : null),
-    [fcLevel, mode, sandbox, course, srs, chain, hourKey, recentAccVersion, logVer, dailyMinutes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gateFc = useGateForecast(fcLevel && mode !== "lo" && !sandbox ? `${mode}:${fcLevel}` : null, course, [srs, hourKey, recentAccVersion, logVer, dailyMinutes],
+    () => gateForecastSteps(fcLevel, course, srs, chain, { now, hours: reviewHours, perDay: lessonBase(dailyMinutes), seed: hourKey, studyRate: studyRate(log, now) }));
   const gateLine = (n) => (n === fcLevel && gateFc ? forecastLine(gateFc, now) : etaLine(etaFor(n), now));
   const currentEta = fcLevel ? gateLine(fcLevel) : null;
   // The next tool to open, so the home screen always says what's coming (D3).
@@ -7219,6 +7599,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   return (
     <div className="space-y-5" data-view="learn" data-learn-part={part}>
       <SubTabs tabs={LEARN_PARTS} active={part} onChange={(t) => { setLearnPart?.(t); window.scrollTo?.(0, 0); }} />
+      <Glide k={part} dir={learnWay} className="space-y-5">
       {part === "path" && (<>
       <Card className="overflow-hidden">
         <div className="relative p-5">
@@ -7488,6 +7869,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
         {mode !== "lo" && <PatternDeck deck={sentSrs} setDeck={setSentSrs} sandbox={sandbox} logActivity={logActivity} stageOf={stageOf} />}
         <ProductionCard on={prodOn} onTurnOn={() => setPref?.("production", true)} cards={prodList} deck={prodSrs} sandbox={sandbox} script={prodScript(mode)} closeCount={prodClose} onOpen={(more) => setProdOpen(more === "more" ? "more" : true)} />
       </>)}
+      </Glide>
       {modals}
     </div>
   );
@@ -7670,7 +8052,7 @@ function TonePrimer({ mode, onDone }) {
   const card = cards[n];
   const last = n === cards.length - 1;
   return (
-    <div data-tone-primer={n + 1} className="flex flex-1 flex-col">
+    <Glide k={n} pieces={piecesOf} z={60} data-tone-primer={n + 1} className="flex flex-1 flex-col">
       <Stage>
         <p className="text-base font-semibold text-amber-300">Before your first letter</p>
         <h3 className="mt-1 text-3xl font-extrabold leading-tight text-white">{card.title}</h3>
@@ -7691,7 +8073,7 @@ function TonePrimer({ mode, onDone }) {
         {!last && <SideButton onClick={onDone}>Skip</SideButton>}
         <MainButton onClick={() => (last ? onDone() : setN(n + 1))} data-primer-next>{last ? "Meet the first letter" : "Next"} <ChevronRight size={18} className="shrink-0" /></MainButton>
       </Foot>
-    </div>
+    </Glide>
   );
 }
 
@@ -7720,10 +8102,13 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  useEffect(() => {
+  // Before the paint, so a new letter never shows the last one's answer for a moment.
+  useBeforePaint(() => {
     setBeat("meet");
     setMore(false);
     setTryPick(null);
+  }, [open, ready, idx, batch, showPrimer]);
+  useEffect(() => {
     const it = open && ready ? batch[idx] : null;
     if (!it || quiz || showPrimer) return;
     const audio = getAudio();
@@ -7764,7 +8149,7 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
       return setQuiz({ ...quiz, result: ok ? "ok" : "miss", misses: quiz.misses + (ok ? 0 : 1) });
     };
     return (
-      <Modal open={open} onClose={onClose} title={`Lesson quiz · ${done} / ${items.length}`} accent={TIER[qItem.tier].color} dismissible={false} at={items.length * 2 + done + (quiz.result === "ok" ? 1 : 0)} of={allSteps} count={`${done} of ${items.length}`}>
+      <Modal open={open} onClose={onClose} title={`Lesson quiz · ${done} / ${items.length}`} accent={TIER[qItem.tier].color} dismissible={false} at={items.length * 2 + done + (quiz.result === "ok" ? 1 : 0)} of={allSteps} count={`${done} of ${items.length}`} turn={`quiz:${quiz.line[0]}`}>
         <form id="sk-quiz" onSubmit={check} className="flex flex-1 flex-col" data-lesson-quiz>
           <Stage>
             <StageText item={qItem} mode={mode} font={font} small={!!quiz.result} />
@@ -7804,7 +8189,7 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
 
   if (showPrimer) {
     return (
-      <Modal open={open} onClose={onClose} title={mode === "lo" ? "How Lao spells tones" : "How Thai spells tones"} accent={COLORS.gold} dismissible={false}>
+      <Modal open={open} onClose={onClose} title={mode === "lo" ? "How Lao spells tones" : "How Thai spells tones"} accent={COLORS.gold} dismissible={false} turn="primer">
         <TonePrimer mode={mode} onDone={() => { setShowPrimer(false); onPrimerDone?.(); }} />
       </Modal>
     );
@@ -7813,7 +8198,7 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
   const parts = item.tier === "glyph" && mode !== "lo" && [...item.th].length === 1 && /[ก-ฮ]/.test(item.th); // its loop, notch and tail, under More (V4)
   const extras = [item.loop && ["How to write it", item.loop, PenTool, COLORS.cyan], item.bridge && ["Mekong bridge", item.bridge, Languages, COLORS.purple], item.trap && ["Lookalike trap", item.trap, AlertTriangle, COLORS.rose]].filter(Boolean);
   return (
-    <Modal open={open} onClose={onClose} title={`Lesson ${idx + 1} / ${items.length} · ${beat === "meet" ? "meet it" : "try it"}`} accent={TIER[item.tier].color} dismissible={false} at={idx * 2 + (beat === "try" ? (tryPick ? 2 : 1) : 0)} of={allSteps} count={`${idx + 1} of ${items.length}`}>
+    <Modal open={open} onClose={onClose} title={`Lesson ${idx + 1} / ${items.length} · ${beat === "meet" ? "meet it" : "try it"}`} accent={TIER[item.tier].color} dismissible={false} at={idx * 2 + (beat === "try" ? (tryPick ? 2 : 1) : 0)} of={allSteps} count={`${idx + 1} of ${items.length}`} turn={idx * 2 + (beat === "try" ? 1 : 0)}>
       {beat === "meet" ? (
         <div className="flex flex-1 flex-col" data-lesson-meet={item.id} key={`${item.id}-meet`}>
           <Stage>
@@ -10143,6 +10528,8 @@ function ContrastCheck({ c, item, font, onDone }) {
   );
 }
 
+/** Where each question about one card stands, so its next question glides on while the letter stays. */
+const PHASE_AT = { read: 0, slip: 0.2, meaning: 0.4, second: 0.6 };
 function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnswer, fontFor, order = shuffle, practice = false, onEarMiss = null, stageOf = null, classRuleSeen = true, onClassRuleSeen = null, srsNow = null }) {
   // Stages when the reviews opened, for the "moved up" summary (GAM-6).
   const startStages = useRef({});
@@ -10151,6 +10538,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const [idx, setIdx] = useState(0);
   const [input, setInput] = useState("");
   const [phase, setPhase] = useState("read"); // read → meaning (words) → second → result
+  const turn = useRef(0); // the question on the stage; its result is the same turn
   const [readOk, setReadOk] = useState(null);
   const [meaningInput, setMeaningInput] = useState("");
   const [meaningOk, setMeaningOk] = useState(null);
@@ -10258,7 +10646,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   }, [open, idx, phase, contrast?.done]);
 
   // Reverse reviews: hear the word, see its reading and meaning, pick the spelling.
-  useEffect(() => {
+  useBeforePaint(() => {
     const it = list[idx];
     const dir = it ? dirs[it.id] : null;
     if (!open || !it || !(dir === "spell" || dir?.startsWith("hear"))) return setSpell(null);
@@ -10284,7 +10672,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   }, [spell]);
 
   // A part on its own (PL1): the card opens straight on its class (or length, or mark tone) question.
-  useEffect(() => {
+  useBeforePaint(() => {
     const it = list[idx];
     if (open && it && dirs[it.id] === "second" && secondPrompt(it)) setPhase((p) => (p === "read" ? "second" : p));
   }, [open, idx, list, dirs]);
@@ -10487,6 +10875,8 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
     return `${text[0].toUpperCase()}${text.slice(1)} missed`;
   })();
+  if (telling) turn.current = idx + 0.8;
+  else if (phase !== "result") turn.current = idx + (PHASE_AT[phase] || 0);
   // The parts of this card, as pips: a word asks its sound, its meaning and its tone in turn.
   const partsOf = item && !only ? ["read", two && "meaning", kind && "second"].filter(Boolean) : [];
   const partAt = phase === "slip" ? 0 : partsOf.indexOf(phase);
@@ -10497,7 +10887,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const guessed = <SideButton onClick={() => next(true)} title="Right, but you weren't sure: it will come back sooner">I guessed<span className="block text-xs font-normal text-slate-400">see it sooner</span></SideButton>;
 
   return (
-    <Modal open={open} onClose={close} title={finished ? (practice ? "Practice complete" : "Review complete") : `${practice ? "Practice" : "Review"} ${idx + 1} / ${list.length}`} accent={item ? TIER[item.tier].color : COLORS.gold} dismissible={false} at={idx + (phase === "result" ? 1 : 0)} of={list.length} over={finished} count={`${idx + 1} of ${list.length}`}>
+    <Modal open={open} onClose={close} title={finished ? (practice ? "Practice complete" : "Review complete") : `${practice ? "Practice" : "Review"} ${idx + 1} / ${list.length}`} accent={item ? TIER[item.tier].color : COLORS.gold} dismissible={false} at={idx + (phase === "result" ? 1 : 0)} of={list.length} over={finished} count={`${idx + 1} of ${list.length}`} turn={turn.current}>
       {practice && !finished && (
         <p data-practice-banner className="shrink-0 pb-1 text-center text-sm font-semibold text-purple-200">Practice: won't change your schedule or levels</p>
       )}
@@ -16169,9 +16559,9 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
     const readOk = readPick === plainRoman(item.roman);
     const last = round.idx + 1 >= round.items.length;
     return (
-      <StudyRun title={title} at={round.idx + (phase === "done" ? 1 : 0)} of={round.items.length} count={`${round.idx + 1} of ${round.items.length}`} onLeave={() => setRound(null)} data-decode={focus} data-decode-session={session ? "" : undefined}>
+      <StudyRun title={title} at={round.idx + (phase === "done" ? 1 : 0)} of={round.items.length} count={`${round.idx + 1} of ${round.items.length}`} turn={round.idx + (phase === "read" ? 0 : phase === "steps" ? 0.2 + stepIdx / 10 : 0.6)} onLeave={() => setRound(null)} data-decode={focus} data-decode-session={session ? "" : undefined}>
         <Stage className="text-center">
-          <button type="button" onClick={() => (readPick || toneOnly ? say(item.text) : null)} className={`sk-prompt mx-auto block leading-[1.5] text-white ${phase === "done" ? "text-6xl" : "text-8xl"}`} lang={lao ? "lo" : "th"} translate="no" style={{ fontFamily: FONT_STACKS.loop[lao ? "lo" : "th"] }} data-decode-text>{item.text}</button>
+          <button type="button" onClick={() => (readPick || toneOnly ? say(item.text) : null)} className={`sk-prompt mx-auto block leading-[1.5] text-white ${phase === "done" ? "text-6xl" : "text-8xl"}`} lang={lao ? "lo" : "th"} translate="no" style={{ fontFamily: FONT_STACKS.loop[lao ? "lo" : "th"] }} data-shared={item.text} data-decode-text>{item.text}</button>
           {readPick && phase !== "done" && <div className={`text-xl font-semibold ${readOk ? "text-emerald-300" : "text-rose-300"}`}>{lao ? item.roman : R(item.roman)}</div>}
           {phase !== "read" && steps.length > 0 && (
             <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-sm" data-decode-steps>
@@ -16946,6 +17336,10 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     const took = ms == null ? prevSpeed?.ms ?? 2500 : ok ? ms : Math.max(ms, 2500);
     const sp = { ms: prevSpeed ? Math.round(prevSpeed.ms * 0.6 + took * 0.4) : took, n: (prevSpeed?.n || 0) + 1, miss: !ok };
     haptic(ok ? "ok" : "bad");
+    if (ok) {
+      const at = document.querySelector("[data-sprint-run]");
+      flyInto(at?.querySelector(mode === "hear" ? "[data-sprint-opt=right]" : "[data-sprint-text]"), at?.querySelector("[data-sprint-score]"), mode !== "hear");
+    }
     const penalty = run.penalty - waited / 1000;
     const t = (tap - run.start) / 1000 + penalty;
     const r = {
@@ -16979,7 +17373,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     const untimed = !Number.isFinite(runSecs);
     const silent = !run.shownAt && !run.picked && now - run.cueAt > 1200;
     return (
-      <StudyRun title={`One-minute sprint · ${deck.label}`} at={untimed ? 0 : secs} of={untimed ? 1 : runSecs} count={`${untimed ? secs : Math.ceil(left)} s`} onLeave={stop} leaveNote="Stop here? This run won't count." data-sprint data-sprint-run>
+      <StudyRun title={`One-minute sprint · ${deck.label}`} at={untimed ? 0 : secs} of={untimed ? 1 : runSecs} count={`${untimed ? secs : Math.ceil(left)} s`} turn="run" onLeave={stop} leaveNote="Stop here? This run won't count." data-sprint data-sprint-run>
         <div className="flex shrink-0 items-start justify-between pt-1">
           <div className="text-6xl font-black leading-none tabular-nums text-white" data-sprint-score>{run.score}</div>
           <div className="text-right text-base">
@@ -16991,7 +17385,7 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
           {mode === "hear" ? (
             <button type="button" onClick={() => play(run.item, heardStart(run.card))} data-sprint-replay className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-amber-500 text-black active:scale-95 ${silent ? "motion-safe:animate-pulse ring-4 ring-amber-300/60" : ""}`} aria-label={silent ? "No sound yet: tap to play" : "Play again"}><Volume2 size={44} /></button>
           ) : (
-            <span className={`sk-prompt inline-block ${textSize(run.item.text)} leading-[1.4] ${run.item.card ? "rounded-2xl px-5 py-1 shadow-lg" : "text-white"} ${hidden ? "opacity-0" : ""}`} lang={script} translate="no"
+            <span key={run.cueAt} className={`sk-prompt sk-next inline-block ${textSize(run.item.text)} leading-[1.4] ${run.item.card ? "rounded-2xl px-5 py-1 shadow-lg" : "text-white"} ${hidden ? "opacity-0" : ""}`} lang={script} translate="no"
               style={{ fontFamily: hard ? sprintFace(face, script) : run.item.face || FONT_STACKS.loop[script], ...(run.item.card ? { background: run.item.card, color: run.item.ink } : {}) }} data-sprint-text data-sign-card={run.item.card ? "" : undefined}>{run.item.text}</span>
           )}
           {mode === "say" && run.revealed && <div className="mt-1 text-3xl font-bold text-white">{run.item.tone ? TONES[run.item.answer].name : run.item.roman ? (lao ? run.item.roman : R(run.item.roman)) : run.item.answer}</div>}
@@ -19071,13 +19465,29 @@ function PracticeHub({ levelsOpen, sandbox, seen, onOpen, waits = {} }) {
   );
 }
 
+/** The highlight in a row of tabs slides over to the tab you pick: it is the `data-pill` inside the open tab. */
+function usePill(active) {
+  const row = useRef(null), was = useRef(null);
+  useBeforePaint(() => {
+    const pill = row.current?.querySelector("[data-pill]");
+    if (!pill) return;
+    const base = row.current.getBoundingClientRect(), r = pill.getBoundingClientRect();
+    const now = { x: r.left - base.left + row.current.scrollLeft, w: r.width }, from = was.current;
+    was.current = now;
+    if (!from || !now.w || !from.w || !canMove() || (from.x === now.x && from.w === now.w)) return;
+    pill.animate([{ translate: `${from.x + from.w / 2 - now.x - now.w / 2}px 0`, scale: `${from.w / now.w} 1` }, { translate: "0 0", scale: "1 1" }], { duration: GLIDE.in, easing: GLIDE.ease });
+  }, [active]);
+  return row;
+}
 function SubTabs({ tabs, active, onChange }) {
+  const row = usePill(active);
   return (
-    <div className="mb-5 flex gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.03] p-1">
+    <div ref={row} className="mb-5 flex gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.03] p-1">
       {tabs.map((t) => (
-        <button key={t.id} type="button" onClick={() => onChange(t.id)} data-subtab={t.id} aria-current={active === t.id ? "page" : undefined} className={`flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border-b-2 px-2.5 py-2 text-sm font-semibold transition ${active === t.id ? "border-amber-400 bg-white/10 text-amber-300" : "border-transparent text-slate-400 hover:text-white"}`}>
+        <button key={t.id} type="button" onClick={() => onChange(t.id)} data-subtab={t.id} aria-current={active === t.id ? "page" : undefined} className={`relative flex min-h-11 flex-1 shrink-0 items-center justify-center whitespace-nowrap rounded-xl px-2.5 py-2 text-sm font-semibold transition-colors ${active === t.id ? "text-amber-300" : "text-slate-400 hover:text-white"}`}>
+          {active === t.id && <span data-pill aria-hidden="true" className="absolute inset-0 rounded-xl border-b-2 border-amber-400 bg-white/10" />}
           {/* Four or more tabs fit a phone by dropping their icons (IA-9). */}
-          <t.icon size={15} className={tabs.length > 3 ? "max-[440px]:hidden" : ""} aria-hidden="true" /> {t.label}
+          <span className="relative flex items-center gap-1.5"><t.icon size={15} className={tabs.length > 3 ? "max-[440px]:hidden" : ""} aria-hidden="true" /> {t.label}</span>
         </button>
       ))}
     </div>
@@ -20451,6 +20861,13 @@ function ToolPage({ children }) {
 const toolFor = (tab, earTab, labTab) => PRACTICE_TOOLS.find((t) => t.tab === tab && (!t.sub || t.sub === (tab === "ear" ? earTab : labTab)));
 /** The bottom-bar tab a screen belongs to. */
 const navTab = (t) => (isPracticeTab(t) ? "practice" : t);
+/** Which side a screen comes from: its tab's side in the tab bar; a tool from the right, and the way back from the left. */
+const screenWay = (was, now) => {
+  const [a, b] = [was, now].map((k) => k.split(":")[0]);
+  const step = TABS.findIndex((t) => t.id === navTab(b)) - TABS.findIndex((t) => t.id === navTab(a));
+  return step ? Math.sign(step) : isPracticeTab(b) ? 1 : -1;
+};
+const learnWay = byOrder(LEARN_PARTS.map((p) => p.id)), readWay = byOrder(READ_TABS.map((p) => p.id));
 
 /**
  * Recovery (K1): shown instead of the app when the saved progress can't be read, or when a
@@ -20609,7 +21026,12 @@ function SuvarnaKaniApp({ boot }) {
     landing.current = 0;
     window.scrollTo?.(0, 0);
   };
-  useLayoutEffect(() => { window.scrollTo?.(0, landing.current); }, [tab]);
+  useLayoutEffect(() => {
+    // The path opens at the stop you are on, already in place when the screen arrives (IA-8).
+    const stop = landing.current === "stop" && document.querySelector("[data-current-stop]");
+    if (stop) stop.scrollIntoView?.({ block: "start" }); else window.scrollTo?.(0, Number(landing.current) || 0);
+  }, [tab]);
+  const navRow = usePill(navTab(tab));
   useEffect(() => {
     const keep = () => { if (document.visibilityState === "hidden") savePlaces({ ...places.current, [tab]: window.scrollY }); };
     document.addEventListener("visibilitychange", keep);
@@ -20936,10 +21358,11 @@ function SuvarnaKaniApp({ boot }) {
   } : null;
   // The course map opens on the current level's stop (IA-8).
   const goLearn = (part = "path") => {
+    const stop = part === "path" && tab !== "learn";
     setLearnPart(part);
     setTab("learn");
     toTop();
-    if (part === "path") setTimeout(() => document.querySelector("[data-current-stop]")?.scrollIntoView?.({ block: "start" }), 80);
+    if (stop) landing.current = "stop";
   };
   const openAlbumCard = (c) => { setReadStart(c.key); setReadTab(c.kind === "sign" ? "street" : "library"); setTab("read"); toTop(); };
   // Can this item start its lesson now? Its level (or garden bed), its box and its letters must be open.
@@ -21021,7 +21444,7 @@ function SuvarnaKaniApp({ boot }) {
   return (
     <PrefsContext.Provider value={prefs}>
     <style>{THEME_CSS}</style>
-    <div className="sk-app min-h-[100dvh] bg-sk-bg pb-[calc(6rem+env(safe-area-inset-bottom))] text-slate-100 sm:pb-8" style={{ fontFamily: UI_FONT, backgroundImage: "var(--sk-glow)" }}>
+    <div className="sk-app min-h-[100dvh] overflow-x-clip bg-sk-bg pb-[calc(6rem+env(safe-area-inset-bottom))] text-slate-100 sm:pb-8" style={{ fontFamily: UI_FONT, backgroundImage: "var(--sk-glow)" }}>
       <header className="sticky top-0 z-30 border-b border-white/5 bg-sk-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-x-2 px-4 py-3">
           <div className="mr-auto flex min-w-0 items-center gap-2">
@@ -21052,6 +21475,7 @@ function SuvarnaKaniApp({ boot }) {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-5">
+        <Glide k={tab === "ear" ? `ear:${earTab}` : tab === "lab" ? `lab:${labTab}` : tab} dir={screenWay} z={20}>
         {["today", "learn", "me"].includes(tab) && (
           <Shrine key={tab} view={tab} setEar={setEar} srs={srs} setSrs={setSrs} sandbox={sandbox} mode={mode} font={font} onInspect={setInspect} ear={ear} onOpenEar={() => setTab("ear")} log={log} logActivity={logActivity} dailyMinutes={dailyMinutes} bridgeSched={bridgeSched} onPractice={goPractice} drills={drills} autoReview={autoReview} onAutoReviewDone={() => setAutoReview(false)} garden={garden} setGarden={setGarden} sentSrs={sentSrs} setSentSrs={setSentSrs} decoderSaved={decoderSaved} mined={library.mined || EMPTY_LIST} lookups={library.lookups || EMPTY_MAP} library={library} trials={trials} setTrials={setTrials} prodSrs={prodSrs} setProdSrs={setProdSrs} setPref={setPref} shadowBase={shadow.base} planPin={marks.plan} setPlanPin={(p) => setMarks((m) => ({ ...m, plan: p }))}
             comeback={marks.comeback || null} setComeback={(c) => setMarks((m) => ({ ...m, comeback: c }))} welcomeBack={marks.welcomeBack || null}
@@ -21123,11 +21547,13 @@ function SuvarnaKaniApp({ boot }) {
         {tab === "read" && (
           <>
             <SubTabs tabs={READ_TABS} active={readTab} onChange={(t) => { setReadStart(null); setReadTab(t); }} />
+            <Glide k={readTab} dir={readWay}>
             {readTab === "album" && <ReadAlbum mode={mode} srs={srs} sandbox={sandbox} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpen={openAlbumCard} />}
             {readTab === "decoder" && <Decoder srs={srs} initialText={sharedText} onInspect={setInspect} saved={decoderSaved} setSaved={setDecoderSaved} />}
             {readTab === "library" && <LanternLibrary key={readStart || "list"} mode={mode} font={font} srs={srs} sandbox={sandbox} library={library} setLibrary={setLibrary} logActivity={logActivity} startId={readStart} onStamp={stampAlbum} lessonGate={lessonGate} pinned={prefs.pinnedLessons || EMPTY_LIST} onPin={pinLesson} saved={decoderSaved} setSaved={setDecoderSaved} />}
             {readTab === "street" && !levelsOpen.has(STREET_LEVEL) && <ZoneLock tool="Street Reader" level={STREET_LEVEL} />}
             {readTab === "street" && levelsOpen.has(STREET_LEVEL) && <StreetReader key={readStart || "first"} mode={mode} srs={srs} best={streetBest} setBest={setStreetBest} logActivity={logActivity} sandbox={sandbox} lessonGate={lessonGate} pinned={prefs.pinnedLessons || []} onPin={pinLesson} startId={readStart} album={drills.album || EMPTY_MAP} onStamp={stampAlbum} kept={decoderSaved} setLibrary={setLibrary} />}
+            </Glide>
           </>
         )}
         <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-4 text-xs text-slate-400">
@@ -21136,13 +21562,14 @@ function SuvarnaKaniApp({ boot }) {
             : <span><Zap size={12} className="mr-1 inline text-amber-400" />Progress is saved on this device. <button type="button" onClick={() => setSettingsOpen(true)} className="py-1 underline hover:text-slate-200">Back it up</button></span>}
           <button type="button" onClick={() => setSeenVersion("show")} className="py-1 underline hover:text-slate-200">What's new in {APP_VERSION}</button>
         </footer>
+        </Glide>
       </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-white/10 bg-sk-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
+      <nav ref={navRow} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-white/10 bg-sk-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
         {TABS.map((t) => (
           <button key={t.id} type="button" onClick={() => setTab(t.id)} data-nav={t.id} aria-current={navTab(tab) === t.id ? "page" : undefined} className={`relative flex flex-col items-center gap-0.5 py-2 text-[0.6875rem] font-semibold ${navTab(tab) === t.id ? "text-amber-400" : "text-slate-400"}`}>
-            {navTab(tab) === t.id && <span aria-hidden="true" className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-amber-400" />}
-            <t.icon size={20} />
+            {navTab(tab) === t.id && <span data-pill aria-hidden="true" className="absolute left-1/2 top-1 h-7 w-14 -translate-x-1/2 rounded-full bg-amber-400/20" />}
+            <t.icon size={20} className="relative" />
             {t.label}
           </button>
         ))}
