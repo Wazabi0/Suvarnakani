@@ -1635,7 +1635,17 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   const p12 = plan(12, 15);
   check(ids(p12).includes("ear"), `12 min with 15 reviews keeps the Ear set (${ids(p12)})`);
   check(p12.total <= 12, "and stays inside 12 minutes");
-  eq(ids(plan(20, 15)), ["reviews", "leech", "lessons", "decode", "sprint", "ear"], "20 min fits everything in screen order");
+  // The day in one line on Today (0.88): what is first, what is next, and how much is left.
+  const st = (id, label, more = {}) => ({ id, label, ...more });
+  eq(T.planLine([st("reviews", "11 reviews"), st("sprint", "One-minute sprint"), st("ear", "Ear set"), st("lessons", "5 new items", { short: "5 new" })]), "11 reviews first, then the one-minute sprint and 2 more steps.", "the plan in one line");
+  eq(T.planLine([st("reviews", "Reviews", { done: true }), st("lessons", "5 new items", { short: "5 new", disabled: true }), st("mixups", "Mix-ups"), st("ear", "Ear set")]), "Mix-ups first, then the ear set.", "done and paused steps are left out");
+  eq(T.planLine([st("reviews", "Reviews", { done: true }), st("ear", "Ear set")]), "Only the ear set left.", "one step to go");
+  eq(T.planLine([st("reviews", "Reviews", { done: true }), st("ear", "Ear set", { done: true })]), "All 2 steps are done.", "a finished day");
+  eq([T.learnedShare(undefined), T.learnedShare({ stage: 1, ladder: 0 }), T.learnedShare({ stage: 1, ladder: 3 }), T.learnedShare({ stage: 4 })], [0, 0.2, 0.8, 1], "a card's bar is full once it is learned");
+  eq([T.streakText(35, 0, 5), T.streakText(1, 0, 5), T.streakText(0, 2, 5)], ["35 days in a row", "1 day in a row", "2 of 5 full days this week"], "the line under the day's name");
+  eq(T.recoverySummary({}, 0, String), null, "nothing about recovery before the first one");
+  eq(T.recoverySummary({ a: { done: true, delayedSeen: 3, delayedRight: 2 }, b: { due: 9 } }, 0, (t) => `${t} h`), "Recall recovery: 1 recovered · 2 of 3 later checks right · next check in 9 h", "recovery in one line on Me");
+  eq(ids(plan(20, 15)), ["reviews", "sprint", "leech", "lessons", "decode", "ear"], "20 min fits everything in screen order, the sprint straight after reviews");
   const paused = plan(12, 40);
   check(ids(paused).includes("lessons") && paused.total <= 12, "paused lessons are shown but don't use up the day");
   // X2: once the session opens, the day's steps stay put while misses come back (IA-1).
@@ -1746,7 +1756,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   check(!T.planToday({ srs: {}, reviewCount: 0, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 20, lines: { ...lines, count: 0 } }).planned.some((st) => st.id === "lines"), "no lines, no step");
   const prod = { label: "Build and say 10 words", done: false, note: "0 / 10", onClick() {} };
   const strict = T.planToday({ srs: {}, reviewCount: 20, lessonQueue: lq, leeches: [{ th: "ก" }], log: {}, dailyMinutes: 12, prod, sprint: true });
-  eq(ids(strict), ["reviews", "lessons", "sprint", "ear"], "a step that doesn't fit ends the fill (leeches stay out behind production); only the sprint filler still joins");
+  eq(ids(strict), ["reviews", "sprint", "lessons", "ear"], "a step that doesn't fit ends the fill (leeches stay out behind production); only the sprint filler still joins");
   const practice = { kind: "mekong", label: "Mekong law", done: false, note: "" };
   const dayEven = Math.floor(new Date(today).getTime() / DAY) % 2 === 0;
   const rot = T.planToday({ srs: {}, reviewCount: 10, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 10, practice, sprint: true, decode: true });
@@ -3097,7 +3107,7 @@ for (const mode of ["th", "lo"]) {
   // One home per tool (IA-8, IA-9).
   eq(T.LEARN_PARTS.map((x) => x.id), ["path", "garden", "decks"], "Learn has Path, Garden and Decks");
   check(!T.READ_TABS.some((x) => T.READ_MOVED.has(x.id)), "Read no longer holds the timed drills");
-  for (const id of ["slicer", "fonts", "ride"]) check(T.PRACTICE_TOOLS.some((t) => t.id === id && t.group === "Read faster" && t.tab === "lab" && t.sub === id && t.intro), `${id} lives in Practice → Read faster with an intro`);
+  for (const [id, group] of [["slicer", "Read faster"], ["fonts", "Script"], ["ride", "Read faster"]]) check(T.PRACTICE_TOOLS.some((t) => t.id === id && t.group === group && t.tab === "lab" && t.sub === id && t.intro), `${id} lives in Practice → ${group} with an intro`);
   eq(T.PRACTICE_TOOLS.find((t) => t.id === "ride").level, T.STREET_LEVEL, "Ride the line stays hidden until its level");
   eq(new Set(T.PRACTICE_TOOLS.map((t) => t.id)).size, T.PRACTICE_TOOLS.length, "no tool is listed twice");
   // Pixel-sized text ignored the Text size setting (A11Y-9).
@@ -3586,7 +3596,7 @@ for (const mode of ["th", "lo"]) {
   check(fcWeak.ranked.some((r) => r.item.id === kho.id && r.part === "class" && r.r === 2 && r.n === 19), "counterfactual includes the weak class with its actual observations");
   check(fcWeak.p25 <= fcWeak.at && fcWeak.at <= fcWeak.p75, "middle forecast and quartiles are ordered");
   check(fcWeak.ranked.every((r, i, a) => i === 0 || a[i - 1].meanDays >= r.meanDays), "modeled priorities rank by paired expected days saved");
-  check(/(?:Modeled priority|Weak spot):/.test(T.forecastLine(fcWeak, now)), "forecast labels a modeled priority or a weak spot without claiming certainty");
+  check(/(?:What would help most|Weak spot):/.test(T.forecastLine(fcWeak, now)), "forecast names what would help most or a weak spot without claiming certainty");
   eq(T.forecastLine({ at: Infinity, blocker: null }, now), "Not likely within 4 months at your recent accuracy.", "and says so when it's out of reach");
   eq(T.gateForecast(2, course, Object.fromEntries(l2.map((i) => [i.id, { stage: 2, grad: true }])), chain, { now }), null, "no forecast once the gate is met");
   const again = T.gateForecast(2, course, srs, chain, { now, acc: weak, seed: 3 });
@@ -3756,10 +3766,11 @@ export const render = () => renderToString(React.createElement(App));`);
   check(/data-learn-part="path"/.test(path) && /data-river/.test(path) && !/Everyday words, one bed at a time/.test(path), "Learn opens on the path, without the garden");
   check(/data-placement/.test(path), "a newcomer sees the skip-ahead test on the path");
   check(!/data-placement/.test(page({ tab: "learn", learnPart: "path", trials: { "th:1": { passed: true, at: Date.now() } } })), "the skip-ahead test goes once a level test is passed");
-  check(/Trial stamps/.test(path) && !/Level stamps/.test(path), "the stamps row is called Trial stamps");
+  const meTab = page({ tab: "me" });
+  check(/data-passport/.test(meTab) && /data-stages/.test(meTab) && !/data-passport/.test(path), "stamps and stage counts are on Me, not over the path (0.88)");
   check(!/data-script-stamps/.test(path), "the Script passport row is only in Practice");
   check(/aria-current="page"[^>]*data-subtab="path"|data-subtab="path"[^>]*aria-current="page"/.test(path), "the open part is marked as current");
-  check(/aria-pressed=/.test(page({ tab: "me" })), "chips say whether they're pressed");
+  check(/aria-pressed=/.test(page({ tab: "read", readTab: "album" })), "chips say whether they're pressed");
   const garden = page({ tab: "learn", learnPart: "garden" });
   check(/Everyday words, one bed at a time/.test(garden) && !/data-river/.test(garden), "Garden shows only the Word Garden");
   check(/data-learn-part="decks"/.test(page({ tab: "learn", learnPart: "decks" })), "Decks renders");
@@ -3775,7 +3786,7 @@ export const render = () => renderToString(React.createElement(App));`);
   const runDays = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [T.todayKey(T.calendarDay(Date.now(), -(i + 3))), { reviews: 4 }]));
   check(/data-mend-use/.test(page({ tab: "today", log: runDays, marks: { mends: { n: 1, earned: 1 } } })), "Today offers a mend for a broken run");
   check(!/data-mend-use/.test(page({ tab: "today", log: runDays, marks: { mends: { n: 0, earned: 1 } } })), "no mend offer without a mend");
-  check(/data-week-lamps/.test(page({ tab: "today", log: runDays })), "the session card shows the week's lamps");
+  check(/data-week-lamps/.test(page({ tab: "me", log: runDays })), "Me shows the week's lamps");
   // After Level 9 the home card follows the garden, and the river runs on through the beds (G10).
   const gardenSrs = { ...learned, ...Object.fromEntries(T.courseItems("th").filter((i) => i.garden === T.GARDEN_BEDS[0].id && i.box === 0).map((i) => [i.id, { stage: 1, next: Date.now() + 86400000 }])) };
   const doneHome = page({ tab: "today", srs: gardenSrs, trials: allTrials, garden: [T.GARDEN_BEDS[0].id] });
@@ -3784,7 +3795,7 @@ export const render = () => renderToString(React.createElement(App));`);
   const doneMap = page({ tab: "learn", learnPart: "path", srs: gardenSrs, trials: allTrials, garden: [T.GARDEN_BEDS[0].id] });
   eq((doneMap.match(/data-garden-stop="/g) || []).length, T.GARDEN_BEDS.length, "every bed is a stop on the river");
   check(new RegExp(`data-garden-stop="${T.GARDEN_BEDS[0].id}" data-current-stop`).test(doneMap), "the planted bed is where you are");
-  check(/data-river-plant=/.test(doneMap) && new RegExp(`data-stamp-bed="${T.GARDEN_BEDS[0].id}"`).test(doneMap), "unplanted beds offer Plant, and the planted bed has a passport stamp");
+  check(/data-river-plant=/.test(doneMap) && new RegExp(`data-stamp-bed="${T.GARDEN_BEDS[0].id}"`).test(page({ tab: "me", srs: gardenSrs, trials: allTrials, garden: [T.GARDEN_BEDS[0].id] })), "unplanted beds offer Plant, and the planted bed has a passport stamp");
   check(/data-garden-downstream/.test(page({ tab: "learn", learnPart: "path" })), "a new learner sees the garden downstream in one line");
   // A field mission on Today, Thai only (G11).
   check(/data-field-mission=/.test(page({ tab: "today", sandbox: true })), "Today shows this week's field mission");

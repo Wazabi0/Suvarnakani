@@ -1,5 +1,13 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.88.0", title: "Lighter screens", points: [
+    "Today fits on one screen: the minutes left, what comes first, the sprint one tap away, and the letters your next words wait for. Tap the session card to see or pick its steps.",
+    "The one-minute sprint now comes straight after your reviews. A plan you already started today keeps its order until tomorrow.",
+    "Practice opens with the sprint and your best score, then every tool by name. What a tool does is on its own page.",
+    "In Learn, the level you're on is open and the others open with a tap. Each letter's bar fills as you learn it. When the level test could open is under When could it open?",
+    "Settings has two switches and four groups instead of one long list. Read starts with the story or sign you're closest to reading.",
+    "Your streak, week lamps, stage counts, stamps and recovery progress are now together on Me. Small text is larger, and headings are no longer in small capitals.",
+  ] },
   { v: "0.87.0", title: "Screens glide", points: [
     "Going to another tab, part or card slides the new screen in from the side it's on, and going back slides it the other way.",
     "Reviews, lessons and rounds grow out of the button you tapped and fold back into it when you leave. Settings and other sheets slide up and down.",
