@@ -81,6 +81,47 @@ async function session(browser, url, label, state, steps) {
         if (!(await page.locator("[data-try-compare]").count())) problems.push(`${label}: a wrong letter isn't shown beside the right one`);
       });
     });
+    // Glide (0.87): the old screen leaves as a copy nobody can tap or read out, the new one works from its
+    // first frame, nothing stays behind, and a phone with animations off gets none of it.
+    await session(browser, url, "motion", { onboarded: true, mode: "th", seenVersion: VERSION, srs: {}, prefs: { tonePrimerSeen: true } }, async (page, step, label) => {
+      const leaving = () => page.locator("[data-leaving]").count();
+      await step("a tab glides", async () => {
+        const mid = await page.evaluate(() => new Promise((done) => {
+          document.querySelector("[data-nav=learn]").click();
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const box = document.querySelector("[data-leaving]");
+            done({ box: !!box, inert: box?.inert, hidden: box?.getAttribute("aria-hidden"), named: box?.querySelectorAll("[id],[name],[role=dialog]").length, wide: document.documentElement.scrollWidth, moving: document.getAnimations().length, view: !!document.querySelector("[data-view=learn]") });
+          }));
+        }));
+        if (!mid.box || !mid.moving) problems.push(`${label}: changing tabs doesn't move`);
+        if (!mid.inert || mid.hidden !== "true" || mid.named) problems.push(`${label}: the screen that leaves can still be reached (${JSON.stringify(mid)})`);
+        if (!mid.view) problems.push(`${label}: the new screen waits for the movement`);
+        if (mid.wide > 413) problems.push(`${label}: the page is ${mid.wide}px wide while it moves`);
+      });
+      await step("taps in a row", async () => {
+        await page.evaluate(() => ["practice", "today", "read", "learn"].forEach((id) => document.querySelector(`[data-nav=${id}]`).click()));
+        await page.waitForSelector("[data-view=learn]", { timeout: 2000 });
+        await page.waitForTimeout(1000);
+        if (await leaving()) problems.push(`${label}: ${await leaving()} old screens stayed behind`);
+      });
+      await step("a lesson opens, moves on and folds back", async () => {
+        await page.click("[data-learn-lessons]", { timeout: 2000 });
+        await page.click("[data-lesson-try]", { timeout: 2000 });
+        await page.click("[data-try-opt=right]", { timeout: 2000 });
+        await page.click("[data-lesson-next]", { timeout: 2000 });
+        await page.waitForSelector("[data-lesson-meet]", { timeout: 2000 });
+        await page.keyboard.press("Escape");
+        if (await page.locator("[data-leave-go]").count()) await page.click("[data-leave-go]");
+        await page.waitForSelector("[data-frame]", { state: "detached", timeout: 2000 });
+        await page.waitForTimeout(1000);
+        if (await leaving()) problems.push(`${label}: the lesson stayed behind after it closed`);
+      });
+      await step("animations off", async () => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const n = await page.evaluate(() => new Promise((done) => { document.querySelector("[data-nav=read]").click(); requestAnimationFrame(() => requestAnimationFrame(() => done(document.querySelectorAll("[data-leaving]").length))); }));
+        if (n) problems.push(`${label}: the screen still moves with animations off`);
+      });
+    });
     // A save with damaged parts opens the app with the damage repaired; an unreadable one opens
     // the rescue screen, which must not overwrite the saved data (K1).
     await session(browser, url, "damaged", { onboarded: true, sandbox: true, mode: "dual", seenVersion: VERSION, srs: { a: null, b: { stage: 2, next: null } }, garden: {}, log: [], trials: 5 }, async (page, step) => {
@@ -145,13 +186,14 @@ async function session(browser, url, label, state, steps) {
       const card = { stage: 1, ladder: 2, next: now + 864e5, stats: { read: [12, 12], second: [1, 12] }, fsrs: { read: { S: 3, D: 5, last: now, lapses: 0 }, second: { S: .2, D: 9, last: now, lapses: 8 } } };
       await session(browser, url, "recall recovery", { onboarded: true, tab: "today", mode: "th", seenVersion: VERSION, srs: { "g-kho": card }, dailyMinutes: 20 }, async (page, step, label) => {
         await step("recovery teach", async () => {
-          await page.click("[data-start-recovery]", { timeout: 5000 });
+          await page.click("[data-session-card]", { timeout: 5000 });
+          await page.click("[data-plan-step=recovery]", { timeout: 2000 });
           await page.waitForSelector('[data-recovery-skill="class"][data-recovery-step="0"]');
           await page.getByText("Hide explanation and recall").click();
           await page.fill("[data-recovery-input]", "high");
           await page.getByText("Check recall", { exact: true }).click();
           await page.waitForSelector('[data-recovery-result="right"]');
-          await page.getByRole("button", { name: "Finish", exact: true }).click();
+          await page.click("[data-finish]", { timeout: 2000 });
         });
         await step("recovery persisted", async () => {
           await page.waitForTimeout(1200);
@@ -171,25 +213,29 @@ async function session(browser, url, label, state, steps) {
       const prefs = { classRule: true, toolsSeen: Object.fromEntries(TOOLS.map((t) => [t, true])) };
       await session(browser, url, "flow", { onboarded: true, mode: "th", seenVersion: VERSION, srs, prefs, dailyMinutes: 20 }, async (page, step, label) => {
         const at = () => page.evaluate(() => Math.round(window.scrollY));
-        const nav = async (t) => { await page.click(`[data-nav=${t}]`); await page.waitForTimeout(150); };
+        const nav = async (t) => { await page.click(`[data-nav=${t}]`); await page.waitForTimeout(450); }; // once it stands still: the test tool scrolls to reach a moving button
         const place = async (what, want) => { const y = await at(); if (Math.abs(y - want) > 2) problems.push(`${label}: ${what} is at ${y}px, not ${want}px`); };
         await step("tabs keep their place", async () => {
+          await page.setViewportSize({ width: 412, height: 560 }); // short, so that Practice scrolls
           await nav("learn");
           await page.evaluate(() => window.scrollTo(0, 600));
           await nav("practice");
           await place("Practice, opened from a scrolled Learn,", 0);
-          await page.evaluate(() => window.scrollTo(0, 300));
+          await page.evaluate(() => window.scrollTo(0, 300)); // or as far as Practice goes: it is short since 0.88
+          const left = await at();
+          if (!left) problems.push(`${label}: Practice doesn't scroll, so its place can't be checked`);
           await page.click("[data-tool=clock]");
           await page.waitForTimeout(150);
           await place("a tool", 0);
           await page.goBack();
           await page.waitForTimeout(250);
-          await place("Practice after a tool", 300);
+          await place("Practice after a tool", left);
           await nav("learn");
           await place("Learn on coming back", 600);
           await page.reload();
           await page.waitForTimeout(800);
           await place("Learn after a reload", 600);
+          await page.setViewportSize({ width: 412, height: 915 });
         });
         await step("Mix-ups hands over", async () => {
           await page.evaluate((t) => new Promise((done, fail) => {
@@ -204,13 +250,14 @@ async function session(browser, url, label, state, steps) {
           }), now - 36e5);
           await page.reload();
           await nav("today");
-          await page.waitForSelector("[data-step-chip=mixups]", { timeout: 6000 });
+          await page.click("[data-session-card]");
+          await page.waitForSelector("[data-plan-step=mixups]", { timeout: 6000 });
           await page.evaluate(() => {
             window.__titles = [];
             const see = () => document.querySelectorAll("[data-frame] h2").forEach((h) => { if (window.__titles.at(-1) !== h.textContent) window.__titles.push(h.textContent); });
             new MutationObserver(see).observe(document.body, { subtree: true, childList: true, characterData: true });
           });
-          await page.click("[data-step-chip=mixups]");
+          await page.click("[data-plan-step=mixups]");
           const sheet = page.locator("[data-frame]").last();
           await sheet.waitFor({ timeout: 2000 });
           for (let i = 0; i < 6; i += 1) {
@@ -277,7 +324,24 @@ async function session(browser, url, label, state, steps) {
         for (const t of ["today", "learn", "practice", "read", "me"]) await step(`tab ${t}`, () => page.click(`[data-nav=${t}]`));
         await page.click("[data-nav=learn]");
         for (const l of LEARN) await step(`learn ${l}`, () => page.click(`[data-subtab=${l}]`));
-        await step("settings", async () => { await page.click('[aria-label="Settings"]'); await page.waitForTimeout(300); await page.keyboard.press("Escape"); });
+        // Settings (0.88): four groups; back in a group leads to the list, and closing from the list leaves.
+        await step("settings", async () => {
+          await page.click('[aria-label="Settings"]');
+          for (const g of ["course", "reading", "sound", "phone"]) {
+            await page.click(`[data-setting-group=${g}]`, { timeout: 2000 });
+            await page.waitForSelector("[data-sheet-back]", { timeout: 2000 });
+            await page.waitForTimeout(350);
+            const wide = await page.evaluate(() => { const d = document.querySelector("[role=dialog]"); return d.scrollWidth - d.clientWidth; });
+            if (wide > 1) problems.push(`${label} @ settings ${g}: ${wide}px too wide`);
+            if (g === "sound") await page.goBack(); else await page.keyboard.press("Escape");
+            await page.waitForSelector("[data-settings-top]", { timeout: 2000 });
+          }
+          await page.click("[data-hear-pref]");
+          if ((await page.getAttribute("[data-hear-pref]", "aria-checked")) !== "false") problems.push(`${label} @ settings: the hear-it switch doesn't switch`);
+          await page.click("[data-hear-pref]");
+          await page.keyboard.press("Escape");
+          await page.waitForSelector("[role=dialog]", { state: "detached", timeout: 2000 });
+        });
         for (const tool of TOOLS) {
           await step(`tool ${tool}`, async () => { await page.click("[data-nav=practice]"); await page.click(`[data-tool=${tool}]`); await page.waitForSelector("[data-practice-back]", { timeout: 3000 }); });
         }
