@@ -3647,9 +3647,35 @@ for (const mode of ["th", "lo"]) {
   const g = (th) => course.find((i) => i.tier === "glyph" && i.th === th);
   const base = { srs: {}, reviewCount: 3, lessonQueue: [], leeches: [], log: {}, dailyMinutes: 15, decode: true, sprint: true };
   const free = T.planToday(base).planned.map((st) => st.id);
-  const blocked = T.planToday({ ...base, wait: { cards: [{ label: "ข" }], words: 7, onClick: () => {} }, mixups: { label: "ค/ถ", onClick: () => {} } }).planned.map((st) => st.id);
-  check(free.includes("sprint") && !blocked.includes("sprint") && blocked.includes("mixups") && blocked.includes("wait"), `blocked: the sprint gives way to Mix-ups and Waiting letters (${blocked.join(",")})`);
+  const stuck = { wait: { cards: [{ id: g("ข").id, label: "ข" }], words: 7, onClick: () => {} }, mixups: { label: "ค/ถ", onClick: () => {} } };
+  const blockedPlan = T.planToday({ ...base, ...stuck });
+  const blocked = blockedPlan.planned.map((st) => st.id);
+  // 0.84.1: 0.83 dropped the sprint here, which took it away for weeks. Now it stays and drills the blockers.
+  check(free.includes("sprint") && blocked.includes("sprint") && blocked.includes("mixups") && blocked.includes("wait"), `blocked: the sprint stays beside Mix-ups and Waiting letters (${blocked.join(",")})`);
+  const step = blockedPlan.planned.find((st) => st.id === "sprint");
+  eq([step.aim, step.note], [[g("ข").id], "60 seconds · ข come up more"], "and is aimed at the waiting letters");
+  check(!T.planToday(base).planned.find((st) => st.id === "sprint").aim, "with nothing waiting it isn't aimed");
+  // A full day: recovery, tricky items, production and a heap of reviews can't squeeze it out.
+  const full = { ...base, ...stuck, reviewCount: 60, leeches: [{ th: "ก" }], recovery: { count: 4, onClick: () => {} }, prod: { label: "Build and say", done: false, note: "", onClick: () => {} } };
+  [10, 12, 15, 20].forEach((m) => check(T.planToday({ ...full, dailyMinutes: m }).planned.some((st) => st.id === "sprint"), `the sprint keeps its place on a full ${m}-minute day`));
+  check(!T.planToday({ ...full, dailyMinutes: 5 }).planned.some((st) => st.id === "sprint"), "a full 5-minute day still puts reviews first");
   check(T.planToday({ ...base, lessonQueue: [g("ก")], wait: { cards: [{ label: "ข" }], words: 7, onClick: () => {} } }).planned.some((st) => st.id === "sprint"), "with lessons to take, the sprint stays");
+  // The aimed sprint: waiting letters come up more, and a waiting vowel or mark gets its own deck every other day.
+  {
+    const met = {}; course.filter((i) => i.tier === "glyph" && i.level <= 2).forEach((i) => { met[i.id] = { stage: 1 }; });
+    const decks = T.sprintDecks(met, false), open = T.sprintOpen(decks, {}, false);
+    const deck = (id) => decks.find((d) => d.id === id);
+    let sd = 11; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    const share = (aim) => { let n = 0; for (let i = 0; i < 6000; i += 1) if (T.sprintPick(deck("letters").items, {}, null, rnd, aim).key === g("ข").id) n += 1; return n / 6000; };
+    const plain = share(null), aimed = share([g("ข").id]);
+    check(aimed > plain * 1.6 && aimed < plain * 2.6, `a waiting letter comes up about twice as often (${plain.toFixed(3)} to ${aimed.toFixed(3)})`);
+    const vowel = deck("vowels").items[0].key, mark = deck("marks").items.find((x) => x.sign).sign;
+    const days = Array.from({ length: 8 }, (_, i) => `2026-12-${String(i + 10).padStart(2, "0")}`);
+    eq(days.map((d) => T.sprintSessionDeck(decks, open, {}, null, d).id), days.map(() => "letters"), "with nothing waiting the session keeps the ladder's deck");
+    eq(days.map((d) => T.sprintSessionDeck(decks, open, {}, [g("ข").id], d).id), days.map(() => "letters"), "a waiting consonant is already in Letters");
+    const turn = days.map((d) => T.sprintSessionDeck(decks, open, {}, [vowel, mark], d).id);
+    check(turn.filter((x) => x === "letters").length === 4 && turn.includes("vowels") && turn.includes("marks"), `a waiting vowel and mark take turns with Letters (${turn})`);
+  }
   const [kho, tho, cho, khoh] = ["ค", "ถ", "ช", "ข"].map(g);
   const srs = Object.fromEntries([kho, tho, cho, khoh].map((i) => [i.id, { stage: 1 }]));
   const pairs = new Map([[T.pairKey(kho.id, tho.id), 6], [T.pairKey(cho.id, khoh.id), 2]]);
