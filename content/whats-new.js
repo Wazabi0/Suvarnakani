@@ -1,5 +1,13 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.90.0", title: "Real lines to read", points: [
+    "Your session has a new 2-minute step: read three everyday lines, like \"Is it far?\" or \"May I use the bathroom?\". They only use letters you know, so more open with every letter you learn.",
+    "Read a line aloud, then check it word by word. One you miss comes back tomorrow. Lines with the letters your lessons wait for come first.",
+    "Everyday lines is in Practice too, under Read faster.",
+    "In Words, \"Say it in Thai\" now comes with a situation from Mali, a new one each time where there are more.",
+    "Every third day the session's one-minute sprint is Meanings, once you've met 8 words.",
+    "The Decoder knows about 420 more words.",
+  ] },
   { v: "0.89.0", title: "Words", points: [
     "Mali's 1,010 everyday words are now in SuvarṇaKani, the most useful first. You learn them by sound and meaning, so you can start today without waiting for their letters.",
     "A new word needs two right answers today: once by its meaning, once by saying it. It comes back after 1, 3 and 7 days, then further apart. After the 3-day check you hear it without seeing it.",

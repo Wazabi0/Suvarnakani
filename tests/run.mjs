@@ -2077,7 +2077,7 @@ check(!T.trialOutcome(runOf(11, []), 3, 12).passed, "an unfinished trial doesn't
   // Every key the app logs is a study key or a known sub-count.
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
   const logged = new Set([...src.matchAll(/logActivity\??\.?\(\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(\w+):/g)].map((x) => x[1])));
-  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill", "mixups", "wordsRight", "wordsNew", "wordSets", "recoveryRight", "recoveryDelayed", "recoveryDelayedRight"]);
+  const extra = new Set(["secs", "reviewsRight", "prodRight", "leech", "trial", "lines", "linesRight", "ups", "monk", "downs", "planDone", "partMiss", "waitDrill", "mixups", "wordsRight", "wordsNew", "wordSets", "lineReadsRight", "lineSets", "recoveryRight", "recoveryDelayed", "recoveryDelayedRight"]);
   for (const key of logged) check(T.ACTIVITY_KEYS.includes(key) || extra.has(key), `logged key "${key}" is a study key or a known sub-count`);
   // 400 days in a row: the log compacts old days, and the streak keeps counting.
   let log = {};
@@ -3169,6 +3169,13 @@ for (const mode of ["th", "lo"]) {
   // Real-world decks: Thai only, beside the ladder, open once Letters is fluent.
   check(["signs", "numbers", "loans"].every((id) => deck(id)?.side && deck(id).ready), "Signs, Numbers and Loanwords decks are ready with every letter");
   check(T.sprintDecksLo({}, true).every((d) => !d.side), "the Lao sprint has no Thai-only decks");
+  // Everyday lines (0.90): every word of every line has a reading and a meaning, and the line's own word stays whole.
+  {
+    const parts = T.wordList().map((w) => [w, T.lineParts(w.ex, w)]);
+    eq(parts.flatMap(([w, p]) => p.filter((x) => !x.meaning || !x.roman).map((x) => `${x.text} in ${w.ex}`)), [], "no word in a line without its reading and meaning");
+    check(parts.every(([w, p]) => p.map((x) => x.text).join("") === w.ex.replace(/[^ก-๛]/g, "")), "the parts are the whole line");
+    eq(T.lineParts("ไม่ต้องห่อ", T.wordList().find((w) => w.th === "ไม่ต้อง")).map((x) => x.text), ["ไม่ต้อง", "ห่อ"], "ไม่ต้อง stays whole");
+  }
   // Meanings (0.89): the words you've met in Words or with their letters.
   {
     const w = T.wordList(), rec = { n: 0, due: 0, last: 0, t0: 0, ok: 2, miss: 0, dir: "hear" };
@@ -3306,7 +3313,7 @@ for (const mode of ["th", "lo"]) {
   check(T.HEAR_STAGE === T.STAGE.NAGA && T.EXAMPLE_GAP_STAGE === T.STAGE.NAGA && T.PROD_UNLOCK_STAGE === T.STAGE.NAGA, "the three Naga Adept thresholds are one stage");
   // Content lives in content/*.js and the logic file imports it (T5).
   const src = readFileSync(join(root, "SuvarnaKani.jsx"), "utf8");
-  for (const name of ["CURRICULUM_SRC", "WHATS_NEW", "LETTER_PICS", "GARDEN_SRC", "GARDEN_LAYOUT", "GARDEN_LINES_SRC", "SENTENCES", "PATTERNS_SRC", "LIBRARY_SRC", "BRIDGE_LAWS", "STREET_PACKS", "SIGN_SRC", "SCRIPT_SIGNS_SRC"]) {
+  for (const name of ["CURRICULUM_SRC", "TH_SPLITS", "TH_WORDS", "WHATS_NEW", "LETTER_PICS", "GARDEN_SRC", "GARDEN_LAYOUT", "GARDEN_LINES_SRC", "SENTENCES", "PATTERNS_SRC", "LIBRARY_SRC", "BRIDGE_LAWS", "STREET_PACKS", "SIGN_SRC", "SCRIPT_SIGNS_SRC"]) {
     check(!new RegExp(`^const ${name} = `, "m").test(src), `${name} is not declared in the logic file`);
   }
   check(src.length < 1400000, "the logic file stays under 1.4 MB without its content");
@@ -3694,6 +3701,10 @@ for (const mode of ["th", "lo"]) {
     eq(weak({ pinned }), ["wait"], "a drill that comes due later doesn't push out the one the day started with");
     const old = { ...pinned, steps: [{ id: "reviews", label: "Reviews", min: 3 }, { id: "mixups", label: "Mix-ups", min: 2 }, { id: "wait", label: "Wait", min: 2 }] };
     check(T.planToday({ ...all, pinned: old }).planned.filter((st) => T.WEAK_SPOTS.includes(st.id)).every((st) => !st.disabled), "a day started before the update keeps its drills");
+    // Everyday lines (0.90): after Words, before the drill; three lines open it, a finished round ticks it.
+    eq(ids({ read: 88 }).slice(0, 5), ["reviews", "sprint", "words", "read", "recovery"], "everyday lines come after Words");
+    eq([ids({ read: 2 }).includes("read"), T.planToday({ ...all, read: 88, log: { [k(0)]: { lineSets: 1 } } }).planned.find((st) => st.id === "read").done], [false, true], "it needs three lines, and a round ticks it");
+    eq(T.planToday({ ...all, read: 88, wait: { cards: [{ id: "a", label: "◌้" }, { id: "b", label: "ข" }, { id: "c", label: "เ◌ือ" }], words: 3 } }).planned.find((st) => st.id === "read").aim, ["้", "ข"], "lines with the letters lessons wait on come first");
     const step = (words, today = {}) => T.planToday({ ...base, words, log: { [k(0)]: today } }).planned.find((st) => st.id === "words");
     eq([step({ met: 0, due: 0, left: 1000 }).label, step({ met: 5, due: 4, left: 9 }).note], ["Your first words", "4 to check, then new ones"], "the Words step says what waits");
     eq([step({ met: 5, due: 0, left: 9 }, { wordSets: 1, wordsNew: 6 }).done, step({ met: 5, due: 0, left: 9 }, { words: 4 }).done, step({ met: 5, due: 0, left: 9 }, { wordSets: 1, wordsNew: 6 }).note], [true, false, "6 new today"], "a finished sitting ticks it, a few answers don't");
@@ -3720,6 +3731,8 @@ for (const mode of ["th", "lo"]) {
     const days = Array.from({ length: 8 }, (_, i) => `2026-12-${String(i + 10).padStart(2, "0")}`);
     eq(days.map((d) => T.sprintSessionDeck(decks, open, {}, null, d).id), days.map(() => "letters"), "with nothing waiting the session keeps the ladder's deck");
     eq(days.map((d) => T.sprintSessionDeck(decks, open, {}, [g("ข").id], d).id), days.map(() => "letters"), "a waiting consonant is already in Letters");
+    const meant = decks.map((d) => (d.meaning ? { ...d, ready: true } : d));
+    eq(days.slice(0, 6).map((d) => T.sprintSessionDeck(meant, open, {}, null, d).id).filter((x) => x === "meanings").length, 2, "every third day is Meanings once it's open");
     const turn = days.map((d) => T.sprintSessionDeck(decks, open, {}, [vowel, mark], d).id);
     check(turn.filter((x) => x === "letters").length === 4 && turn.includes("vowels") && turn.includes("marks"), `a waiting vowel and mark take turns with Letters (${turn})`);
   }

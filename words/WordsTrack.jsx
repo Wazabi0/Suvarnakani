@@ -67,7 +67,7 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
     const total = sitting.answers + sitting.queue.reduce((a, c) => a + (c.kind === "meet" ? 2 : c.need), 0);
     return (
       <Run title="Words" at={sitting.answers} of={total} count={`${sitting.right} right`} turn={turn} onLeave={() => setView("home")}>
-        <Turn key={turn} card={card} sitting={sitting} by={by} list={list} step={state[card.th]?.n || 0}
+        <Turn key={turn} card={card} sitting={sitting} by={by} list={list} record={state[card.th]}
           {...{ speak, canRead, roman, polite, drill, muted, haptic, announce, ui, now }} onNext={next} onKnow={know} />
       </Run>
     );
@@ -112,7 +112,7 @@ export default function WordsTrack({ list, state, setState, srs = {}, speak, can
  * One card. It is a new component for every turn, so nothing of the last card (its answer, its
  * options) can show for a moment on the next one.
  */
-function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, drill, muted, haptic, announce, ui, now, onNext, onKnow }) {
+function Turn({ card, sitting, by, list, record, speak, canRead, roman, polite, drill, muted, haptic, announce, ui, now, onNext, onKnow }) {
   const { Stage, Foot, Main, Side, Ask, Verdict } = ui;
   const word = by.get(card.th);
   const [shown, setShown] = useState(false); // the answer is on screen
@@ -123,7 +123,7 @@ function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, dr
   const at = useRef(now());
   const timer = useRef(null);
   // Past its 3-day check a word is asked by sound alone, as you'd meet it in a conversation.
-  const soundOnly = !muted && card.kind === "ask" && card.dir === "hear" && card.review && step >= 2;
+  const soundOnly = !muted && card.kind === "ask" && card.dir === "hear" && card.review && (record?.n || 0) >= 2;
   useEffect(() => {
     if (card.kind === "meet" || card.dir === "hear") speak?.(word.th);
     if (card.kind === "ask" && card.dir === "hear" && drill === "tap") {
@@ -160,10 +160,14 @@ function Turn({ card, sitting, by, list, step, speak, canRead, roman, polite, dr
     );
   }
   if (card.dir === "say") {
+    // The word in a situation: its scene, a different one each time round (0.90).
+    const seen = record ? record.ok + record.miss : 0;
+    const [before, after] = word.scenes.length ? word.scenes[seen % word.scenes.length].split("_") : [];
     return (
       <>
         <Stage>
           <div className="text-balance text-center text-3xl font-bold text-white" data-word-meaning>{word.meaning}</div>
+          {before != null && <p className="mx-auto mt-3 max-w-md text-balance text-center text-lg leading-relaxed text-slate-300" data-word-scene>{before}{shown ? <span className="font-semibold text-amber-300" lang="th" translate="no" style={THAI}>{word.th}</span> : <span className="mx-0.5 inline-block w-14 border-b-2 border-amber-400" role="img" aria-label="blank">&nbsp;</span>}{after}</p>}
           {shown ? <div className="mt-4">{thai}{reading}{hear}</div> : <Ask>Say it in Thai, out loud</Ask>}
         </Stage>
         <Foot>
