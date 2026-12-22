@@ -1,5 +1,11 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.85.0", title: "Everything stays where you left it", points: [
+    "Each tab keeps its own place. Come back to Learn, Practice, Read or Me and you're where you left off, even after an update reloads the app.",
+    "Mix-ups and Waiting letters now go straight on to the next step, as their button says. They used to leave you on the step list.",
+    "Reviews, Mix-ups and Tricky items no longer flash their finish screen before the first question.",
+    "The tick and cross on answers slide under the title bar when you scroll, not over it.",
+  ] },
   { v: "0.84.1", title: "The one-minute sprint is back", points: [
     "The sprint is in your session every day again. Since 0.83 it had been left out whenever new words were waiting on letters, which was every day.",
     "While words wait, those letters come up about twice as often in the sprint. If a vowel or a tone mark is holding words back, every other day's sprint uses that deck instead of Letters.",
