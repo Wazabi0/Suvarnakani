@@ -1,5 +1,12 @@
 // What's new, newest first. The first entry's version must equal APP_VERSION in SuvarnaKani.jsx.
 export const WHATS_NEW = [
+  { v: "0.86.0", title: "The button stays under your thumb", points: [
+    "Reviews, lessons, drills, trials, sentences, ear sets and the sprint now share one layout: how far you are on top, the letter in the middle, answers and the gold button at the bottom. The button never moves, and it says what it's waiting for.",
+    "A lesson card shows its picture and sound first. The rest of what there is to know is under More, so Try it is always on the screen.",
+    "Start for the one-minute sprint is always in reach. Decks, ways to play and the ghost fold away behind Change, and during a run there's nothing under the answers to hit by mistake.",
+    "In your daily session, the bar on top shows the whole day's plan, and one step leads straight into the next without the list flashing in between.",
+    "Practice rounds open full screen, so the tab bar isn't in the way.",
+  ] },
   { v: "0.85.0", title: "Everything stays where you left it", points: [
     "Each tab keeps its own place. Come back to Learn, Practice, Read or Me and you're where you left off, even after an update reloads the app.",
     "Mix-ups and Waiting letters now go straight on to the next step, as their button says. They used to leave you on the step list.",
