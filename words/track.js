@@ -12,6 +12,8 @@ export const STEPS = [1, 3, 7, 16, 35, 75];
 export const FIRST_RIGHT = 2;
 /** A word that has passed its 7-day check counts as known. */
 export const KNOWN_STEP = 3;
+/** Misses of one word in a sitting before it is left for another day, so a sitting always ends. */
+export const MISS_LIMIT = 4;
 /** Other cards between a miss and the same word again. */
 const GAP = 3;
 
@@ -117,21 +119,35 @@ export function answerCard(s, state, ok, now, spent = 0) {
   const base = old || { n: 0, due: dayStart(now, STEPS[0]), last: now, t0: now, ok: 0, miss: 0, dir: "hear" };
   let record = { ...base, last: now, ok: base.ok + (ok ? 1 : 0), miss: base.miss + (ok ? 0 : 1) };
   let queue = rest;
+  const misses = (card.misses || 0) + (ok ? 0 : 1);
   const other = card.dir === "say" ? "hear" : "say";
   if (card.review && card.first) {
     // Only the first answer of the day moves a word: right, it waits longer; wrong, it steps back one.
     if (ok) record = { ...record, n: Math.min(STEPS.length - 1, base.n + 1), due: dayStart(now, STEPS[Math.min(STEPS.length - 1, base.n + 1)]), dir: other };
-    else { record = { ...record, n: Math.max(0, base.n - 1), due: dayStart(now, STEPS[0]) }; queue = insert(rest, { ...card, first: false }); }
+    else { record = { ...record, n: Math.max(0, base.n - 1), due: dayStart(now, STEPS[0]) }; queue = insert(rest, { ...card, first: false, misses }); }
   } else if (card.review) {
-    if (!ok) queue = insert(rest, card);
+    if (!ok && misses < MISS_LIMIT) queue = insert(rest, { ...card, misses });
   } else {
     const need = card.need - (ok ? 1 : 0);
-    if (need > 0) queue = insert(rest, { ...card, need, dir: ok ? other : card.dir, first: false });
+    if (need > 0 && misses < MISS_LIMIT) queue = insert(rest, { ...card, need, dir: ok ? other : card.dir, first: false, misses });
     // A word nobody has got right yet isn't saved: left now, it comes back as new.
     if (!ok && !old) record = null;
   }
   const missed = !ok && !s.missed.includes(card.th) ? [...s.missed, card.th] : s.missed;
   return { sitting: topUp({ ...s, queue, missed, answers: s.answers + 1, right: s.right + (ok ? 1 : 0) }, spent), record };
+}
+
+/**
+ * "I know this one" on a word being met: it skips today's two answers but not the proof. It comes
+ * back in 3 days, and moves on from there only if it's right.
+ */
+export function claimKnown(s, now, spent = 0) {
+  const [card, ...rest] = s.queue;
+  if (card?.kind !== "meet") return { sitting: s, record: null };
+  return {
+    sitting: topUp({ ...s, queue: rest, met: s.met.filter((th) => th !== card.th), claimed: [...(s.claimed || []), card.th] }, spent),
+    record: { n: 1, due: dayStart(now, STEPS[1]), last: now, t0: now, ok: 0, miss: 0, dir: "hear" },
+  };
 }
 
 /** Where the track stands. */

@@ -67,6 +67,13 @@ const run = (state, sitting, ok, now) => { const card = sitting.queue[0]; const 
 // Leaving before the first right answer keeps the word new.
 { const state = {}; let s = W.startSitting({ list, state, srs: {}, now: t0 }); while (s.queue[0].kind === "meet") s = run(state, s, true, t0); run(state, s, false, t0); eq(Object.keys(state).length, 0, "a word never answered right isn't saved"); }
 
+// Every sitting ends, even with every answer wrong, and a word that never went in is new again tomorrow.
+{ const state = {}; let s = W.startSitting({ list, state, srs: {}, now: t0 }), n = 0; while (s.queue.length && n < 1000) { s = run(state, s, false, t0); n += 1; } check(!s.queue.length && n <= 12 * 5, `an all-wrong sitting ends, after ${n} cards`); eq(Object.keys(state).length, 0, "and saves no word"); }
+{ const th = list[0].th, state = { [th]: { n: 3, due: t0 - DAY, last: 0, t0: 0, ok: 4, miss: 0, dir: "hear" } }; let s = W.startSitting({ list: [list[0]], state, srs: {}, now: t0 }), n = 0; while (s.queue.length && n < 50) { s = run(state, s, false, t0); n += 1; } eq([n, state[th].n, state[th].due], [W.MISS_LIMIT, 2, W.dayStart(t0, 1)], "a review missed again and again steps back once and waits for tomorrow"); }
+
+// "I know this one" skips the drill, not the proof.
+{ const state = {}; const s = W.startSitting({ list, state, srs: {}, now: t0 }); const th = s.queue[0].th, r = W.claimKnown(s, t0); eq([r.record.n, r.record.due], [1, W.dayStart(t0, 3)], "a claimed word is checked in 3 days"); check(!r.sitting.queue.some((c) => c.th === th) && !r.sitting.met.includes(th) && r.sitting.claimed[0] === th, "and leaves the sitting"); eq(W.claimKnown({ ...s, queue: [{ th, kind: "ask" }] }, t0).record, null, "only while it is being met"); }
+
 // 3. One owner: a word the course has started is never asked or introduced here.
 {
   const w = list.find((x) => x.courseId), srs = { [w.courseId]: { stage: 1, next: t0 } };
