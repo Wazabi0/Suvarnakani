@@ -3,6 +3,7 @@
 // every Practice tool, every Read tab, Settings and the daily session in each course, starts a
 // few drills, then installs the service worker, goes offline and reloads. It fails on any
 // uncaught exception or console error, a blank screen, or a page that scrolls sideways.
+// Name runs to do only those: `node tests/smoke.cjs flow contrast` (th, lo, dual, offline …).
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -18,6 +19,8 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 
 const problems = [];
 let visited = 0;
+const only = process.argv.slice(2);
+const wanted = (label) => !only.length || only.includes(label);
 
 function serve() {
   return new Promise((resolve) => {
@@ -34,6 +37,7 @@ function serve() {
 }
 
 async function session(browser, url, label, state, steps) {
+  if (!wanted(label)) return;
   const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1, serviceWorkers: "block" });
   if (state) await ctx.addInitScript(([k, s]) => { if (!sessionStorage.getItem("seeded")) { localStorage.setItem(k, s); sessionStorage.setItem("seeded", "1"); } }, [KEY, typeof state === "string" ? state : JSON.stringify(state)]);
   const page = await ctx.newPage();
@@ -121,6 +125,8 @@ async function session(browser, url, label, state, steps) {
           await page.fill("#review-input", "th");
           await page.keyboard.press("Enter");
           await page.getByText("River Spirits").click();
+          if (await page.locator("[data-contrast]").count()) problems.push(`${label}: the contrast covers the answer before Next`);
+          await page.click("[data-review-next]");
           await page.waitForSelector('[data-contrast="read"]', { timeout: 2000 });
           if (!(await page.locator("[data-review-next]").isDisabled())) problems.push(`${label}: Next works before the contrast is answered`);
           for (let i = 0; i < 2; i += 1) {
@@ -153,6 +159,104 @@ async function session(browser, url, label, state, steps) {
           const rec = saved.drills?.recovery?.["g-kho|class"];
           if (!rec || rec.step !== 1 || rec.done || rec.due < Date.now()) problems.push(label + ": delayed check was not persisted");
           if (saved.srs["g-kho"].ladder !== card.ladder || saved.srs["g-kho"].next !== card.next || saved.srs["g-kho"].stats.second[1] !== 12) problems.push(label + ": recovery changed SRS");
+        });
+      });
+    }
+    // Moving around (0.85): tabs keep their scroll place, a finished sheet runs the step its button
+    // names, no sheet opens on its "done" title, and the main button keeps its place.
+    {
+      const now = Date.now(), D = 864e5, f = (S, l) => ({ S, D: 5, last: now - l * D, lapses: 0 });
+      const card = (due) => ({ stage: 1, ladder: 1, next: now + due, fsrs: { read: f(1, 1), second: f(1, 1) } });
+      const srs = { "g-kho2": card(-60e3), "g-tho-thung": card(D) };
+      const prefs = { classRule: true, toolsSeen: Object.fromEntries(TOOLS.map((t) => [t, true])) };
+      await session(browser, url, "flow", { onboarded: true, mode: "th", seenVersion: VERSION, srs, prefs, dailyMinutes: 20 }, async (page, step, label) => {
+        const at = () => page.evaluate(() => Math.round(window.scrollY));
+        const nav = async (t) => { await page.click(`[data-nav=${t}]`); await page.waitForTimeout(150); };
+        const place = async (what, want) => { const y = await at(); if (Math.abs(y - want) > 2) problems.push(`${label}: ${what} is at ${y}px, not ${want}px`); };
+        await step("tabs keep their place", async () => {
+          await nav("learn");
+          await page.evaluate(() => window.scrollTo(0, 600));
+          await nav("practice");
+          await place("Practice, opened from a scrolled Learn,", 0);
+          await page.evaluate(() => window.scrollTo(0, 300));
+          await page.click("[data-tool=clock]");
+          await page.waitForTimeout(150);
+          await place("a tool", 0);
+          await page.goBack();
+          await page.waitForTimeout(250);
+          await place("Practice after a tool", 300);
+          await nav("learn");
+          await place("Learn on coming back", 600);
+          await page.reload();
+          await page.waitForTimeout(800);
+          await place("Learn after a reload", 600);
+        });
+        await step("Mix-ups hands over", async () => {
+          await page.evaluate((t) => new Promise((done, fail) => {
+            const req = indexedDB.open("suvarnakani");
+            req.onerror = () => fail(req.error);
+            req.onsuccess = () => {
+              const tx = req.result.transaction("reviews", "readwrite");
+              for (let i = 0; i < 3; i += 1) tx.objectStore("reviews").add({ t: t + i, id: "g-kho2", track: "confuse", p: "g-tho-thung" });
+              tx.oncomplete = () => { req.result.close(); done(); };
+              tx.onerror = () => fail(tx.error);
+            };
+          }), now - 36e5);
+          await page.reload();
+          await nav("today");
+          await page.waitForSelector("[data-step-chip=mixups]", { timeout: 6000 });
+          await page.evaluate(() => {
+            window.__titles = [];
+            const see = () => document.querySelectorAll("[data-frame] h2").forEach((h) => { if (window.__titles.at(-1) !== h.textContent) window.__titles.push(h.textContent); });
+            new MutationObserver(see).observe(document.body, { subtree: true, childList: true, characterData: true });
+          });
+          await page.click("[data-step-chip=mixups]");
+          const sheet = page.locator("[data-frame]").last();
+          await sheet.waitFor({ timeout: 2000 });
+          for (let i = 0; i < 6; i += 1) {
+            await sheet.locator(".grid button").first().click();
+            await sheet.getByRole("button", { name: "Next", exact: true }).click();
+          }
+          const first = await page.evaluate(() => window.__titles[0]);
+          if (!/^Mix-ups 1 /.test(first)) problems.push(`${label}: Mix-ups opens on "${first}"`);
+          const said = (await page.locator("[data-finish]").innerText()).trim();
+          if (!said.startsWith("Next:")) problems.push(`${label}: Mix-ups ends on "${said}", not the next step`);
+          await page.click("[data-finish]");
+          await page.waitForTimeout(400);
+          if (await page.locator("[data-session-list]").count() && !(await page.locator("[data-frame]").count())) problems.push(`${label}: Mix-ups said "${said}" but went back to the step list`);
+          const titles = await page.evaluate(() => window.__titles);
+          if (titles.some((t) => /complete$/.test(t))) problems.push(`${label}: a sheet opened on its finished screen (${titles.join(" → ")})`);
+        });
+        // The main button has one place (0.86): asking, right, wrong, and on every sheet of the session.
+        await step("the main button stays put", async () => {
+          const where = () => page.evaluate(() => {
+            const frame = [...document.querySelectorAll("[data-frame]")].pop() || document.querySelector("[data-session]");
+            const main = frame && [...frame.querySelectorAll(".sk-foot [data-main]")].filter((e) => e.offsetParent !== null);
+            if (!main) return null;
+            const r = main[0]?.getBoundingClientRect();
+            const stage = frame.querySelector("[data-stage]");
+            return { n: main.length, top: r && Math.round(r.top), bottom: r && Math.round(r.bottom), high: innerHeight, says: main[0]?.innerText, title: frame.querySelector("h2")?.textContent, body: (frame.querySelector(".sk-frame-body")?.scrollHeight || 0) - (frame.querySelector(".sk-frame-body")?.clientHeight || 0), stage: stage?.clientHeight };
+          });
+          const seen = [];
+          const look = async () => {
+            const w = await where();
+            if (!w) return;
+            if (w.n !== 1) problems.push(`${label}: ${w.n} main buttons on "${w.title}"`);
+            else if (w.bottom > w.high) problems.push(`${label}: "${w.says}" is off the screen on "${w.title}"`);
+            if (w.body > 2) problems.push(`${label}: "${w.title}" scrolls ${w.body}px as a whole, so its button can move`);
+            if (w.n === 1) seen.push(w);
+          };
+          await look();
+          await page.fill("#review-input", "th");
+          await look();
+          await page.keyboard.press("Enter");
+          await look();
+          await page.locator("[data-frame] [data-answers] button").first().click();
+          await look();
+          await page.click("[data-review-next]");
+          await look();
+          const tops = [...new Set(seen.map((w) => w.top))];
+          if (seen.length < 5 || tops.length !== 1) problems.push(`${label}: the main button moves in a review (${seen.map((w) => `${w.says} ${w.top}`).join(", ")})`);
         });
       });
     }
@@ -192,6 +296,11 @@ async function session(browser, url, label, state, steps) {
               if (await o.count()) await o.click({ timeout: 1000 }).catch(() => {});
               await page.waitForTimeout(200);
             }
+            // A round runs on its own frame (0.86): Escape leaves it, and a sprint asks first.
+            if (!(await page.locator("[data-frame]").count())) problems.push(`${label} @ run ${tool}: the round didn't open on the study frame`);
+            await page.keyboard.press("Escape");
+            if (await page.locator("[data-leave-go]").count()) await page.click("[data-leave-go]");
+            await page.waitForSelector("[data-frame]", { state: "detached", timeout: 2000 });
           });
         }
         await page.click("[data-nav=read]");
@@ -207,6 +316,7 @@ async function session(browser, url, label, state, steps) {
             await page.waitForSelector("[data-focus]", { timeout: 3000 });
             await page.locator("[data-focus] .grid button").first().click();
             await page.waitForSelector("[data-focus-next]", { timeout: 2000 });
+            await page.keyboard.press("Escape");
           });
           await step("decoder signs", async () => {
             await page.click("[data-nav=read]");
@@ -241,7 +351,7 @@ async function session(browser, url, label, state, steps) {
       });
     }
     // Offline: install the service worker, cut the network, reload. The app must still open.
-    {
+    if (wanted("offline")) {
       const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
       await ctx.addInitScript(([k, s]) => { if (!localStorage.getItem(k)) localStorage.setItem(k, s); }, [KEY, JSON.stringify({ onboarded: true, mode: "th", seenVersion: VERSION, srs: {} })]);
       const page = await ctx.newPage();

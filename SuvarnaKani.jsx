@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback, useId } from "react";
+import React, { useState, useEffect, useMemo, useLayoutEffect, useRef, useCallback, useId } from "react";
+import { createPortal } from "react-dom";
 import {
   Globe, PenTool, FlaskConical, Orbit, Scissors, MessageCircle, Clock, Layers, BarChart3, Train, Library, Volume2, VolumeX, Music, Unlock, Lock,
   Dumbbell, Type, Languages, X, ChevronLeft, ChevronRight, Sparkles, RotateCcw, Check, Eye, Info,
@@ -28,7 +29,7 @@ import { STREET_PACKS, SIGN_SRC } from "./content/street.js";
  * ========================================================================== */
 
 const STORAGE_KEY = "suvarnakani.v1";
-const APP_VERSION = "0.84.1";
+const APP_VERSION = "0.86.0";
 
 /** One shared empty list, so a missing list prop doesn't break memos with a fresh [] each render. */
 const EMPTY_LIST = Object.freeze([]);
@@ -111,6 +112,15 @@ color-scheme:light;
 [data-sk-theme=light] .sk-on-color,[data-sk-theme=light] .sk-on-color .text-white{color:#fff}
 ${lightTextCss}
 .sk-script{line-height:var(--sk-script-leading)}
+.sk-fold>summary{list-style:none}.sk-fold>summary::-webkit-details-marker{display:none}.sk-fold-mark{transition:transform .2s}.sk-fold[open]>summary .sk-fold-mark{transform:rotate(90deg)}
+.sk-foot:has(.sk-foot-slot:not(:empty)) [data-foot-default]{display:none}
+.sk-tool-foot:not(:empty){margin-top:1rem}
+@media (max-width:639px){.sk-tool-foot:not(:empty){position:fixed;left:1rem;right:1rem;bottom:calc(4.75rem + env(safe-area-inset-bottom));z-index:25;margin:0}.sk-tool-foot [data-main]{box-shadow:0 8px 30px #F59E0B44}.sk-tool-foot button:not([data-main]){background-color:rgb(var(--sk-panel))}.sk-app:has(.sk-tool-foot:not(:empty)){padding-bottom:calc(10.5rem + env(safe-area-inset-bottom))}.sk-app:has(.sk-tool-foot:not(:empty)) [data-voice-toast],.sk-app:has(.sk-tool-foot:not(:empty)) [data-update-toast]{bottom:calc(9.5rem + env(safe-area-inset-bottom))}}
+.sk-app:has([data-frame],[data-session]) [data-voice-toast]{bottom:calc(6.75rem + env(safe-area-inset-bottom))}
+[data-kb] .sk-tool-foot{display:none!important}
+.sk-main{transition:background-color .18s,color .18s,transform .1s}
+.sk-stage{scrollbar-width:none}.sk-stage::-webkit-scrollbar{display:none}
+.sk-stage[data-more]{-webkit-mask-image:linear-gradient(#000 calc(100% - 2.5rem),transparent);mask-image:linear-gradient(#000 calc(100% - 2.5rem),transparent)}
 :where(:lang(th),:lang(lo)){line-height:var(--sk-script-leading)}
 @media (hover:none) and (pointer:coarse){.sk-keyhint{display:none}}
 @media (max-width:639px){.sk-app .sk-start-bar{position:fixed;left:1rem;right:1rem;bottom:calc(4.75rem + env(safe-area-inset-bottom));z-index:25;width:auto;margin:0}.sk-app:has(.sk-start-bar){padding-bottom:calc(10.5rem + env(safe-area-inset-bottom))}.sk-app:has(.sk-start-bar) [data-voice-toast]{bottom:calc(9.5rem + env(safe-area-inset-bottom))}}
@@ -3421,6 +3431,9 @@ async function playLevelled(url) {
 const backStack = [];
 let ignorePops = 0;
 if (typeof window !== "undefined") {
+  // Tabs keep their own scroll place (see `setTab`). Left to itself, the browser would put back the
+  // place it saved with each history entry, which belongs to another tab.
+  try { window.history.scrollRestoration = "manual"; } catch { /* sandboxed frame */ }
   window.addEventListener("popstate", () => {
     if (ignorePops > 0) { ignorePops -= 1; return; }
     const top = backStack.pop();
@@ -3433,6 +3446,14 @@ if (typeof window !== "undefined") {
       try { window.history.pushState({ suvarnakani: backStack.length }, ""); } catch { /* sandboxed frame */ }
     }
   });
+}
+/** Where each tab was scrolled to, kept through a reload (an update, or Android dropping the page), not a fresh start. */
+const PLACES_KEY = "suvarnakani.places";
+function readPlaces() {
+  try { return JSON.parse(window.sessionStorage.getItem(PLACES_KEY)) || {}; } catch { return {}; }
+}
+function savePlaces(places) {
+  try { window.sessionStorage.setItem(PLACES_KEY, JSON.stringify(places)); } catch { /* no storage: tabs open at the top */ }
 }
 /** Returns a ref to this sheet's back-stack entry, so a sheet can tell whether it is on top. */
 function useBackClose(open, onClose) {
@@ -3969,6 +3990,23 @@ const compareSize = (item, mode) => {
   return n > 5 ? "text-2xl" : n > 3 ? "text-3xl" : "text-4xl";
 };
 
+/**
+ * The letter or word on the stage (0.86): as big as the room allows, and smaller once there is a reason
+ * to read under it. The size also follows the screen's height, so it gives way to the keyboard.
+ */
+function StageText({ item, mode, font, small = false }) {
+  const { stack } = heroFit(item, mode);
+  const th = baseLen(item.th), lo = baseLen(item.lo);
+  const n = stack ? Math.max(th, lo) : mode === "lo" ? lo : mode === "th" ? th : th + lo;
+  const rem = n <= 1 ? 10 : n <= 2 ? 8 : n <= 3 ? 6.5 : n <= 5 ? 5 : n <= 7 ? 4 : n <= 10 ? 3 : 2.25;
+  const size = small ? Math.min(rem, Math.max(2.25, rem * 0.55)) : rem;
+  return (
+    <div className="sk-stage-text text-center text-white" data-tier-card={item.tier} style={{ fontSize: `min(${size}rem, ${small ? 12 : 25}dvh)`, backgroundImage: `radial-gradient(closest-side, ${TIER[item.tier].color}2b, transparent)` }}>
+      <DualText th={item.th} lo={item.lo} mode={mode} font={font} stack={stack} className="leading-[1.4]" />
+    </div>
+  );
+}
+
 /** Renders Thai, Lao or both, depending on the script mode. `stack` puts Lao under Thai. */
 function DualText({ th, lo, mode, font, className = "", gapClass = "gap-4", divider = true, stack = false }) {
   if (mode === "th") return <Glyph text={th} script="th" font={font} className={className} />;
@@ -4169,17 +4207,17 @@ function AudioButtons({ ttsTh, ttsLo, loRaw, tones, mode, compact }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       {mode !== "lo" && (
-        <button className={`${btn} border-cyan-400/40 bg-cyan-400/10 text-cyan-200 hover:bg-cyan-400/20`} onClick={() => audio.speakHumanVoice(ttsTh)}>
+        <button type="button" className={`${btn} border-cyan-400/40 bg-cyan-400/10 text-cyan-200 hover:bg-cyan-400/20`} onClick={() => audio.speakHumanVoice(ttsTh)}>
           <Volume2 size={compact ? 14 : 16} /> {mode === "dual" ? "ไทย" : "Play"}
         </button>
       )}
       {mode !== "th" && (
-        <button className={`${btn} border-purple-400/40 bg-purple-400/10 text-purple-200 hover:bg-purple-400/20`} onClick={() => audio.speakHumanVoice(ttsLo || ttsTh, loRaw)}>
+        <button type="button" className={`${btn} border-purple-400/40 bg-purple-400/10 text-purple-200 hover:bg-purple-400/20`} onClick={() => audio.speakHumanVoice(ttsLo || ttsTh, loRaw)}>
           <Volume2 size={compact ? 14 : 16} /> {mode === "dual" ? "ລາວ" : "Play"}
         </button>
       )}
       {tones && tones.length > 0 && (
-        <button className={`${btn} border-amber-400/40 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20`} onClick={() => audio.playRanatToneChime(tones)}>
+        <button type="button" className={`${btn} border-amber-400/40 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20`} onClick={() => audio.playRanatToneChime(tones)}>
           <Music size={compact ? 14 : 16} /> Tone tune
         </button>
       )}
@@ -4220,10 +4258,11 @@ function GreyToneChoice({ options, onPick, picked, correct, disabled }) {
         const state = picked == null ? "idle" : k === correct ? "right" : k === picked ? "wrong" : "idle";
         return (
           <button key={k} type="button" disabled={disabled} onClick={() => onPick(k)}
-            className={`rounded-xl border px-1 py-2 text-center transition active:scale-95 ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]"}`}>
-            <svg viewBox="0 0 60 24" className="mx-auto block h-6 w-full" aria-hidden="true"><path d={d} stroke="rgb(var(--sk-slate-400))" strokeWidth="3" fill="none" strokeLinecap="round" /></svg>
-            <div className="text-[0.6875rem] font-semibold text-slate-200">{t.name}</div>
-            <div className="text-[0.625rem] text-slate-500">{i + 1}</div>
+            className={`relative min-h-[5.5rem] rounded-2xl border-2 px-1 py-2 text-center transition active:scale-95 ${answerLook(picked, k === correct, k === picked)}`}>
+            <ResultMark state={state} mine={k === picked} />
+            <svg viewBox="0 0 60 24" className="mx-auto block h-7 w-full" aria-hidden="true"><path d={d} stroke="rgb(var(--sk-slate-400))" strokeWidth="3" fill="none" strokeLinecap="round" /></svg>
+            <div className="text-sm font-semibold text-slate-200">{t.name}</div>
+            <div className="sk-keyhint text-xs text-slate-500">{i + 1}</div>
           </button>
         );
       })}
@@ -4237,7 +4276,6 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
   const [answer, setAnswer] = useState(null); // { ok, pick, typed, meaning }
   const [typed, setTyped] = useState("");
   const [meaning, setMeaning] = useState(null);
-  const [nudge, setNudge] = useState(false);
   const finished = useRef(false);
   const inputRef = useRef(null);
   const prompts = run?.prompts || [];
@@ -4304,145 +4342,272 @@ function GuardianTrial({ run, mode, font, onClose, onFinish }) {
   const missed = results.filter((r) => !r.ok).map((r) => prompts.find((q) => q.item.id === r.id && q.round === r.round));
   const listenAsRead = p?.round === "listen" && !canHear;
 
+  const failNote = run.kind === "river" ? "Nothing is lost. You can run the river again tomorrow." : run.kind === "harvest" ? "Nothing changed in your reviews. Try the harvest again whenever you like." : run.replay ? "Nothing changed: your stamp and your reviews stay as they were. Try for gold again whenever you like." : run.optional ? "Nothing changed in your reviews, and the next level stays open. The guardian returns once these are right in your reviews." : `${missed.length === 1 ? "This one needs" : "These need"} more work. ${missed.length === 1 ? "It's" : "They're"} back on the 8-hour step in your reviews, and the guardian returns once ${missed.length === 1 ? "it is" : "they are"} right there again.`;
+  const tile = "relative min-h-[5.5rem] rounded-2xl border-2 p-2 text-white transition active:scale-[0.985]";
+  const mark = (o) => <ResultMark state={!answer ? null : o.id === p.item.id ? "right" : o.id === answer.pick ? "wrong" : null} mine={o.id === answer?.pick} />;
+  const big = (it) => <div className={`sk-prompt text-white ${answer ? "text-5xl" : [...text(it)].length > 6 ? "text-6xl" : "text-8xl"}`} lang={script} translate="no" style={{ fontFamily: fam, lineHeight: 1.4 }}>{text(it)}</div>;
+  const submitRead = (e) => {
+    e.preventDefault();
+    if (answer) { next(); return; }
+    if (typed.trim() && !meaning) { inputRef.current?.blur(); return; }
+    if (typed.trim() && meaning) commit((twoPartReview(p.item) ? readingMatch : isCorrect)(p.item, typed) && meaning === p.item.id, { typed, pick: meaning });
+  };
+
   return (
-    <Modal open onClose={close} title={run.title} accent={run.accent || COLORS.gold} dismissible={false} leaveNote={results.length && !over ? (results.some((r) => !r.ok) ? "Leave the trial? With a miss already, it counts as a try." : "Leave the trial? You'll start it again next time.") : null}>
+    <Modal open onClose={close} title={run.title} accent={run.accent || COLORS.gold} dismissible={false} at={results.length} of={total} over={over && !answer} count={`${Math.min(idx + 1, total)} of ${total}`} leaveNote={results.length && !over ? (results.some((r) => !r.ok) ? "Leave the trial? With a miss already, it counts as a try." : "Leave the trial? You'll start it again next time.") : null}>
       {over && !answer && place ? (
-        <div className="grid gap-3" data-trial-result="placement">
-          <div className="text-lg font-black text-white">{placed.passedLevels.length ? `Levels 1–${Math.max(...placed.passedLevels) + 1} are open` : "Level 1 is the place to start"}</div>
-          <p className="text-sm text-slate-300">
+        <Stage className="text-center" data-trial-result="placement">
+          <div className="text-3xl font-bold leading-tight text-white">{placed.passedLevels.length ? `Levels 1–${Math.max(...placed.passedLevels) + 1} are open` : "Level 1 is the place to start"}</div>
+          <p className="mx-auto mt-3 max-w-md text-lg leading-relaxed text-slate-300">
             {placed.failedAt != null
               ? `Level ${placed.failedAt} has things you don't know yet, so start there.`
               : placed.passedLevels.length ? "You knew every level you tried." : "Nothing changed."}
             {placed.passedLevels.length > 0 && " What you skipped is in your reviews on the 1-day step, so anything shaky comes back soon."}
           </p>
-          <div className="text-sm text-slate-400">{placed.right} / {results.length} right</div>
-          <FinishButton onClick={onClose} className="rounded-xl bg-amber-500 px-5 py-2.5 font-bold text-black">Done</FinishButton>
-        </div>
+          <div className="mt-3 text-slate-400">{placed.right} of {results.length} right</div>
+          <FinishButton onClick={onClose}>Done</FinishButton>
+        </Stage>
       ) : over && !answer ? (
         outcome.passed ? (
-          <div className="grid gap-4 text-center" data-trial-result="pass">
-            <svg viewBox="0 0 150 150" className="mx-auto h-36 w-36" role="img" aria-label="Stamp">
+          <Stage className="text-center" data-trial-result="pass">
+            <svg viewBox="0 0 150 150" className="mx-auto h-44 w-44" role="img" aria-label="Stamp">
               <circle cx="75" cy="75" r="66" fill="none" stroke={outcome.gold ? "#FFD54F" : COLORS.gold} strokeWidth="4" />
               <circle cx="75" cy="75" r="56" fill="none" stroke={outcome.gold ? "#FFD54F" : COLORS.gold} strokeWidth="1.5" strokeDasharray="3 4" />
               <text x="75" y="72" textAnchor="middle" fontFamily={FONT_STACKS.loop.th} fontSize="34" fill={outcome.gold ? "#FFD54F" : COLORS.gold}>{String(run.stampLevel).split("").map((d) => THAI_DIGITS[d]).join("")}</text>
               <text x="75" y="96" textAnchor="middle" fontSize="9.5" letterSpacing="1.5" fill={outcome.gold ? "#FFD54F" : COLORS.gold}>{(run.stampName || "").toUpperCase().slice(0, 22)}</text>
               <text x="75" y="111" textAnchor="middle" fontSize="8.5" letterSpacing="1.2" fill="rgb(var(--sk-slate-400))">{new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }).toUpperCase()}</text>
             </svg>
-            <div>
-              <div className="text-xl font-black text-white">{outcome.gold ? "Gold stamp" : "Trial passed"}</div>
-              <div className="mt-1 text-sm text-slate-400">{outcome.right} / {total} right · {outcome.left} lantern{outcome.left === 1 ? "" : "s"} left</div>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-sm text-slate-200">{run.passNote}</div>
-            <FinishButton onClick={onClose} className="rounded-xl bg-amber-500 px-5 py-2.5 font-bold text-black">Done</FinishButton>
-          </div>
+            <div className="mt-4 text-3xl font-bold text-white">{outcome.gold ? "Gold stamp" : "Trial passed"}</div>
+            <div className="mt-1 text-lg text-slate-400">{outcome.right} of {total} right · {outcome.left} lantern{outcome.left === 1 ? "" : "s"} left</div>
+            <p className="mx-auto mt-4 max-w-md text-lg leading-relaxed text-slate-200">{run.passNote}</p>
+            <FinishButton onClick={onClose}>Done</FinishButton>
+          </Stage>
         ) : (
-          <div className="grid gap-3" data-trial-result="fail">
-            <div className="flex gap-1.5">{Array.from({ length: run.lanterns }, (_, i) => <Lantern key={i} lit={false} />)}</div>
-            <div className="text-lg font-black text-white">{run.kind === "river" ? "Not this time" : run.replay ? "No gold this time" : run.optional ? "Not this time" : "The guardian holds the gate"}</div>
-            <p className="text-sm text-slate-400">{run.kind === "river" ? "Nothing is lost. You can run the river again tomorrow." : run.kind === "harvest" ? "Nothing changed in your reviews. Try the harvest again whenever you like." : run.replay ? "Nothing changed: your stamp and your reviews stay as they were. Try for gold again whenever you like." : run.optional ? "Nothing changed in your reviews, and the next level stays open. The guardian returns once these are right in your reviews." : `${missed.length === 1 ? "This one needs" : "These need"} more work. ${missed.length === 1 ? "It's" : "They're"} back on the 8-hour step in your reviews, and the guardian returns once ${missed.length === 1 ? "it is" : "they are"} right there again.`}</p>
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-3">
+          <Stage data-trial-result="fail">
+            <div className="flex justify-center gap-1.5">{Array.from({ length: run.lanterns }, (_, i) => <Lantern key={i} lit={false} size={30} />)}</div>
+            <div className="mt-3 text-center text-3xl font-bold leading-tight text-white">{run.kind === "river" ? "Not this time" : run.replay ? "No gold this time" : run.optional ? "Not this time" : "The guardian holds the gate"}</div>
+            <p className="mx-auto mt-2 max-w-md text-center text-lg leading-relaxed text-slate-300">{failNote}</p>
+            <div className="mt-4 space-y-1">
               {missed.filter(Boolean).map((q, k) => (
-                <div key={k} className="grid grid-cols-[56px_1fr] items-center gap-3 border-t border-white/5 py-2 first:border-t-0">
-                  <div className="text-center text-2xl text-white" style={{ fontFamily: fam }}>{text(q.item)}</div>
-                  <div className="text-sm text-slate-200">{(script === "lo" ? q.item.loRoman : q.item.thRoman) || ""} · {q.item.meaning}
-                    <div className="text-xs text-slate-400">{q.round === "tone" ? (q.kind === "class" ? `${CLASSES[q.answer]?.name} class` : `${TONES[q.answer]?.name} tone`) : TRIAL_ROUNDS.find((r) => r.id === q.round)?.name}</div>
+                <div key={k} className="flex items-center gap-4 rounded-2xl bg-white/[0.04] px-4 py-2">
+                  <div className="min-w-[4rem] text-center text-4xl leading-[1.5] text-white" style={{ fontFamily: fam }}>{text(q.item)}</div>
+                  <div className="text-base text-slate-200">{(script === "lo" ? q.item.loRoman : q.item.thRoman) || ""} · {q.item.meaning}
+                    <div className="text-sm text-slate-400">{q.round === "tone" ? (q.kind === "class" ? `${CLASSES[q.answer]?.name} class` : `${TONES[q.answer]?.name} tone`) : TRIAL_ROUNDS.find((r) => r.id === q.round)?.name}</div>
                   </div>
                 </div>
               ))}
             </div>
-            <FinishButton onClick={onClose} className="rounded-xl bg-amber-500 px-5 py-2.5 font-bold text-black">Done</FinishButton>
-          </div>
+            <FinishButton onClick={onClose}>Done</FinishButton>
+          </Stage>
         )
       ) : p ? (
-        <div className="grid gap-4" data-trial-round={p.round}>
-          <div className="flex items-center justify-between">
-            <div className="flex gap-1.5" data-lanterns={left}>{Array.from({ length: run.lanterns }, (_, i) => <Lantern key={i} lit={i < left} />)}</div>
-            <div className="text-xs tabular-nums text-slate-400">{place ? `Level ${p.lvl} · ` : ""}{Math.min(idx + 1, total)} / {total}</div>
+        <form id="sk-trial" className="flex flex-1 flex-col" data-trial-round={p.round} onSubmit={submitRead}>
+          <div className="flex shrink-0 items-center justify-between text-base text-slate-400">
+            <div className="flex gap-1.5" data-lanterns={left} role="img" aria-label={`${left} of ${run.lanterns} lanterns lit`}>{Array.from({ length: run.lanterns }, (_, i) => <Lantern key={i} lit={i < left} />)}</div>
+            <div>{place ? `Level ${p.lvl} · ` : ""}{roundName}</div>
           </div>
-          <div className="flex gap-[3px]">{prompts.map((_, i) => <i key={i} className={`h-1 flex-1 rounded-full ${i < results.length ? (results[i].ok ? "bg-emerald-400" : "bg-rose-400") : i === idx ? "bg-slate-200" : "bg-white/10"}`} />)}</div>
-          <div className="text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-amber-400">{p.round === "read" ? "Final round" : `Round ${TRIAL_ROUNDS.findIndex((r) => r.id === p.round) + 1}`} · {roundName}</div>
-
-          {p.round === "recognise" && (
-            <>
-              <div className="text-center font-semibold text-white">Which one is <span className="text-amber-300">{trialCue(p.item)}</span>?</div>
-              <div className="grid grid-cols-2 gap-2">
-                {p.options.map((o) => {
-                  const state = !answer ? "idle" : o.id === p.item.id ? "right" : o.id === answer.pick ? "wrong" : "idle";
-                  return <button key={o.id} type="button" disabled={!!answer} onClick={() => commit(o.id === p.item.id, { pick: o.id })} className={`rounded-2xl border py-2 text-3xl text-white transition active:scale-95 ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03]"}`} style={{ fontFamily: fam, lineHeight: 1.6 }}>{text(o)}</button>;
-                })}
+          <Stage className="text-center">
+            {p.round === "recognise" && !answer && <Ask>Which one is <span className="text-amber-300">{trialCue(p.item)}</span>?</Ask>}
+            {p.round === "tone" && <>{big(p.item)}{!answer && <Ask note={p.kind === "class" ? null : "Work it out from the spelling"}>{p.kind === "class" ? "Which class is it?" : "Which tone is it?"}</Ask>}</>}
+            {p.round === "listen" && (listenAsRead ? <>{big(p.item)}{!answer && <Ask note="No voice for this script on this phone">What does it mean?</Ask>}</> : !answer ? <><PlayBig onClick={() => say(p.item)} /><Ask>Which one did you hear?</Ask></> : null)}
+            {p.round === "read" && <>{big(p.item)}{!answer && <Ask>How is it read, and what does it mean?</Ask>}</>}
+            {answer && (
+              <Verdict ok={answer.ok} title={answer.ok ? "Right" : left === 0 ? "Missed, and the last lantern goes out" : "Missed: a lantern goes out"} data-trial-feedback={answer.ok ? "ok" : "miss"}>
+                <p className="text-lg text-white"><ScriptRuns text={`${correctLine(p.item)}${p.round === "tone" ? ` · ${p.kind === "class" ? `${CLASSES[p.answer]?.name} class` : `${TONES[p.answer]?.name} tone`}` : ""}`} font={font} /></p>
+              </Verdict>
+            )}
+          </Stage>
+          <div className="shrink-0 pt-2" data-answers>
+            {(p.round === "recognise" || p.round === "listen") && (
+              <div className="grid grid-cols-2 gap-2.5">
+                {p.options.map((o) => <button key={o.id} type="button" disabled={!!answer} onClick={() => commit(o.id === p.item.id, { pick: o.id })} className={`${tile} ${p.round === "listen" && listenAsRead ? "text-lg leading-tight" : "text-4xl leading-[1.5]"} ${answerLook(answer, o.id === p.item.id, o.id === answer?.pick)}`} style={p.round === "listen" && listenAsRead ? undefined : { fontFamily: fam }}>{mark(o)}{p.round === "listen" && listenAsRead ? o.meaning : text(o)}</button>)}
               </div>
-            </>
-          )}
-
-          {p.round === "tone" && (
-            <>
-              <div className="sk-prompt text-center text-6xl text-white" lang={script} translate="no" style={{ fontFamily: fam, lineHeight: 1.5 }}>{text(p.item)}</div>
-              <div className="text-center font-semibold text-white">{p.kind === "class" ? "Which consonant class?" : "What tone is it? Work it out from the spelling."}</div>
-              {p.kind === "class"
-                ? <ClassChoice onPick={(k) => commit(k === p.answer, { pick: k })} picked={answer?.pick ?? null} correct={answer ? p.answer : null} disabled={!!answer} />
-                : <GreyToneChoice options={p.item.toneSet === "lo" ? LAO_TONE_ORDER : TONE_ORDER} onPick={(k) => commit(k === p.answer, { pick: k })} picked={answer?.pick ?? null} correct={answer ? p.answer : null} disabled={!!answer} />}
-            </>
-          )}
-
-          {p.round === "listen" && (
-            <>
-              {listenAsRead ? (
-                <>
-                  <div className="sk-prompt text-center text-6xl text-white" lang={script} translate="no" style={{ fontFamily: fam, lineHeight: 1.5 }}>{text(p.item)}</div>
-                  <div className="text-center font-semibold text-white">No voice for this script here, so: what does it mean?</div>
-                </>
-              ) : (
-                <>
-                  <button type="button" onClick={() => say(p.item)} aria-label="Play again" className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border-2 border-amber-400 bg-amber-400/10 text-amber-300 active:scale-95"><Volume2 size={30} /></button>
-                  <div className="text-center font-semibold text-white">Which one did you hear?</div>
-                </>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                {p.options.map((o) => {
-                  const state = !answer ? "idle" : o.id === p.item.id ? "right" : o.id === answer.pick ? "wrong" : "idle";
-                  return <button key={o.id} type="button" disabled={!!answer} onClick={() => commit(o.id === p.item.id, { pick: o.id })} className={`rounded-2xl border py-2 text-white transition active:scale-95 ${listenAsRead ? "px-2 text-sm" : "text-3xl"} ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03]"}`} style={listenAsRead ? undefined : { fontFamily: fam, lineHeight: 1.6 }}>{listenAsRead ? o.meaning : text(o)}</button>;
-                })}
-              </div>
-            </>
-          )}
-
-          {p.round === "read" && (
-            <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!answer && typed.trim() && meaning) commit((twoPartReview(p.item) ? readingMatch : isCorrect)(p.item, typed) && meaning === p.item.id, { typed, pick: meaning }); }}>
-              <div className="sk-prompt rounded-2xl bg-[#f4efe2] py-3 text-center text-5xl text-[#1b1b1b]" lang={script} translate="no" style={{ fontFamily: fam, lineHeight: 1.6 }}>{text(p.item)}</div>
-              <label className="grid gap-1 text-sm font-semibold text-white" htmlFor="trial-reading">How is it read?
-                <input id="trial-reading" ref={inputRef} value={typed} disabled={!!answer} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !meaning && typed.trim()) { e.preventDefault(); e.currentTarget.blur(); setNudge(true); } }} autoComplete="off" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" spellCheck={false} className="rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 font-mono text-lg text-white outline-none focus:border-amber-400" placeholder="type the reading" />
-              </label>
-              <div className="text-sm font-semibold text-white">What does it mean?{nudge && !meaning && !answer && <span data-trial-nudge className="ml-2 text-amber-300">Now pick the meaning</span>}</div>
-              <div className="grid grid-cols-2 gap-2">
-                {p.meanings.map((o) => {
-                  const state = answer ? (o.id === p.item.id ? "right" : o.id === answer.pick ? "wrong" : "idle") : o.id === meaning ? "sel" : "idle";
-                  return <button key={o.id} type="button" disabled={!!answer} onClick={() => { setMeaning(o.id); setNudge(false); }} className={`min-h-11 rounded-xl border px-2 py-2 text-sm text-white ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : state === "sel" ? "border-amber-400 bg-amber-400/10" : "border-white/10 bg-white/[0.03]"}`}>{o.meaning}</button>;
-                })}
-              </div>
-              {!answer && <button type="submit" disabled={!typed.trim() || !meaning} className="rounded-xl bg-amber-500 px-5 py-2.5 font-bold text-black disabled:opacity-40">Check</button>}
-            </form>
-          )}
-
-          {answer && (
-            <div className={`grid gap-2 rounded-2xl border p-3 ${answer.ok ? "border-emerald-400/40 bg-emerald-500/10" : "border-rose-400/40 bg-rose-500/10"}`} data-trial-feedback={answer.ok ? "ok" : "miss"}>
-              <div className="font-bold text-white">{answer.ok ? "Right" : left === 0 ? "Missed, and the last lantern goes out" : "Missed · a lantern goes out"}</div>
-              <div className="text-sm text-slate-200" style={{ fontFamily: `${fam}, ${UI_FONT}` }}>{correctLine(p.item)}{p.round === "tone" ? ` · ${p.kind === "class" ? `${CLASSES[p.answer]?.name} class` : `${TONES[p.answer]?.name} tone`}` : ""}</div>
-              <button type="button" onClick={next} autoFocus className="rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">{left === 0 || idx + 1 >= total ? "See the result" : "Next"}</button>
-            </div>
-          )}
-        </div>
+            )}
+            {p.round === "tone" && (p.kind === "class"
+              ? <ClassChoice onPick={(k) => commit(k === p.answer, { pick: k })} picked={answer?.pick ?? null} correct={answer ? p.answer : null} disabled={!!answer} />
+              : <GreyToneChoice options={p.item.toneSet === "lo" ? LAO_TONE_ORDER : TONE_ORDER} onPick={(k) => commit(k === p.answer, { pick: k })} picked={answer?.pick ?? null} correct={answer ? p.answer : null} disabled={!!answer} />)}
+            {p.round === "read" && (
+              <>
+                <input id="trial-reading" ref={inputRef} aria-label="How is it read?" value={typed} onChange={(e) => { if (!answer) setTyped(e.target.value); }} autoComplete="off" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" spellCheck={false} placeholder="type the reading"
+                  className={`h-14 w-full rounded-2xl border-2 bg-black/30 px-4 text-center text-xl font-semibold text-white outline-none ${!answer ? "border-white/20 focus:border-amber-400" : answer.ok ? "border-emerald-400 bg-emerald-500/20" : "border-rose-400 bg-rose-500/20"}`} />
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  {p.meanings.map((o) => (
+                    <button key={o.id} type="button" disabled={!!answer} onClick={() => setMeaning(o.id)} aria-pressed={o.id === meaning} className={`relative min-h-14 rounded-2xl border-2 px-2 py-2 text-base leading-tight text-white ${answer ? answerLook(answer, o.id === p.item.id, o.id === answer.pick) : o.id === meaning ? "border-amber-400 bg-amber-400/15" : answerLook(null)}`}>{mark(o)}{o.meaning}</button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+          <Foot>
+            {answer ? <MainButton key="next" onClick={next} autoFocus={p.round !== "read"} data-trial-next>{left === 0 || idx + 1 >= total ? "See the result" : "Next"}</MainButton>
+              : p.round === "read" ? <MainButton key="next" type="submit" form="sk-trial" disabled={!typed.trim() || !meaning} data-trial-check>{!typed.trim() ? "Type the reading" : !meaning ? "Now pick the meaning" : "Check"}</MainButton>
+                : <MainButton key="wait" disabled>Pick one</MainButton>}
+          </Foot>
+        </form>
       ) : null}
     </Modal>
   );
 }
 
+/* ---------------------------------------------------------------------------
+ * The study frame (0.86). Every screen you answer on has the same four places, so nothing has to be
+ * looked for: the bar on top, the question on a stage in the middle, the answers under your thumb,
+ * and one main button at the bottom that never moves. A long explanation scrolls on the stage; the
+ * answers and the button stay. `Modal` gives a flow sheet the frame, `SessionSheet` gives it to the
+ * day's tools, and the Practice tab holds the button above the tab bar.
+ * ------------------------------------------------------------------------- */
+/** Where `Foot` puts its buttons: an element the frame owns, or null (tests, a wide screen's plain page). */
+const FootCtx = React.createContext(null);
+/** Runs before the browser paints, so a hand-over never shows the screen in between. */
+const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
+/** The element is made before the first render, so buttons don't move into it a frame later. */
+function useFoot(className = "") {
+  const [el] = useState(() => {
+    if (typeof document === "undefined") return null;
+    const d = document.createElement("div");
+    d.className = `sk-foot-slot ${className}`;
+    return d;
+  });
+  const hold = useCallback((n) => { if (n && el) n.appendChild(el); }, [el]);
+  return [el, hold];
+}
+/** The main button's row, at the bottom of the frame wherever in the screen it is written. */
+function Foot({ children }) {
+  const el = React.useContext(FootCtx);
+  const row = <div className="flex items-stretch gap-2" data-foot>{children}</div>;
+  return el ? createPortal(row, el) : <div className="mt-4">{row}</div>;
+}
+/** The one main button. Switched off it stays in its place and says what it waits for. */
+const MainButton = React.forwardRef(function MainButton({ children, className = "", type = "button", ...rest }, ref) {
+  return (
+    <button ref={ref} type={type} data-main {...rest} className={`sk-main inline-flex min-h-14 min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-lg font-bold leading-tight text-black active:scale-[0.985] disabled:bg-white/10 disabled:text-slate-400 ${className}`}>{children}</button>
+  );
+});
+/** A quieter button beside the main one. */
+function SideButton({ children, className = "", ...rest }) {
+  return <button type="button" {...rest} className={`min-h-14 shrink-0 rounded-2xl border border-white/15 px-4 text-sm font-semibold leading-tight text-slate-200 hover:bg-white/5 active:scale-[0.985] ${className}`}>{children}</button>;
+}
+/** The middle of the frame: what you look at. It takes the room the answers leave, and scrolls by itself. */
+function Stage({ children, className = "", top = false, ...rest }) {
+  const ref = useRef(null);
+  // A fade at the bottom edge while there is more to read.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const see = () => el.toggleAttribute("data-more", el.scrollHeight - el.clientHeight - el.scrollTop > 8);
+    const ro = new ResizeObserver(see);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    el.addEventListener("scroll", see, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener("scroll", see); };
+  }, []);
+  return (
+    <div ref={ref} data-stage className="sk-stage flex min-h-[7rem] flex-1 basis-0 flex-col overflow-y-auto overscroll-contain" {...rest}>
+      <div className={`${top ? "mb-auto" : "my-auto"} w-full py-2 ${className}`}>{children}</div>
+    </div>
+  );
+}
+/** An answer button's colours: before the pick, then right, wrong, and the ones left over. */
+const answerLook = (picked, right, mine) => (!picked ? "border-white/10 bg-white/[0.06] active:bg-white/[0.12]" : right ? "border-emerald-400 bg-emerald-500/20" : mine ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50");
+/** What is asked, under the letter: one line, and a quieter one if it needs it. */
+function Ask({ children, note, htmlFor, ...rest }) {
+  const Tag = htmlFor ? "label" : "div";
+  return (
+    <div className="mt-3 text-balance text-center">
+      <Tag htmlFor={htmlFor} className="block text-xl font-semibold leading-snug text-white" {...rest}>{children}</Tag>
+      {note && <div className="mt-1 text-[0.9375rem] text-slate-400">{note}</div>}
+    </div>
+  );
+}
+/** Why the answer was right or wrong: the verdict first, then the reason. */
+function Verdict({ ok, title, children, ...rest }) {
+  return (
+    <div className={`mt-3 space-y-2 rounded-3xl px-4 py-3.5 text-left text-base leading-relaxed text-slate-200 ${ok ? "bg-emerald-500/15" : "bg-rose-500/15"}`} {...rest}>
+      <div className={`text-xl font-bold leading-snug ${ok ? "text-emerald-300" : "text-rose-300"}`}>{title}</div>
+      {children}
+    </div>
+  );
+}
+/** While a session runs, every sheet and tool in it shows the day's plan as its bar: { steps: [{ id, min, done }], now }. */
+const PlanRailCtx = React.createContext(null);
+function Rail({ at = 0, of = 0 }) {
+  const plan = React.useContext(PlanRailCtx);
+  const part = of ? Math.min(1, at / of) : 0;
+  const segs = plan
+    ? plan.steps.map((st) => ({ key: st.id, w: st.min || 1, f: st.done ? 1 : st.id === plan.now && of ? part : 0, now: st.id === plan.now }))
+    : of > 1 && of <= 12 ? Array.from({ length: of }, (_, i) => ({ key: i, w: 1, f: i < at ? 1 : 0, now: i === at }))
+    : [{ key: "all", w: 1, f: part, now: true }];
+  const label = plan ? `Step ${Math.max(1, plan.steps.findIndex((st) => st.id === plan.now) + 1)} of ${plan.steps.length} today` : `${Math.min(at, of)} of ${of} done`;
+  return (
+    <div className="sk-rail flex h-2.5 min-w-0 flex-1 gap-1" role="img" aria-label={label} data-rail={plan ? "plan" : "cards"}>
+      {segs.map((g) => (
+        <span key={g.key} style={{ flex: g.w }} className={`relative overflow-hidden rounded-full ${g.now ? "bg-amber-400/30" : "bg-white/10"}`}>
+          <i className="absolute inset-0 origin-left rounded-full bg-amber-400 transition-transform duration-500" style={{ transform: `scaleX(${g.f})` }} />
+        </span>
+      ))}
+    </div>
+  );
+}
+/**
+ * The bar on top of the frame: leave on the left, how far you are, and the count. A finished sheet
+ * (`over`) shows its title there, except in the daily session, where the plan stays.
+ */
+function FrameBar({ onLeave, leaveLabel = "Close", at, of, count, over = false, title, titleId }) {
+  const plan = React.useContext(PlanRailCtx);
+  const bar = !!plan || (of > 0 && !over);
+  return (
+    <div className="sk-frame-bar flex shrink-0 items-center gap-2 pl-1.5 pr-4 pt-[env(safe-area-inset-top)]">
+      <button type="button" aria-label={leaveLabel} onClick={onLeave} className="flex h-14 w-12 shrink-0 items-center justify-center rounded-2xl text-slate-300 hover:bg-white/5"><X size={20} /></button>
+      {title && <h2 id={titleId} className={bar ? "sr-only" : "min-w-0 flex-1 truncate text-base font-semibold text-white"}>{title}</h2>}
+      {bar && <Rail at={over ? 1 : at} of={over ? 1 : of} />}
+      {bar && <span aria-hidden="true" className="min-w-[3.25rem] text-right text-sm font-semibold tabular-nums text-slate-300">{over ? "Done" : of ? count ?? `${Math.min(at + 1, of)} of ${of}` : null}</span>}
+    </div>
+  );
+}
+
+/** Closing part-way asks first, right under the bar. */
+function LeaveAsk({ note, onStay, onLeave }) {
+  return (
+    <div role="alertdialog" aria-label="Leave?" className="z-20 flex shrink-0 flex-wrap items-center gap-2 border-y border-amber-400/30 bg-amber-500/15 px-5 py-3 text-sm text-amber-100" data-leave-ask>
+      <span className="flex-1">{note}</span>
+      <button type="button" autoFocus onClick={onStay} className="min-h-11 rounded-xl bg-white/10 px-3 py-1.5 font-semibold text-white" data-leave-stay>Keep going</button>
+      <button type="button" onClick={onLeave} className="min-h-11 rounded-xl bg-rose-500/80 px-3 py-1.5 font-semibold text-white" data-leave-go>Leave</button>
+    </div>
+  );
+}
+
+/**
+ * What the daily session tells the tool it shows: `progress(p)` puts a round on the session's bar,
+ * and once the step is `done`, `next` and `nextLabel` lead on.
+ */
+const ToolHostCtx = React.createContext(null);
+/**
+ * A practice round on the study frame. In the daily session it uses the session's bar and foot; from
+ * Practice it opens a frame of its own, so a round looks and works the same in both. `count` is text:
+ * a new element on every render would set the session's bar again and again.
+ */
+function StudyRun({ title, at = 0, of = 0, count, onLeave, leaveNote = null, children, ...data }) {
+  const progress = React.useContext(ToolHostCtx)?.progress;
+  useBeforePaint(() => { progress?.({ at, of, count, leaveNote }); }, [progress, at, of, count, leaveNote]);
+  useBeforePaint(() => () => progress?.(null), [progress]);
+  const body = <div className="flex flex-1 flex-col" {...data}>{children}</div>;
+  if (progress) return body;
+  return <Modal open onClose={onLeave} title={title} dismissible={false} at={at} of={of} count={count} leaveNote={leaveNote}>{body}</Modal>;
+}
+/** The foot of a finished round. In the session the next step takes the main place, and another round is the quieter button. */
+function RoundFoot({ onAgain, again, side = null, ...data }) {
+  const host = React.useContext(ToolHostCtx);
+  if (host?.done) return <Foot><SideButton onClick={onAgain} {...data}>{again}</SideButton><MainButton onClick={host.next} data-session-next>{host.nextLabel}</MainButton></Foot>;
+  return <Foot>{side}<MainButton onClick={onAgain} {...data}>{again}</MainButton></Foot>;
+}
+
 /**
  * A sheet. It is a dialog (A11Y-4): focus moves into it and stays there, and goes back where it
- * was on close. Flow sheets (reviews, lessons, trials, drills) pass `dismissible={false}`, so a
- * stray tap on the dimmed page doesn't end them (MOB-2). With `leaveNote`, closing asks first.
- * `full` gives the sheet a fixed height on phones, so its contents don't jump as it grows (MOB-1).
+ * was on close. Flow sheets (reviews, lessons, trials, drills) pass `dismissible={false}`: they get
+ * the study frame, and a stray tap on the dimmed page doesn't end them (MOB-2). `at` and `of` fill
+ * its bar, `over` says the sheet is finished. With `leaveNote`, closing asks first.
  */
-function Modal({ open, onClose, children, title, accent = COLORS.gold, wide, dismissible = true, leaveNote = null, full = false }) {
+function Modal({ open, onClose, children, title, accent = COLORS.gold, wide, dismissible = true, leaveNote = null, at = 0, of = 0, count, over = false }) {
   const titleId = useId();
   const panelRef = useRef(null);
   const [asking, setAsking] = useState(false);
@@ -4492,32 +4657,42 @@ function Modal({ open, onClose, children, title, accent = COLORS.gold, wide, dis
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, tryClose, entry]);
+  const [foot, holdFoot] = useFoot();
   if (!open) return null;
+  const ask = asking && <LeaveAsk note={leaveNote} onStay={() => setAsking(false)} onLeave={() => { setAsking(false); closeRef.current?.(); }} />;
+  if (!dismissible) {
+    return (
+      <FootCtx.Provider value={foot}>
+        <div className="fixed inset-0 z-50 !m-0 flex justify-center sm:items-center sm:bg-black/70 sm:p-4 sm:backdrop-blur-sm" role="presentation">
+          <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-frame className={`sk-frame flex h-full w-full flex-col overflow-hidden bg-sk-panel outline-none ${wide ? "sm:max-w-3xl" : "sm:max-w-xl"} sm:h-[min(50rem,92dvh)] sm:rounded-3xl sm:border sm:border-white/10 sm:shadow-2xl`}>
+            <FrameBar onLeave={tryClose} at={at} of={of} count={count} over={over} title={title} titleId={titleId} />
+            {ask}
+            <div className="sk-frame-body flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4">{children}</div>
+            <div ref={holdFoot} className="sk-foot shrink-0 px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3" />
+          </div>
+        </div>
+      </FootCtx.Provider>
+    );
+  }
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4" onClick={dismissible ? tryClose : undefined} role="presentation">
+    <div className="fixed inset-0 z-50 !m-0 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4" onClick={tryClose} role="presentation">
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`relative w-full ${wide ? "sm:max-w-3xl" : "sm:max-w-xl"} ${full ? "h-[92dvh] sm:h-auto" : ""} max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl pb-[env(safe-area-inset-bottom)] sm:pb-0 sm:rounded-3xl border border-white/10 bg-sk-panel/95 shadow-2xl outline-none`}
+        className={`relative w-full ${wide ? "sm:max-w-3xl" : "sm:max-w-xl"} max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl pb-[env(safe-area-inset-bottom)] sm:pb-0 sm:rounded-3xl border border-white/10 bg-sk-panel/95 shadow-2xl outline-none`}
         style={{ boxShadow: `0 0 60px ${accent}22` }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/5 bg-sk-panel/95 px-5 py-3 backdrop-blur">
+        <div className="sticky top-0 z-20 flex items-center justify-between border-b border-white/5 bg-sk-panel/95 px-5 py-3 backdrop-blur">
           <h2 id={titleId} className="text-sm font-semibold tracking-wide text-slate-200">{title}</h2>
           <button aria-label="Close" className="-mr-2 flex h-11 w-11 items-center justify-center rounded-full text-slate-400 hover:bg-white/10 hover:text-white" onClick={tryClose}>
             <X size={18} />
           </button>
         </div>
-        {asking && (
-          <div role="alertdialog" aria-label="Leave?" className="sticky top-[49px] z-10 flex flex-wrap items-center gap-2 border-b border-amber-400/30 bg-amber-500/15 px-5 py-3 text-sm text-amber-100" data-leave-ask>
-            <span className="flex-1">{leaveNote}</span>
-            <button type="button" autoFocus onClick={() => setAsking(false)} className="rounded-xl bg-white/10 px-3 py-1.5 font-semibold text-white" data-leave-stay>Keep going</button>
-            <button type="button" onClick={() => { setAsking(false); closeRef.current?.(); }} className="rounded-xl bg-rose-500/80 px-3 py-1.5 font-semibold text-white" data-leave-go>Leave</button>
-          </div>
-        )}
+        {ask}
         <div className="p-5">{children}</div>
       </div>
     </div>
@@ -5356,16 +5531,21 @@ const stepButtonLabel = (st) => (!st ? null : !st.thai && st.label.length <= 26 
 /** Set while a review, lesson or drill sheet runs from the session: its finish button names the next step (IA-10). */
 const SessionNextCtx = React.createContext(null);
 /** A sheet's finish button. Inside the session it reads "Next: …" (the session then runs that step), else its own label. */
-function FinishButton({ onClick, className, children }) {
+function FinishButton({ onClick, children, side = null }) {
   const next = React.useContext(SessionNextCtx);
-  return <button type="button" onClick={onClick} className={className} data-finish={next ? "next" : "done"}>{next ? <>Next: {next} <ChevronRight size={15} className="inline" /></> : children}</button>;
+  return <Foot>{side}<MainButton onClick={onClick} data-finish={next ? "next" : "done"}>{next ? <>Next: {next} <ChevronRight size={18} className="shrink-0" /></> : children}</MainButton></Foot>;
 }
 
 function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak, tomorrow, letters, nextUp, nextReview, backup = null, toolsSeen = {}, onToolSeen, onSheetStep, goStep = null, levelLine = null, fastRead = 0 }) {
   const [view, setView] = useState({ kind: "list" }); // list | tool
+  // The round a tool is in, for the bar: { at, of, count, leaveNote }.
+  const [round, setRound] = useState(null);
+  const [asking, setAsking] = useState(false);
+  const titleId = useId();
+  const [foot, holdFoot] = useFoot();
   useBackClose(open, onClose);
   // Android back inside a step goes to the step list first, like the "Steps" arrow (IA-4).
-  useBackClose(open && view.kind === "tool", () => setView({ kind: "list" }));
+  useBackClose(open && view.kind === "tool", () => { setAsking(false); setView({ kind: "list" }); });
   useWakeLock(open);
   const run = (step) => {
     if (!step || step.disabled) return;
@@ -5382,59 +5562,56 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
     }
   };
   // A sheet step that finished hands over to the next one (IA-10).
-  useEffect(() => {
+  useBeforePaint(() => {
     if (!open || !goStep) return;
     setView({ kind: "list" });
     run(plan.planned.find((st) => st.id === goStep.id));
   }, [goStep]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening from a chip or the big button runs that step straight away.
-  useEffect(() => {
-    if (!open) return;
-    setView({ kind: "list" });
-    if (startStep) run(startStep);
+  useBeforePaint(() => {
+    setAsking(false);
+    setView({ kind: "list" }); // on closing too, so the last tool doesn't show again on opening
+    if (open && startStep) run(startStep);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!open) return null;
   const { planned, total, doneMin, nextStep, complete } = plan;
   // The open step stays on screen even if the plan around it changes (IA-1).
   const toolStep = view.kind === "tool" ? planned.find((st) => st.id === view.step) || view.snap : null;
   const today = log[todayKey()] || {};
-  const position = toolStep ? Math.max(1, planned.findIndex((st) => st.id === toolStep.id) + 1) : planned.filter((st) => st.done).length;
+  const position = Math.max(1, planned.findIndex((st) => st.id === (toolStep || nextStep)?.id) + 1);
+  const doneN = planned.filter((st) => st.done).length;
+  const after = toolStep ? nextOpenStep(planned, toolStep.id) : null;
+  const toList = () => { setAsking(false); setView({ kind: "list" }); };
+  const goOn = () => { toList(); if (after) run(after); };
+  const nextLabel = after ? <span>Next: <span style={after.thai ? { fontFamily: FONT_STACKS.loop.th } : undefined}>{stepButtonLabel(after)}</span></span> : "Finish";
+  const leave = () => { if (!toolStep) onClose(); else if (round?.leaveNote) setAsking(true); else toList(); };
+  const rail = { steps: planned.map(({ id, min, done }) => ({ id, min, done })), now: (toolStep || nextStep)?.id || null };
   // Week 1 has nothing due tomorrow, but a review may come in a few hours (ONB-7).
   const reviewLine = nextReviewLine(nextReview, Date.now());
   const earPlanned = planned.some((st) => st.id === "ear") || today.ear > 0;
   return (
-    <div role="dialog" aria-modal="true" aria-label="Today's session" className="fixed inset-0 z-40 flex flex-col" style={{ backgroundColor: "rgb(var(--sk-bg))", backgroundImage: "var(--sk-glow)" }} data-session>
-      <div className="flex items-center gap-3 border-b border-white/5 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-        {toolStep ? (
-          <button type="button" onClick={() => setView({ kind: "list" })} className="flex items-center gap-1 rounded-xl px-2 py-1.5 text-sm font-semibold text-slate-300 hover:bg-white/5"><ChevronLeft size={16} />Steps</button>
-        ) : <div className="text-sm font-bold text-white">Today's session</div>}
-        <div className="flex flex-1 justify-center gap-1" aria-label={`${planned.filter((st) => st.done).length} of ${planned.length} steps done`}>
-          {planned.map((st) => <span key={st.id} className={`h-1.5 w-6 rounded-full ${st.done ? "bg-emerald-400" : toolStep?.id === st.id ? "bg-amber-400" : "bg-white/15"}`} />)}
-        </div>
-        <button type="button" onClick={onClose} aria-label="Pause the session" className="rounded-xl p-2 text-slate-300 hover:bg-white/5"><X size={18} /></button>
-      </div>
+    <PlanRailCtx.Provider value={rail}>
+    <FootCtx.Provider value={foot}>
+    <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="sk-frame fixed inset-0 z-40 !m-0 flex flex-col bg-sk-panel" data-session>
+      <FrameBar onLeave={leave} leaveLabel={toolStep ? "Back to the steps" : "Pause the session"} title={toolStep ? toolStep.label : "Today's session"} titleId={titleId} at={(toolStep && round?.at) || 0} of={(toolStep && round?.of) || 1} count={toolStep && round?.count ? round.count : `Step ${position}`} />
+      {asking && <LeaveAsk note={round?.leaveNote} onStay={() => setAsking(false)} onLeave={toList} />}
       {toolStep ? (
-        <>
-          <div className="flex-1 overflow-y-auto px-4 py-4" data-session-tool={view.tool}>
-            <p className="mb-3 text-xs font-bold uppercase tracking-widest text-amber-300">Step {position} of {planned.length} · {toolStep.label}{toolStep.note ? ` · ${toolStep.note}` : ""}</p>
-            {view.intro && (
-              <div className="mx-auto mb-4 max-w-3xl rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4" data-tool-intro={STEP_TOOL_ID[view.tool]}>
-                <div className="text-xs font-bold uppercase tracking-widest text-amber-300">New: {view.intro.label}</div>
-                <p className="mt-1 text-sm text-slate-200">{view.intro.text}</p>
-                <button type="button" onClick={() => setView((v) => ({ ...v, intro: null }))} className="mt-3 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Got it</button>
-              </div>
-            )}
-            <div className="mx-auto max-w-3xl">{renderTool(view.tool, { session: true, aim: toolStep.aim })}</div>
+        <div className="sk-frame-body flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4" data-session-tool={view.tool}>
+          <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
+            {view.intro ? (
+              <>
+                <Stage data-tool-intro={STEP_TOOL_ID[view.tool]}>
+                  <div className="text-base font-semibold text-amber-300">New in your session</div>
+                  <div className="mt-1 text-3xl font-bold leading-tight text-white">{view.intro.label}</div>
+                  <p className="mt-3 text-lg leading-relaxed text-slate-200">{view.intro.text}</p>
+                </Stage>
+                <Foot><MainButton onClick={() => setView((v) => ({ ...v, intro: null }))}>Got it</MainButton></Foot>
+              </>
+            ) : <ToolHostCtx.Provider value={{ done: !!toolStep.done, next: goOn, nextLabel, progress: setRound }}>{renderTool(view.tool, { session: true, aim: toolStep.aim })}</ToolHostCtx.Provider>}
           </div>
-          <div className="border-t border-white/5 bg-sk-bg/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
-            <button type="button" data-session-next onClick={() => { const nxt = planned.find((st) => st.id !== toolStep.id && !st.done && !st.disabled); setView({ kind: "list" }); if (toolStep.done && nxt) run(nxt); }}
-              className={`w-full rounded-2xl py-3 font-bold ${toolStep.done ? "bg-amber-500 text-black" : "border border-white/15 text-slate-200"}`}>
-              {toolStep.done ? "Done · next step" : "Back to the steps"}
-            </button>
-          </div>
-        </>
+        </div>
       ) : complete ? (
-        <div className="flex-1 overflow-y-auto px-4 py-8" data-session-done>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6" data-session-done>
           <div className="mx-auto max-w-md text-center">
             <Trophy size={48} className="mx-auto text-amber-400" />
             <h2 className="mt-3 text-2xl font-extrabold text-white">Session complete</h2>
@@ -5464,25 +5641,31 @@ function SessionSheet({ open, onClose, plan, startStep, renderTool, log, streak,
             {tomorrow > 0 && reviewLine && <p className="mt-1 text-sm text-slate-400">{reviewLine}</p>}
             {nextUp && <p className="mt-1 text-sm text-slate-400" data-session-next-up>Next to open: {nextUp}.</p>}
             {backup && <div className="mt-4 text-left"><BackupReminder note={backup} /></div>}
-            <button type="button" onClick={onClose} className="mt-6 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Done</button>
+            <Foot><MainButton onClick={onClose}>Done</MainButton></Foot>
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto px-4 py-5" data-session-list>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3" data-session-list>
           <div className="mx-auto max-w-md">
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-400/90">Today · {total} min</p>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400 transition-all" style={{ width: `${total ? (doneMin / total) * 100 : 100}%` }} /></div>
+            <div className="text-2xl font-bold text-white">{doneN ? `${doneN} of ${planned.length} done` : "Today's session"}</div>
+            <p className="mt-0.5 text-base text-slate-400">{doneMin ? `About ${Math.max(1, total - doneMin)} min left` : `About ${total} min`}</p>
             <ol className="mt-4 space-y-2">{planned.map((st) => <PlanStep key={st.id} step={st} isNext={nextStep?.id === st.id} onRun={run} />)}</ol>
-            {nextStep && (
-              <button type="button" onClick={() => run(nextStep)} data-session-go className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-4 text-lg font-extrabold text-black active:scale-[0.99]">
-                <Play size={20} /> <span style={nextStep.thai ? { fontFamily: FONT_STACKS.loop.th } : undefined}>{nextStep.label}</span>
-              </button>
-            )}
-            <button type="button" onClick={onClose} className="mt-3 w-full rounded-2xl py-2 text-sm text-slate-400 underline">Stop for today</button>
+            {nextStep && <Foot><MainButton onClick={() => run(nextStep)} data-session-go><Play size={20} /><span style={nextStep.thai ? { fontFamily: FONT_STACKS.loop.th } : undefined}>{stepButtonLabel(nextStep)}</span></MainButton></Foot>}
           </div>
         </div>
       )}
+      <div className="sk-foot shrink-0 px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3">
+        <div ref={holdFoot} className="mx-auto max-w-xl" />
+        {toolStep && !round && (
+          <div className="mx-auto flex max-w-xl" data-foot-default>
+            {toolStep.done ? <MainButton data-session-next onClick={goOn}>{nextLabel}</MainButton>
+              : <SideButton data-session-next onClick={toList} className="flex-1">Back to the steps</SideButton>}
+          </div>
+        )}
+      </div>
     </div>
+    </FootCtx.Provider>
+    </PlanRailCtx.Provider>
   );
 }
 
@@ -5903,8 +6086,11 @@ function LeechDrill({ open, leeches, mode, font, onClose, onFinish, pair = false
   const [rounds, setRounds] = useState([]);
   const [idx, setIdx] = useState(0);
   const [pick, setPick] = useState(null);
+  // Off until the rounds are built, or the last run's "done" shows for a moment on opening.
+  const [ready, setReady] = useState(false);
   const results = useRef({});
   useEffect(() => {
+    setReady(open);
     if (!open) return;
     // Mix-ups (PL3): each card of each pair three times, its partner always among the choices.
     if (pairs?.length) {
@@ -5921,7 +6107,7 @@ function LeechDrill({ open, leeches, mode, font, onClose, onFinish, pair = false
     results.current = {};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  if (!open) return null;
+  if (!open || !ready) return null;
   const round = rounds[idx];
   const done = idx >= rounds.length;
   const choose = (opt) => {
@@ -5941,37 +6127,42 @@ function LeechDrill({ open, leeches, mode, font, onClose, onFinish, pair = false
   };
   const scriptText = (o) => (mode === "lo" ? o.lo : o.th);
   return (
-    <Modal open={open} onClose={done ? finish : onClose} title={done ? (pairs ? "Mix-ups done" : pair ? "Pair drill done" : "Tricky items done") : `${pairs ? "Mix-ups" : pair ? "Pair drill" : "Tricky items"} ${idx + 1} / ${rounds.length}`} accent={COLORS.rose} dismissible={false}>
+    <Modal open={open} onClose={done ? finish : onClose} title={done ? (pairs ? "Mix-ups done" : pair ? "Pair drill done" : "Tricky items done") : `${pairs ? "Mix-ups" : pair ? "Pair drill" : "Tricky items"} ${idx + 1} / ${rounds.length}`} accent={COLORS.rose} dismissible={false} at={idx + (pick ? 1 : 0)} of={rounds.length} over={done} count={`${idx + 1} of ${rounds.length}`}>
       {done ? (
-        <div className="py-4 text-center">
-          <Target size={40} className="mx-auto text-rose-300" />
-          <p className="mt-3 text-sm text-slate-300">{pair ? `${Object.values(results.current).reduce((a, [r]) => a + r, 0)} of ${rounds.length} right. Practice only: your reviews are unchanged.` : "Items you got right every time are no longer leeches. The rest stay in the drill."}</p>
-          {pair && !pairs ? <button onClick={finish} className="mt-4 rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">Done</button>
-            : <FinishButton onClick={finish} className="mt-4 rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">Done</FinishButton>}
-        </div>
+        <Stage className="text-center">
+          <Target size={44} className="mx-auto text-rose-300" />
+          {(() => { const [r, n] = Object.values(results.current).reduce(([a, b], [x, y]) => [a + x, b + y], [0, 0]); return <div className="mt-3 text-6xl font-black tabular-nums text-white">{r}<span className="text-2xl font-bold text-slate-400"> of {n} right</span></div>; })()}
+          <p className="mx-auto mt-3 max-w-sm text-slate-300">{pair ? "Practice only: your reviews are unchanged." : "Items you got right every time are no longer leeches. The rest stay in the drill."}</p>
+          {pair && !pairs ? <Foot><MainButton onClick={finish}>Done</MainButton></Foot> : <FinishButton onClick={finish}>Done</FinishButton>}
+        </Stage>
       ) : round && (
-        <div>
-          <p className="text-center text-sm text-slate-300">Which one is</p>
-          <p className="text-center text-xl font-bold text-white">{mode === "lo" ? round.item.loRoman : R(round.item.thRoman)}</p>
-          <p className="text-center text-sm text-slate-400">{round.item.meaning}</p>
-          <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="flex flex-1 flex-col">
+          <Stage>
+            <div className="text-center">
+              <p className="text-lg text-slate-300">Which one is</p>
+              <p className={`font-bold leading-tight text-white transition-all ${pick ? "text-3xl" : "text-5xl"}`}>{mode === "lo" ? round.item.loRoman : R(round.item.thRoman)}</p>
+              <p className="mt-1 text-lg text-slate-400">{round.item.meaning}</p>
+            </div>
+            {pick && (round.partner || pick !== round.item.id) && (
+              <Verdict ok={pick === round.item.id} title={pick === round.item.id ? "Yes" : "Not that one"}>
+                {round.partner ? <p data-mixup-tell className="sk-script"><ScriptRuns text={mixupTell(round.item, round.partner)} font={font} /></p> : <p className="sk-script"><ScriptRuns text={round.item.trap} font={font} /></p>}
+              </Verdict>
+            )}
+          </Stage>
+          <div className="grid shrink-0 grid-cols-2 gap-2.5 pt-2" data-answers>
             {round.options.map((o) => {
-              const state = !pick ? "" : o.id === round.item.id ? "border-emerald-400 bg-emerald-500/15" : o.id === pick ? "border-rose-400 bg-rose-500/15" : "opacity-50";
+              const right = o.id === round.item.id;
+              const state = !pick ? "border-white/10 bg-white/[0.06]" : right ? "border-emerald-400 bg-emerald-500/20" : o.id === pick ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
               return (
-                <button key={o.id} onClick={() => choose(o)} className={`rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-center transition active:scale-95 ${state}`}>
-                  <Glyph text={scriptText(o)} script={mode === "lo" ? "lo" : "th"} font={font} className="text-5xl leading-[1.4] text-white" />
-                  {pick && <div className="text-xs text-slate-300">{mode === "lo" ? o.loRoman.split(" ·")[0] : R(o.thRoman.split(" ·")[0])} · {o.meaning.split(" ·")[0]}</div>}
+                <button key={o.id} type="button" onClick={() => choose(o)} className={`relative min-h-[7rem] rounded-2xl border-2 p-2 text-center transition active:scale-[0.985] ${state}`}>
+                  <ResultMark state={!pick ? null : right ? "right" : o.id === pick ? "wrong" : null} mine={o.id === pick} />
+                  <Glyph text={scriptText(o)} script={mode === "lo" ? "lo" : "th"} font={font} className={`${baseLen(scriptText(o)) > 5 ? "text-3xl" : "text-5xl"} leading-[1.4] text-white`} />
+                  <div className={`text-sm text-slate-300 ${pick ? "" : "invisible"}`}>{mode === "lo" ? o.loRoman.split(" ·")[0] : R(o.thRoman.split(" ·")[0])} · {o.meaning.split(" ·")[0]}</div>
                 </button>
               );
             })}
           </div>
-          {pick && (
-            <div className="mt-3 space-y-2">
-              {round.partner ? <p data-mixup-tell className="sk-script rounded-xl border border-amber-300/30 bg-amber-500/10 px-3 py-2 text-sm text-slate-200"><ScriptRuns text={mixupTell(round.item, round.partner)} font={font} /></p>
-                : pick !== round.item.id && <p className="text-sm text-rose-200">{round.item.trap}</p>}
-              <button onClick={() => { setPick(null); setIdx(idx + 1); }} className="w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Next</button>
-            </div>
-          )}
+          <Foot><MainButton disabled={!pick} onClick={() => { setPick(null); setIdx(idx + 1); }}>{pick ? "Next" : "Pick one"}</MainButton></Foot>
         </div>
       )}
     </Modal>
@@ -6300,42 +6491,45 @@ function RecoveryQuestion({ candidate, srs, font, onGrade, onNext, last }) {
   const start = useRef(Date.now()), submitted = useRef(false);
   const submit = (e) => {
     e.preventDefault();
+    if (phase === "result") { onNext(); return; }
     if (phase !== "recall" || !input.trim() || submitted.current) return;
     submitted.current = true;
     const ok = q.matches(input);
     setRight(ok); setPhase("result"); haptic(ok ? "ok" : "bad");
     onGrade(candidate, ok, Date.now() - start.current);
   };
-  return <div data-recovery-skill={candidate.skill} data-recovery-step={candidate.step} className="space-y-3">
-    <p className="text-xs font-semibold uppercase tracking-widest text-amber-300">{["Learn and recall", "10-minute recall", "24-hour recall", "72-hour recall"][candidate.step]}</p>
-    <div className="rounded-3xl bg-white/[0.04] p-5 text-center">
-      <Glyph text={q.prompt} script="th" font={font} className="text-5xl leading-[1.6] text-white" />
-      <p className="mt-1 text-sm text-slate-300">Give the {q.label}.</p>
-    </div>
-    {phase === "teach" ? <>
-      <div className="rounded-2xl border border-amber-300/30 bg-amber-500/10 p-3 text-sm text-slate-200"><p className="font-bold text-white">{q.expected}</p><p className="mt-1"><ScriptRuns text={q.explanation} font={font} /></p></div>
-      <button type="button" className="w-full rounded-xl bg-amber-500 py-3 font-bold text-black" onClick={() => { start.current = Date.now(); setPhase("recall"); }}>Hide explanation and recall</button>
-    </> : phase === "recall" ? <form onSubmit={submit} className="space-y-2">
-      <label className="block text-xs text-slate-300">Type from memory — no choices or hints
-        <input data-recovery-input value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" autoCorrect="off" spellCheck={false} autoCapitalize="none" className="mt-1 w-full rounded-xl border border-white/15 bg-black/20 px-3 py-3 text-white" />
-      </label>
-      <button type="submit" disabled={!input.trim()} className="w-full rounded-xl bg-amber-500 py-3 font-bold text-black disabled:opacity-40">Check recall</button>
-    </form> : <>
-      <div data-recovery-result={right ? "right" : "wrong"} className="rounded-2xl border border-white/15 p-3 text-sm">
-        <p className={right ? "font-bold text-emerald-300" : "font-bold text-rose-300"}>{right ? "Recalled correctly" : "Not recalled yet"}</p>
-        <p className="mt-1 font-semibold text-white">{q.expected}</p>
-        {!right && <p className="mt-1 text-slate-300"><ScriptRuns text={q.explanation} font={font} /></p>}
-        <p className="mt-2 text-xs text-slate-400">{right && candidate.step === 3 ? "Recovery complete. Normal reviews still decide SRS mastery." : right ? "A later, unaided recall is now scheduled." : "Review the explanation; the learning step returns after 10 minutes."}</p>
+  const tell = <><p className="text-xl font-bold text-white">{q.expected}</p><p><ScriptRuns text={q.explanation} font={font} /></p></>;
+  return <form id="sk-recovery" onSubmit={submit} data-recovery-skill={candidate.skill} data-recovery-step={candidate.step} className="flex flex-1 flex-col">
+    <Stage>
+      <p className="text-center text-base font-semibold text-amber-300">{["Learn and recall", "10-minute recall", "24-hour recall", "72-hour recall"][candidate.step]}</p>
+      <div className="text-center text-white" style={{ fontSize: phase === "recall" ? "min(8rem, 22dvh)" : "min(5rem, 14dvh)" }}><Glyph text={q.prompt} script="th" font={font} className="leading-[1.5]" /></div>
+      <Ask note={phase === "recall" ? "Type it from memory: no choices, no hints" : null}>Give the {q.label}</Ask>
+      {phase === "teach" && <div className="mt-3 space-y-2 rounded-3xl bg-amber-500/10 px-4 py-3.5 text-base leading-relaxed text-slate-200">{tell}</div>}
+      {phase === "result" && (
+        <Verdict ok={right} title={right ? "Recalled" : "Not recalled yet"} data-recovery-result={right ? "right" : "wrong"}>
+          {right ? <p className="text-xl font-bold text-white">{q.expected}</p> : tell}
+          <p className="text-sm text-slate-400">{right && candidate.step === 3 ? "Recovery complete. Normal reviews still decide SRS mastery." : right ? "A later, unaided recall is now scheduled." : "Review the explanation; the learning step returns after 10 minutes."}</p>
+        </Verdict>
+      )}
+    </Stage>
+    {phase !== "teach" && (
+      <div className="shrink-0 pt-2" data-answers>
+        <input data-recovery-input aria-label={`Give the ${q.label}`} autoFocus value={input} onChange={(e) => { if (phase === "recall") setInput(e.target.value); }} autoComplete="off" autoCorrect="off" spellCheck={false} autoCapitalize="none" enterKeyHint="go"
+          className={`h-16 w-full rounded-2xl border-2 bg-black/30 px-4 text-center text-xl font-semibold text-white outline-none ${phase !== "result" ? "border-white/20 focus:border-amber-400" : right ? "border-emerald-400 bg-emerald-500/20" : "border-rose-400 bg-rose-500/20"}`} />
       </div>
-      <button type="button" onClick={onNext} className="w-full rounded-xl bg-amber-500 py-3 font-bold text-black">{last ? "Finish" : "Next"}</button>
-    </>}
-  </div>;
+    )}
+    <Foot>
+      {phase === "teach" ? <MainButton onClick={() => { start.current = Date.now(); setPhase("recall"); }}>Hide explanation and recall</MainButton>
+        : phase === "recall" ? <MainButton type="submit" form="sk-recovery" disabled={!input.trim()}>Check recall</MainButton>
+          : <MainButton onClick={onNext}>{last ? "Finish" : "Next"}</MainButton>}
+    </Foot>
+  </form>;
 }
 function RecoveryModal({ run, srs, font, onGrade, onNext, onClose }) {
   if (!run?.queue?.length) return null;
   const candidate = run.queue[run.idx];
   if (!candidate) return null;
-  return <Modal open onClose={onClose} title={"Recovery · " + (run.idx + 1) + " / " + run.queue.length} dismissible={false}>
+  return <Modal open onClose={onClose} title={"Recovery · " + (run.idx + 1) + " / " + run.queue.length} dismissible={false} at={run.idx} of={run.queue.length}>
     <RecoveryQuestion key={candidate.key + ":" + run.idx} candidate={candidate} srs={srs} font={font} onGrade={onGrade} onNext={onNext} last={run.idx + 1 === run.queue.length} />
   </Modal>;
 }
@@ -6750,9 +6944,9 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
   // the session runs the next step by itself, as tool steps already do (IA-10).
   const [sheetStep, setSheetStep] = useState(null);
   const [sessionGo, setSessionGo] = useState(null);
-  const sheetOpen = !!(reviewOpen || lessonOpen || leechOpen || trialRun || linesRun || prodOpen || recoveryRun);
+  const sheetOpen = !!(reviewOpen || lessonOpen || leechOpen || mixupRun || practiceRun || trialRun || linesRun || prodOpen || recoveryRun);
   const sheetWasOpen = useRef(false);
-  useEffect(() => {
+  useBeforePaint(() => {
     if (sheetOpen) { sheetWasOpen.current = true; return; }
     if (!sheetWasOpen.current) return;
     sheetWasOpen.current = false;
@@ -6796,8 +6990,11 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
     { open: unlockedLevels.has(8), text: "Talk Paths, with Level 8" },
   ].find((t) => !t.open);
 
+  // While a sheet runs as a step of the session, its bar shows the day's plan.
+  const sheetRail = session && sheetStep ? { steps: plan.planned.map(({ id, min, done }) => ({ id, min, done })), now: sheetStep } : null;
   const modals = (
     <SessionNextCtx.Provider value={sessionNext}>
+    <PlanRailCtx.Provider value={sheetRail}>
       <RecoveryModal run={recoveryRun} srs={srs} font={font} onGrade={onRecoveryGrade} onClose={() => setRecoveryRun(null)} onNext={() => setRecoveryRun((r) => r && r.idx + 1 < r.queue.length ? { ...r, idx: r.idx + 1 } : null)} />
       <GuardianTrial run={trialRun} mode={mode} font={font} onClose={() => setTrialRun(null)} onFinish={finishTrial} />
       {prodOpen && prodToday && <ProductionSession open={!!prodOpen} onClose={() => setProdOpen(false)} queue={prodOpen === "more" ? prodSession(prodList, prodSrs, now, { more: true }).queue : prodToday.queue} deck={prodSrs} setDeck={setProdSrs} logActivity={logActivity} shadowBase={shadowBase} />}
@@ -6813,6 +7010,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
       <LeechDrill pair open={!!pairDrill} leeches={pairDrill || []} mode={mode} font={font} onClose={() => setPairDrill(null)} onFinish={() => { logActivity({ drills: 1 }); setPairDrill(null); }} />
       <SessionSheet open={!!session} startStep={session?.start} onClose={() => { setSession(null); setSheetStep(null); }} plan={plan} renderTool={renderTool || (() => null)} log={log} streak={streak} tomorrow={tomorrowDue} letters={lettersLearned} nextUp={nextTool?.text} nextReview={nextReview} backup={backup}
         toolsSeen={prefs.toolsSeen || {}} onToolSeen={(id) => setPref?.("toolsSeen", { ...(prefs.toolsSeen || {}), [id]: true })} onSheetStep={setSheetStep} goStep={sessionGo} levelLine={levelLine} fastRead={session ? readingSpeed(library).todayBest : 0} />
+    </PlanRailCtx.Provider>
     </SessionNextCtx.Provider>
   );
 
@@ -7301,7 +7499,7 @@ function Shrine({ view = "today", srs, setSrs, sandbox, mode, font, onInspect, e
 // LETTER_PICS lives in content/letter-pics.js.
 const letterPicFor = (item, mode) => (mode !== "lo" && item?.tier === "glyph" && LETTER_PICS[item.th]) || null;
 
-function LetterPicture({ item, mode }) {
+function LetterPicture({ item, mode, hero = false }) {
   const pic = letterPicFor(item, mode);
   const [run, setRun] = useState(0);
   useEffect(() => setRun((n) => n + 1), [item?.id]);
@@ -7314,15 +7512,20 @@ function LetterPicture({ item, mode }) {
     if (k === "circle") return <circle {...p} cx={a[0]} cy={a[1]} r={a[2]} />;
     return <ellipse {...p} cx={a[0]} cy={a[1]} rx={a[2]} ry={a[3]} />;
   };
+  const art = (
+    <svg key={run} viewBox={`${x} ${y} ${s} ${s}`} className={`shrink-0 ${hero ? "mx-auto block h-[min(15rem,30dvh)] w-[min(15rem,30dvh)]" : "h-28 w-28"} ${still ? "sk-pic-still" : "sk-pic-play"}`} role="img" aria-label={`${item.th} drawn as ${pic.en}`}>
+      <g transform="scale(1,-1)">
+        <path d={pic.d} className="sk-pic-glyph" fill="currentColor" />
+        <g fill="none" stroke={COLORS.gold} strokeWidth="28" strokeLinecap="round" strokeLinejoin="round">{pic.art.map(shape)}</g>
+      </g>
+    </svg>
+  );
+  // In a lesson the picture is the letter: big, and drawn as you meet it (0.86).
+  if (hero) return <button type="button" data-letter-pic={item.th} onClick={() => setRun((n) => n + 1)} title="Tap to draw it again" className="block w-full">{art}</button>;
   return (
     <button type="button" data-letter-pic={item.th} onClick={() => setRun((n) => n + 1)} title="Tap to draw it again"
       className="mt-3 flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-2 text-left hover:bg-white/[0.06]">
-      <svg key={run} viewBox={`${x} ${y} ${s} ${s}`} className={`h-28 w-28 shrink-0 ${still ? "sk-pic-still" : "sk-pic-play"}`} role="img" aria-label={`${item.th} drawn as ${pic.en}`}>
-        <g transform="scale(1,-1)">
-          <path d={pic.d} className="sk-pic-glyph" fill="currentColor" />
-          <g fill="none" stroke={COLORS.gold} strokeWidth="28" strokeLinecap="round" strokeLinejoin="round">{pic.art.map(shape)}</g>
-        </g>
-      </svg>
+      {art}
       <span className="min-w-0">
         <span className="block text-[0.6875rem] font-bold uppercase tracking-wider" style={{ color: ink(COLORS.gold) }}>Picture it</span>
         <span className="block text-sm text-white"><span className="text-base" lang="th">{pic.word}</span> · {pic.en}</span>
@@ -7467,32 +7670,27 @@ function TonePrimer({ mode, onDone }) {
   const card = cards[n];
   const last = n === cards.length - 1;
   return (
-    <div data-tone-primer={n + 1}>
-      <div className="mb-4 flex justify-center gap-1.5" aria-label={`Card ${n + 1} of ${cards.length}`}>
-        {cards.map((_, i) => <span key={i} className={`h-1.5 w-8 rounded-full ${i <= n ? "bg-amber-400" : "bg-white/15"}`} />)}
-      </div>
-      <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-5">
-        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-400/90">Before your first letter</p>
-        <h3 className="mt-1 text-xl font-extrabold text-white">{card.title}</h3>
-        <p className="mt-2 text-sm leading-relaxed text-slate-200">{card.text}</p>
-        {card.play && (
-          <div className="mt-4 grid grid-cols-5 gap-1.5">
-            {card.play.map(([th, tone]) => (
-              <button key={th} type="button" onClick={() => getAudio().speakHumanVoice(th)} data-primer-play={tone} className="flex flex-col items-center gap-1 rounded-2xl border border-white/10 bg-black/20 px-1 py-2 hover:bg-white/[0.06]">
-                <span className="text-2xl text-white" {...scriptProps("th")}>{th}</span>
-                <ToneGlyph tone={tone} size={16} color={TONES[tone].ink} />
-                <span className="text-[0.6875rem] font-semibold" style={{ color: TONES[tone].ink }}>{TONES[tone].name}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="mt-5 flex items-center justify-between gap-2">
-        <button type="button" onClick={onDone} className="rounded-xl px-3 py-2 text-sm text-slate-400 underline">Skip</button>
-        <button type="button" onClick={() => (last ? onDone() : setN(n + 1))} data-primer-next className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">
-          {last ? "Meet the first letter" : "Next"} <ChevronRight size={16} />
-        </button>
-      </div>
+    <div data-tone-primer={n + 1} className="flex flex-1 flex-col">
+      <Stage>
+        <p className="text-base font-semibold text-amber-300">Before your first letter</p>
+        <h3 className="mt-1 text-3xl font-extrabold leading-tight text-white">{card.title}</h3>
+        <p className="mt-3 text-lg leading-relaxed text-slate-200">{card.text}</p>
+      </Stage>
+      {card.play && (
+        <div className="grid shrink-0 grid-cols-5 gap-2 pt-2" data-answers>
+          {card.play.map(([th, tone]) => (
+            <button key={th} type="button" onClick={() => getAudio().speakHumanVoice(th)} data-primer-play={tone} className="flex flex-col items-center gap-1 rounded-2xl border border-white/10 bg-white/[0.06] px-1 py-2.5 hover:bg-white/[0.08]">
+              <span className="text-3xl text-white" {...scriptProps("th")}>{th}</span>
+              <ToneGlyph tone={tone} size={18} color={TONES[tone].ink} />
+              <span className="text-xs font-semibold" style={{ color: TONES[tone].ink }}>{TONES[tone].name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <Foot>
+        {!last && <SideButton onClick={onDone}>Skip</SideButton>}
+        <MainButton onClick={() => (last ? onDone() : setN(n + 1))} data-primer-next>{last ? "Meet the first letter" : "Next"} <ChevronRight size={18} className="shrink-0" /></MainButton>
+      </Foot>
     </div>
   );
 }
@@ -7511,7 +7709,9 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
   const [more, setMore] = useState(false);
   const [tryPick, setTryPick] = useState(null);
   const [showPrimer, setShowPrimer] = useState(false);
+  const [ready, setReady] = useState(false); // off until the batch is set, or the last lesson shows for a moment
   useEffect(() => {
+    setReady(open);
     if (open) {
       setBatch(queue);
       setIdx(0);
@@ -7524,13 +7724,13 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
     setBeat("meet");
     setMore(false);
     setTryPick(null);
-    const it = open ? batch[idx] : null;
+    const it = open && ready ? batch[idx] : null;
     if (!it || quiz || showPrimer) return;
     const audio = getAudio();
     if (mode === "lo") audio.speakHumanVoice(it.ttsLo || it.ttsTh, it.lo);
     else audio.speakHumanVoice(it.ttsTh);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, idx, batch, showPrimer]);
+  }, [open, ready, idx, batch, showPrimer]);
   const tryOptions = useMemo(() => tryChoices(batch[idx], mode), [batch, idx, mode]);
   // A letter is tried by its look: hear the name, pick it from its lookalikes (ONB-6).
   const glyphTry = batch[idx]?.tier === "glyph";
@@ -7538,9 +7738,10 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
   useEffect(() => {
     if (quiz && !quiz.result) quizInput.current?.focus();
   }, [quiz]);
-  const items = open ? batch : [];
+  const items = open && ready ? batch : [];
   const item = items[idx];
   if (!open || !item) return null;
+  const allSteps = items.length * 3; // meet, try and quiz, once for each item
   const last = idx === items.length - 1;
 
   if (quiz) {
@@ -7563,39 +7764,39 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
       return setQuiz({ ...quiz, result: ok ? "ok" : "miss", misses: quiz.misses + (ok ? 0 : 1) });
     };
     return (
-      <Modal open={open} onClose={onClose} title={`Lesson quiz · ${done} / ${items.length}`} accent={TIER[qItem.tier].color} dismissible={false}>
-        <form onSubmit={check}>
-          <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400 transition-all" style={{ width: `${(done / items.length) * 100}%` }} /></div>
-          <div className="sk-hero mt-4 rounded-3xl p-8 text-center" style={tierSurface(qItem.tier)}>
-            <DualText th={qItem.th} lo={qItem.lo} mode={mode} font={font} stack={heroFit(qItem, mode).stack} className={`${heroFit(qItem, mode).size} leading-[1.35]`} />
+      <Modal open={open} onClose={onClose} title={`Lesson quiz · ${done} / ${items.length}`} accent={TIER[qItem.tier].color} dismissible={false} at={items.length * 2 + done + (quiz.result === "ok" ? 1 : 0)} of={allSteps} count={`${done} of ${items.length}`}>
+        <form id="sk-quiz" onSubmit={check} className="flex flex-1 flex-col" data-lesson-quiz>
+          <Stage>
+            <StageText item={qItem} mode={mode} font={font} small={!!quiz.result} />
+            {!quiz.result && <Ask htmlFor="lesson-quiz-input">{qItem.tier === "glyph" ? "Type its sound, or its name word" : "Type how it sounds, or what it means"}</Ask>}
+            {quiz.result && (
+              <Verdict ok={quiz.result === "ok"} title={quiz.result === "ok" ? "Got it" : "Not yet"}>
+                {quiz.result === "miss" && (() => { const why = diagnoseTyped(qItem, quiz.input, "reading", mode) || diagnoseTyped(qItem, quiz.input, "meaning", mode); return why ? <p className="sk-script"><ScriptRuns text={why} /></p> : null; })()}
+                <p>{mode === "lo" ? <b className="text-purple-200">{qItem.loRoman}</b> : <><b className="text-white">{R(qItem.thRoman)}</b>{mode !== "th" && <> · <span className="text-purple-200">{qItem.loRoman}</span></>}</>}<br /><Mixed text={qItem.meaning} /></p>
+                {quiz.result === "miss" && <p><ScriptRuns text={qItem.mnemonic} /></p>}
+                {quiz.result === "miss" && <p className="text-sm text-slate-400">It comes back at the end of this quiz.</p>}
+              </Verdict>
+            )}
+          </Stage>
+          <div className="shrink-0 pt-2" data-answers>
+            <input
+              id="lesson-quiz-input"
+              ref={quizInput}
+              placeholder={qItem.tier === "glyph" ? "e.g. k / chicken" : "e.g. maa / come"}
+              value={quiz.input}
+              onChange={(e) => { if (!quiz.result) setQuiz({ ...quiz, input: e.target.value }); }}
+              autoCapitalize="none"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              className={`h-16 w-full rounded-2xl border-2 bg-black/30 px-4 text-center text-xl font-semibold text-white outline-none ${quiz.result === "ok" ? "border-emerald-400 bg-emerald-500/20" : quiz.result === "miss" ? "border-rose-400 bg-rose-500/20" : "border-white/20 focus:border-amber-400"}`}
+            />
           </div>
-          <label htmlFor="lesson-quiz-input" className="mt-4 block text-center text-xs font-bold uppercase tracking-widest text-slate-400">{qItem.tier === "glyph" ? "Type the sound or the letter's name word" : "Type how it sounds (or what it means)"}</label>
-          <input
-            id="lesson-quiz-input"
-            ref={quizInput}
-            placeholder={qItem.tier === "glyph" ? "e.g. k / chicken" : "e.g. maa / come"}
-            value={quiz.input}
-            onChange={(e) => setQuiz({ ...quiz, input: e.target.value })}
-            readOnly={!!quiz.result}
-            autoCapitalize="none"
-            autoCorrect="off"
-            autoComplete="off"
-            spellCheck={false}
-            enterKeyHint="go"
-            className={`mt-2 w-full rounded-2xl border bg-black/30 px-4 py-3 text-center text-lg text-white outline-none ${quiz.result === "ok" ? "border-emerald-400 bg-emerald-500/20" : quiz.result === "miss" ? "border-rose-400 bg-rose-500/20" : "border-white/15 focus:border-amber-400"}`}
-          />
-          {quiz.result && (
-            <div className="mt-3 rounded-2xl bg-white/[0.04] p-3 text-sm">
-              <div className={`font-bold ${quiz.result === "ok" ? "text-emerald-300" : "text-rose-300"}`}>{quiz.result === "ok" ? "Got it" : "Not yet: it comes back at the end of this quiz"}</div>
-              <div className="mt-1 text-slate-200"><span className="text-slate-400">Reading:</span> {mode === "lo" ? <span className="text-purple-200">{qItem.loRoman}</span> : <>{R(qItem.thRoman)}{mode !== "th" && <> · <span className="text-purple-200">{qItem.loRoman}</span></>}</>} · <span className="text-slate-400">Meaning:</span> {qItem.meaning}</div>
-              {quiz.result === "miss" && (() => { const why = diagnoseTyped(qItem, quiz.input, "reading", mode) || diagnoseTyped(qItem, quiz.input, "meaning", mode); return why ? <p className="sk-script mt-1 text-rose-200"><ScriptRuns text={why} /></p> : null; })()}
-              {quiz.result === "miss" && <p className="mt-1 text-slate-400">{qItem.mnemonic}</p>}
-            </div>
-          )}
-          <div className="mt-4 flex gap-2">
-            <button type="button" onClick={() => setQuiz(null)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-300">Back to cards</button>
-            <button type="submit" className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">{quiz.result ? (quiz.line.length === 1 && quiz.result === "ok" ? "Add to reviews" : "Next") : "Check"}</button>
-          </div>
+          <Foot>
+            {!quiz.result && <SideButton onClick={() => setQuiz(null)}>Back to cards</SideButton>}
+            <MainButton type="submit" form="sk-quiz">{quiz.result ? (quiz.line.length === 1 && quiz.result === "ok" ? "Add to reviews" : "Next") : "Check"}</MainButton>
+          </Foot>
         </form>
       </Modal>
     );
@@ -7609,51 +7810,51 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
     );
   }
   const goNext = () => (last ? setQuiz({ line: shuffle(items.map((i) => i.id)), input: "", result: null, misses: 0 }) : setIdx(idx + 1));
+  const parts = item.tier === "glyph" && mode !== "lo" && [...item.th].length === 1 && /[ก-ฮ]/.test(item.th); // its loop, notch and tail, under More (V4)
   const extras = [item.loop && ["How to write it", item.loop, PenTool, COLORS.cyan], item.bridge && ["Mekong bridge", item.bridge, Languages, COLORS.purple], item.trap && ["Lookalike trap", item.trap, AlertTriangle, COLORS.rose]].filter(Boolean);
   return (
-    <Modal open={open} onClose={onClose} title={`Lesson ${idx + 1} / ${items.length} · ${beat === "meet" ? "meet it" : "try it"}`} accent={TIER[item.tier].color} dismissible={false}>
-      <div className="mb-3 flex gap-1" aria-hidden="true" data-lesson-beats>
-        {items.map((_, i) => (
-          <div key={i} className="flex flex-1 gap-0.5">
-            <span className={`h-1.5 flex-1 rounded-full ${i < idx || (i === idx) ? "bg-amber-400" : "bg-white/15"}`} />
-            <span className={`h-1.5 flex-1 rounded-full ${i < idx || (i === idx && beat === "try") ? "bg-amber-400" : "bg-white/15"}`} />
-          </div>
-        ))}
-      </div>
-      {idx === 0 && beat === "meet" && <p className="mb-3 text-center text-xs text-slate-400" data-lesson-load>These {items.length} add about {items.length * 4} short reviews over the next week.</p>}
+    <Modal open={open} onClose={onClose} title={`Lesson ${idx + 1} / ${items.length} · ${beat === "meet" ? "meet it" : "try it"}`} accent={TIER[item.tier].color} dismissible={false} at={idx * 2 + (beat === "try" ? (tryPick ? 2 : 1) : 0)} of={allSteps} count={`${idx + 1} of ${items.length}`}>
       {beat === "meet" ? (
-        <>
-          <ItemHero item={item} mode={mode} font={font} />
-          <LetterPicture item={item} mode={mode} />
-          <SignSpot item={item} mode={mode} />
-          <div className="mt-4 flex justify-center">
-            <AudioButtons ttsTh={item.ttsTh} ttsLo={item.ttsLo} loRaw={item.lo} tones={item.tone} mode={mode} />
-          </div>
-          {item.cls && item.tier === "glyph" && mode !== "lo" && item.toneSet !== "lo" && <div className="mt-4"><ClassRule item={item} font={font} /></div>}
-          {item.sign && <div className="mt-3"><SignFamilies item={item} other={signFoil(item, mode)} mode={mode} font={font} /></div>}
-          {ALWAYS_LIVE[item.id] && mode !== "lo" && (
-            <p data-always-live className="sk-script mt-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-2 text-sm text-slate-200">
-              <b className="text-white">Always live.</b> <ScriptRuns text={`${item.th} ends in ${ALWAYS_LIVE[item.id]}, so a syllable with it is never dead, and its length never changes the tone. Reviews won't ask long or short.`} font={font} />
-            </p>
-          )}
-          <div className="mt-4 space-y-3 text-sm">
-            <ExampleLines item={item} mode={mode} srs={srs} />
-            {!item.example && <InfoRow icon={Sparkles} label="Remember it" text={item.mnemonic} color={COLORS.gold} />}
-            {extras.length > 0 && (more
-              ? extras.map(([label, text, icon, color]) => <InfoRow key={label} icon={icon} label={label} text={text} color={color} />)
-              : <button type="button" onClick={() => setMore(true)} data-lesson-more className="w-full rounded-2xl border border-white/10 px-3 py-2 text-left text-xs text-slate-300 hover:bg-white/5">More: {extras.map((x) => x[0].toLowerCase()).join(", ")} <ChevronRight size={12} className="inline" /></button>)}
-          </div>
-          <div className="mt-5 flex items-center justify-between gap-2">
-            <button disabled={idx === 0} onClick={() => setIdx(idx - 1)} className="inline-flex min-h-12 items-center gap-1 rounded-2xl border border-white/10 px-4 text-sm text-slate-300 disabled:opacity-30">
-              <ChevronLeft size={16} /> Back
-            </button>
-            <button type="button" onClick={() => setBeat("try")} data-lesson-try className="inline-flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl bg-amber-500 px-4 font-bold text-black active:scale-[0.99]">
-              Try it <ChevronRight size={16} />
-            </button>
-          </div>
-        </>
+        <div className="flex flex-1 flex-col" data-lesson-meet={item.id} key={`${item.id}-meet`}>
+          <Stage>
+            {letterPicFor(item, mode) ? <LetterPicture item={item} mode={mode} hero /> : <StageText item={item} mode={mode} font={font} />}
+            <div className="mt-2 text-center">
+              <div className="text-2xl font-bold leading-snug text-white">{mode !== "lo" && R(item.thRoman)}{mode === "dual" && <span className="text-slate-400"> · </span>}{mode !== "th" && <span className="text-purple-200">{item.loRoman}</span>}</div>
+              <div className="mt-0.5 text-lg text-slate-300"><Mixed text={item.meaning} /></div>
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+                {/* Labelled, so Mid (a tone) and Middle (a class) don't read as one idea. A letter's tone is its name's (ONB-5, CPY-6). */}
+                {item.tone.map((t, i) => <ToneBadge key={i} tone={t} small prefix={item.tier === "glyph" ? "Name tone: " : item.tone.length > 1 ? `Tone ${i + 1}: ` : "Tone: "} />)}
+                {item.cls && <ClassBadge cls={item.cls} small prefix="Class: " />}
+              </div>
+              <div className="mt-3 flex justify-center"><AudioButtons ttsTh={item.ttsTh} ttsLo={item.ttsLo} loRaw={item.lo} tones={item.tone} mode={mode} /></div>
+            </div>
+            <div className="mt-4 space-y-3 text-[0.9375rem]">
+              {!item.example && <p className="rounded-2xl bg-white/[0.05] px-4 py-3 text-base leading-relaxed text-slate-200"><ScriptRuns text={item.mnemonic} font={font} /></p>}
+              {item.cls && item.tier === "glyph" && mode !== "lo" && item.toneSet !== "lo" && <ClassRule item={item} font={font} />}
+              <SignSpot item={item} mode={mode} />
+              {item.sign && <SignFamilies item={item} other={signFoil(item, mode)} mode={mode} font={font} />}
+              {ALWAYS_LIVE[item.id] && mode !== "lo" && (
+                <p data-always-live className="sk-script rounded-2xl bg-emerald-500/10 px-4 py-3 text-slate-200">
+                  <b className="text-white">Always live.</b> <ScriptRuns text={`${item.th} ends in ${ALWAYS_LIVE[item.id]}, so a syllable with it is never dead, and its length never changes the tone. Reviews won't ask long or short.`} font={font} />
+                </p>
+              )}
+              <ExampleLines item={item} mode={mode} srs={srs} />
+              {(extras.length > 0 || parts) && (more
+                ? <>
+                  {parts && <div className={`grid gap-2 ${mode === "dual" ? "grid-cols-2" : ""} justify-items-center rounded-2xl bg-white/[0.05] p-3`} data-anatomy>{(mode === "dual" ? ["th", "lo"] : [mode]).map((sc) => <GlyphAnatomy key={sc} g={item[sc]} script={sc} size={mode === "dual" ? 140 : 200} />)}</div>}
+                  {extras.map(([label, text, icon, color]) => <InfoRow key={label} icon={icon} label={label} text={text} color={color} />)}
+                </>
+                : <button type="button" onClick={() => setMore(true)} data-lesson-more className="min-h-11 w-full rounded-2xl border border-white/10 px-4 py-2.5 text-left text-sm text-slate-300 hover:bg-white/5">More: {[parts && "the letter's parts", ...extras.map((x) => x[0].toLowerCase())].filter(Boolean).join(", ")} <ChevronRight size={14} className="inline" /></button>)}
+              {idx === 0 && <p className="text-center text-sm text-slate-400" data-lesson-load>These {items.length} add about {items.length * 4} short reviews over the next week.</p>}
+            </div>
+          </Stage>
+          <Foot>
+            {idx > 0 && <SideButton onClick={() => setIdx(idx - 1)} aria-label="Back to the last item"><ChevronLeft size={20} /></SideButton>}
+            <MainButton onClick={() => setBeat("try")} data-lesson-try>Try it <ChevronRight size={18} className="shrink-0" /></MainButton>
+          </Foot>
+        </div>
       ) : (
-        <div data-lesson-try-beat={glyphTry ? "glyph" : "reading"}>
+        <div className="flex flex-1 flex-col" data-lesson-try-beat={glyphTry ? "glyph" : "reading"} key={`${item.id}-try`}>
           {glyphTry ? (() => {
             const say = () => { const a = getAudio(); if (mode === "lo") a.speakHumanVoice(item.ttsLo || item.ttsTh, item.lo); else a.speakHumanVoice(item.ttsTh); };
             const picked = tryPick && glyphOptions.find((o) => o.id === tryPick);
@@ -7661,76 +7862,76 @@ function LessonModal({ open, queue, mode, font, srs, onClose, onFinish, primer =
             const script = mode === "lo" ? "lo" : "th";
             return (
               <>
-                <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-5 text-center">
-                  <button type="button" onClick={say} aria-label="Hear the name again" className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cyan-400/15 text-cyan-200 hover:bg-cyan-400/25"><Volume2 size={22} /></button>
-                  <p className="mt-3 text-lg font-bold text-white" data-try-name>{glyphName(item, mode)}: which {/^[๐-๙໐-໙]$/.test(item.th || item.lo || "") ? "digit" : item.mark ? "mark" : item.sign ? "sign" : "letter"}?</p>
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-2">
+                <Stage>
+                  <button type="button" onClick={say} aria-label="Hear the name again" className={`mx-auto flex items-center justify-center rounded-full bg-amber-500 text-black transition-all active:scale-95 ${tryPick ? "h-14 w-14" : "h-24 w-24"}`}><Volume2 size={tryPick ? 24 : 38} /></button>
+                  <Ask data-try-name note={<IpaNote texts={[glyphName(item, mode)]} />}>{glyphName(item, mode)}: which {/^[๐-๙໐-໙]$/.test(item.th || item.lo || "") ? "digit" : item.mark ? "mark" : item.sign ? "sign" : "letter"}?</Ask>
+                  {tryPick && (
+                    <Verdict ok={tryPick === item.id} title={tryPick === item.id ? "Yes" : `That's ${picked?.name || "another one"}`} {...(tryPick === item.id ? {} : { "data-try-compare": "" })}>
+                      {tryPick !== item.id && (
+                        <div className="grid grid-cols-2 gap-2 text-center">
+                          {[[picked, "You picked", "text-rose-200"], [right, "This one", "text-emerald-200"]].map(([o, label, ink]) => o && (
+                            <div key={label}>
+                              <div className="text-sm font-semibold text-slate-300">{label}</div>
+                              <Glyph text={o.glyph} script={script} font={font} className="block text-6xl leading-[1.4] text-white" />
+                              <div className={`text-sm ${ink}`}>{o.name}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <p><b className="text-white">{mode === "lo" ? item.loRoman : R(item.thRoman)}</b> · <Mixed text={item.meaning} /></p>
+                      {tryPick !== item.id && item.trap && <p className="sk-script"><ScriptRuns text={item.trap} /></p>}
+                    </Verdict>
+                  )}
+                </Stage>
+                <div className="grid shrink-0 grid-cols-2 gap-2.5 pt-2" data-answers>
                   {glyphOptions.map((o) => {
                     const isRight = o.id === item.id;
                     const isPicked = tryPick === o.id;
-                    const state = !tryPick ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]" : isRight ? "border-emerald-400 bg-emerald-500/20" : isPicked ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
+                    const state = !tryPick ? "border-white/10 bg-white/[0.06] hover:bg-white/[0.08]" : isRight ? "border-emerald-400 bg-emerald-500/20" : isPicked ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
                     return (
-                      <button key={o.id} type="button" disabled={!!tryPick} data-try-opt={isRight ? "right" : "wrong"} aria-label={tryPick ? o.name : `Option ${o.glyph}`} onClick={() => { setTryPick(o.id); haptic(isRight ? "ok" : "miss"); }} className={`rounded-2xl border-2 px-2 py-3 text-center text-white transition ${state}`}>
-                        <Glyph text={o.glyph} script={script} font={font} className="block text-4xl leading-[1.4]" />
+                      <button key={o.id} type="button" disabled={!!tryPick} data-try-opt={isRight ? "right" : "wrong"} aria-label={tryPick ? o.name : `Option ${o.glyph}`} onClick={() => { setTryPick(o.id); haptic(isRight ? "ok" : "miss"); }} className={`relative min-h-[5.5rem] rounded-2xl border-2 px-2 py-2 text-center text-white transition active:scale-[0.985] ${state}`}>
+                        <ResultMark state={!tryPick ? null : isRight ? "right" : isPicked ? "wrong" : null} mine={isPicked} />
+                        <Glyph text={o.glyph} script={script} font={font} className="block text-5xl leading-[1.4]" />
                         {mode === "dual" && o.lo && <Glyph text={o.lo} script="lo" font={font} className="block text-sm text-purple-200" />}
                       </button>
                     );
                   })}
                 </div>
-                {tryPick && (
-                  tryPick === item.id ? (
-                    <p className="mt-3 text-center text-sm text-emerald-300">Yes. {mode === "lo" ? item.loRoman : R(item.thRoman)} · <Mixed text={item.meaning} /></p>
-                  ) : (
-                    <div className="mt-3 rounded-2xl bg-white/[0.04] p-3 text-sm" data-try-compare>
-                      <div className="grid grid-cols-2 gap-2 text-center">
-                        {[[picked, "You picked", "text-rose-200"], [right, "This one", "text-emerald-200"]].map(([o, label, ink]) => o && (
-                          <div key={label}>
-                            <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">{label}</div>
-                            <Glyph text={o.glyph} script={script} font={font} className="block text-5xl leading-[1.4] text-white" />
-                            <div className={`text-xs ${ink}`}>{o.name}</div>
-                          </div>
-                        ))}
-                      </div>
-                      {item.trap && <p className="sk-script mt-2 text-slate-300"><ScriptRuns text={item.trap} /></p>}
-                    </div>
-                  )
-                )}
-                <IpaNote texts={[glyphName(item, mode)]} />
               </>
             );
           })() : (
           <>
-          <div className="sk-hero rounded-3xl p-6 text-center" style={tierSurface(item.tier)}>
-            <DualText th={item.th} lo={item.lo} mode={mode} font={font} stack={heroFit(item, mode).stack} className={`${heroFit(item, mode).size} leading-[1.35]`} />
-          </div>
-          <p className="mt-4 text-center text-xs font-bold uppercase tracking-widest text-slate-400">How does it sound?</p>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {tryOptions.map((o) => {
-              const right = o.id === item.id;
-              const picked = tryPick === o.id;
-              const state = !tryPick ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]" : right ? "border-emerald-400 bg-emerald-500/20" : picked ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
-              return (
-                <button key={o.id} type="button" disabled={!!tryPick} data-try-opt={right ? "right" : "wrong"} onClick={() => { setTryPick(o.id); haptic(right ? "ok" : "miss"); }} className={`rounded-2xl border-2 px-2 py-3 text-center text-sm font-semibold text-white transition ${state}`}>
-                  {o.label}
-                </button>
-              );
-            })}
-          </div>
-          {tryPick && (
-            <p className={`mt-3 text-center text-sm ${tryPick === item.id ? "text-emerald-300" : "text-rose-200"}`}>
-              {tryPick === item.id ? "Yes. " : `Not quite: that one is "${tryOptions.find((o) => o.id === tryPick)?.meaning}". `}
-              {mode === "lo" ? item.loRoman : R(item.thRoman)} · <Mixed text={item.meaning} />
-            </p>
-          )}
+            <Stage>
+              <StageText item={item} mode={mode} font={font} small={!!tryPick} />
+              {!tryPick && <Ask>How does it sound?</Ask>}
+              {tryPick && (
+                <Verdict ok={tryPick === item.id} title={tryPick === item.id ? "Yes" : "Not quite"}>
+                  {tryPick !== item.id && <p>That one is "{tryOptions.find((o) => o.id === tryPick)?.meaning}".</p>}
+                  <p><b className="text-white">{mode === "lo" ? item.loRoman : R(item.thRoman)}</b> · <Mixed text={item.meaning} /></p>
+                </Verdict>
+              )}
+            </Stage>
+            <div className="grid shrink-0 grid-cols-2 gap-2.5 pt-2" data-answers>
+              {tryOptions.map((o) => {
+                const right = o.id === item.id;
+                const picked = tryPick === o.id;
+                const state = !tryPick ? "border-white/10 bg-white/[0.06] hover:bg-white/[0.08]" : right ? "border-emerald-400 bg-emerald-500/20" : picked ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
+                return (
+                  <button key={o.id} type="button" disabled={!!tryPick} data-try-opt={right ? "right" : "wrong"} onClick={() => { setTryPick(o.id); haptic(right ? "ok" : "miss"); }} className={`relative min-h-[5.5rem] rounded-2xl border-2 px-2 py-3 text-center text-lg font-semibold text-white transition active:scale-[0.985] ${state}`}>
+                    <ResultMark state={!tryPick ? null : right ? "right" : picked ? "wrong" : null} mine={picked} />
+                    {o.label}
+                  </button>
+                );
+              })}
+            </div>
           </>
           )}
-          <div className="mt-5 flex items-center justify-between gap-2">
-            <button type="button" onClick={() => { setBeat("meet"); setTryPick(null); }} className="inline-flex min-h-12 items-center gap-1 rounded-2xl border border-white/10 px-4 text-sm text-slate-300"><ChevronLeft size={16} /> See it again</button>
-            <button type="button" disabled={!tryPick} onClick={goNext} data-lesson-next className="inline-flex min-h-12 flex-1 items-center justify-center gap-1 rounded-2xl bg-amber-500 px-4 font-bold text-black active:scale-[0.99] disabled:opacity-40">
-              {last ? <><Check size={16} /> Quiz me</> : <>Next item <ChevronRight size={16} /></>}
-            </button>
-          </div>
+          <Foot>
+            <SideButton onClick={() => { setBeat("meet"); setTryPick(null); }}>See it again</SideButton>
+            <MainButton disabled={!tryPick} onClick={goNext} data-lesson-next>
+              {!tryPick ? "Pick one" : last ? <><Check size={18} className="shrink-0" /> Quiz me</> : <>Next item <ChevronRight size={18} className="shrink-0" /></>}
+            </MainButton>
+          </Foot>
         </div>
       )}
     </Modal>
@@ -7903,11 +8104,11 @@ function gradeDeck(d = {}, id, ok, { counter = "__new", now = Date.now() } = {})
   return { ...d, [id]: next, ...(!cur ? { [counter]: { day, n: n + 1 } } : {}) };
 }
 /** The end of a deck session, the same for every deck. */
-function DoneForNow({ title, onClose, accent = "bg-amber-500" }) {
+function DoneForNow({ title, onClose }) {
   return (
-    <Modal open onClose={onClose} title={title} dismissible={false}>
-      <div className="py-6 text-center"><Check className="mx-auto text-emerald-300" size={28} /><p className="mt-2 text-white">Done for now.</p></div>
-      <FinishButton onClick={onClose} className={`w-full rounded-2xl ${accent} py-3 font-bold text-black`}>Close</FinishButton>
+    <Modal open onClose={onClose} title={title} dismissible={false} over>
+      <Stage className="text-center"><Check className="mx-auto text-emerald-300" size={44} /><p className="mt-3 text-2xl font-bold text-white">Done for now</p></Stage>
+      <FinishButton onClick={onClose}>Close</FinishButton>
     </Modal>
   );
 }
@@ -7952,34 +8153,32 @@ function SentenceSession({ open, onClose, cards, queue, deck, setDeck, mode, log
   };
   const next = () => { setPick(null); setIdx(idx + 1); };
   return (
-    <Modal open={open} onClose={onClose} title={`Sentence deck · ${idx + 1} / ${line.length}`} dismissible={false}>
-      <div className="text-center text-[0.6875rem] font-bold uppercase tracking-widest text-slate-400">{dir === "listen" ? "Listen: what does it mean?" : dir === "cloze" ? "Fill the gap" : "What does it mean?"}</div>
-      <div className="mt-3 rounded-3xl bg-white/[0.04] p-5 text-center">
+    <Modal open={open} onClose={onClose} title={`Sentence deck · ${idx + 1} / ${line.length}`} dismissible={false} at={idx + (pick ? 1 : 0)} of={line.length} count={`${idx + 1} of ${line.length}`}>
+      <Stage className="text-center">
         {dir === "listen" && !pick ? (
-          <button onClick={() => say(card)} className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-amber-500/20 text-amber-200"><Volume2 size={32} /></button>
+          <button type="button" onClick={() => say(card)} aria-label="Play again" className="mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-amber-500 text-black active:scale-95"><Volume2 size={44} /></button>
         ) : (
-          <div className={`${[...card.text].length > 14 ? "text-2xl" : "text-4xl"} leading-[1.7] text-white`} lang={card.script} style={{ fontFamily: fontFam }}>{pick ? card.text : q.kind === "cloze" ? q.prompt : card.text}</div>
+          <button type="button" onClick={() => say(card)} aria-label={`Play: ${pick ? card.text : ""}`} disabled={q.kind === "cloze" && !pick} className={`block w-full ${[...card.text].length > 24 ? "text-3xl" : [...card.text].length > 14 ? "text-4xl" : "text-5xl"} leading-[1.7] text-white`} lang={card.script} style={{ fontFamily: fontFam }}>{pick ? card.text : q.kind === "cloze" ? q.prompt : card.text}</button>
         )}
-        {(pick || q.kind === "cloze") && <div className="mt-1 text-sm text-slate-300">{card.en}</div>}
-        {!pick && dir !== "listen" && <button onClick={() => say(card)} className="mt-2 text-xs text-slate-400 underline">Play</button>}
-      </div>
-      <div className="mt-4 grid gap-2">
+        {(pick || q.kind === "cloze") && <div className="mt-1 text-lg text-slate-300">{card.en}</div>}
+        {!pick && <Ask note={dir === "listen" ? "Tap to hear it again" : dir === "cloze" ? null : "Tap the line to hear it"}>{dir === "cloze" ? "Fill the gap" : "What does it mean?"}</Ask>}
+      </Stage>
+      <div className={`grid shrink-0 gap-2.5 pt-2 ${q.kind === "cloze" ? "grid-cols-2" : ""}`} data-answers>
         {q.opts.map((o) => {
           const right = pick && o === q.answer;
           const wrong = pick === o && o !== q.answer;
           return (
-            <button key={o} onClick={() => choose(o)} className={`rounded-2xl border px-4 py-3 text-left transition ${right ? "border-emerald-400 bg-emerald-500/20" : wrong ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04]"}`}>
-              <span className={q.kind === "cloze" ? "text-2xl text-white" : "text-sm text-white"} style={q.kind === "cloze" ? { fontFamily: fontFam } : undefined}>{o}</span>
+            <button key={o} type="button" onClick={() => choose(o)} className={`relative min-h-14 rounded-2xl border-2 px-4 py-2.5 transition active:scale-[0.985] ${q.kind === "cloze" ? "text-center" : "text-left"} ${right ? "border-emerald-400 bg-emerald-500/20" : wrong ? "border-rose-400 bg-rose-500/20" : `border-white/10 bg-white/[0.06] ${pick ? "opacity-50" : ""}`}`}>
+              <ResultMark state={right ? "right" : wrong ? "wrong" : null} mine={pick === o} />
+              <span className={q.kind === "cloze" ? "text-3xl leading-[1.5] text-white" : "text-base text-white"} style={q.kind === "cloze" ? { fontFamily: fontFam } : undefined}>{o}</span>
             </button>
           );
         })}
       </div>
-      {pick && (
-        <div className="mt-4 flex gap-2">
-          <button onClick={() => say(card)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-200"><Volume2 size={16} /></button>
-          <button onClick={next} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">{idx === line.length - 1 ? "Finish" : "Next"}</button>
-        </div>
-      )}
+      <Foot>
+        {pick && <SideButton onClick={() => say(card)} aria-label="Play the line"><Volume2 size={20} /></SideButton>}
+        <MainButton disabled={!pick} onClick={next}>{!pick ? "Pick one" : idx === line.length - 1 ? "Finish" : "Next"}</MainButton>
+      </Foot>
     </Modal>
   );
 }
@@ -8293,7 +8492,7 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity, stageOf = 
   const say = (t) => getAudio().speakHumanVoice(t);
   if (!card) {
     return (
-      <DoneForNow title="Thai patterns" onClose={onClose} accent="bg-sky-400" />
+      <DoneForNow title="Thai patterns" onClose={onClose} />
     );
   }
   const p = card.pattern;
@@ -8305,24 +8504,27 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity, stageOf = 
   );
   if (!deck[card.id] && !learned.has(card.id)) {
     return (
-      <Modal open onClose={onClose} title={`New pattern · ${idx + 1} / ${line.length}`} dismissible={false}>
-        <div data-pattern-intro>
-          <div className="text-3xl text-white" lang="th" style={{ fontFamily: fam }}>{p.name}</div>
-          <p className="mt-2 text-sm text-slate-300">{p.note}</p>
-          <div className="mt-4 space-y-2">
-            {p.ex.map((e) => (
-              <div key={e.text} className="flex w-full items-center gap-3 rounded-2xl border border-white/5 bg-white/[0.03] p-3 text-left">
-                <button type="button" onClick={() => say(e.tts)} aria-label="Play" className="shrink-0 text-sky-300"><Volume2 size={16} /></button>
-                <div className="min-w-0">
-                  <PatternLine e={e} stageOf={stageOf} fam={fam} onWord={(w) => { setLook(w); say(w); }} look={look} />
-                  <div className="text-xs text-slate-400">{e.en}</div>
+      <Modal open onClose={onClose} title={`New pattern · ${idx + 1} / ${line.length}`} dismissible={false} at={idx} of={line.length}>
+        <div data-pattern-intro className="flex flex-1 flex-col">
+          <Stage>
+            <div className="text-base font-semibold text-sky-300">New pattern</div>
+            <div className="text-5xl leading-[1.6] text-white" lang="th" style={{ fontFamily: fam }}>{p.name}</div>
+            <p className="mt-1 text-lg leading-relaxed text-slate-200">{p.note}</p>
+            <div className="mt-4 space-y-2.5">
+              {p.ex.map((e) => (
+                <div key={e.text} className="flex w-full items-center gap-2 rounded-2xl bg-white/[0.05] p-2 text-left">
+                  <button type="button" onClick={() => say(e.tts)} aria-label="Play" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sky-300"><Volume2 size={20} /></button>
+                  <div className="min-w-0">
+                    <PatternLine e={e} stageOf={stageOf} fam={fam} onWord={(w) => { setLook(w); say(w); }} look={look} />
+                    <div className="text-sm text-slate-400">{e.en}</div>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-          {glossBox}
-          <p className="mt-2 text-[0.6875rem] text-slate-500">Tap a word for its reading and meaning.{stageOf ? " Grey words aren't in your lessons yet." : ""}</p>
-          <button onClick={() => { setLook(null); setLearned(new Set([...learned, card.id])); }} className="mt-4 w-full rounded-2xl bg-sky-400 py-3 font-bold text-black">Try it</button>
+              ))}
+            </div>
+            {glossBox}
+            <p className="mt-2 text-sm text-slate-400">Tap a word for its reading and meaning.{stageOf ? " Grey words aren't in your lessons yet." : ""}</p>
+          </Stage>
+          <Foot><MainButton onClick={() => { setLook(null); setLearned(new Set([...learned, card.id])); }}>Try it</MainButton></Foot>
         </div>
       </Modal>
     );
@@ -8337,65 +8539,65 @@ function PatternSession({ onClose, queue, deck, setDeck, logActivity, stageOf = 
   const choose = (o) => { if (pick) return; setPick(o); grade(o === q.answer); };
   const checkBuild = () => { if (pick) return; const ok = buildMatches(built.map((t) => t.w), q); setPick(ok ? "right" : "wrong"); grade(ok); };
   const nextCard = () => { setPick(null); setBuilt([]); setLook(null); setIdx(idx + 1); };
-  const header = { fill: `Fill the gap · ${q.label}`, which: "Same words, different meaning", reply: "Pick the reply", build: "Build the line" }[q.kind];
   const right = pick && (q.kind === "build" ? pick === "right" : pick === q.answer);
   const thaiOpts = q.kind === "fill" || q.kind === "reply" || (q.kind === "which" && q.flip);
   return (
-    <Modal open onClose={onClose} title={`Thai patterns · ${idx + 1} / ${line.length}`} dismissible={false}>
-      <div className="text-center text-[0.6875rem] font-bold uppercase tracking-widest text-slate-400" data-pattern-kind={q.kind}>{header}</div>
-      <div className="mt-3 rounded-3xl bg-white/[0.04] p-5 text-center">
-        {q.kind === "fill" && <><div className="text-3xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{pick ? q.text : q.prompt}</div><div className="mt-1 text-sm text-slate-300">{q.en}</div></>}
-        {q.kind === "which" && (q.flip
-          ? <><div className="text-lg text-white">{q.en}</div><div className="mt-1 text-xs text-slate-400">Which line says this?</div></>
-          : <><button type="button" onClick={() => say(q.tts)} className="text-3xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{q.text}</button><div className="mt-1 text-xs text-slate-400">What does it mean? Look at the small words.</div></>)}
-        {q.kind === "reply" && <><button type="button" onClick={() => say(q.tts)} className="text-3xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{q.text}</button><div className="mt-1 text-sm text-slate-300">{q.en}</div><div className="mt-1 text-xs text-slate-400">Answer yes in Thai.</div></>}
-        {q.kind === "build" && (
-          <>
-            <div className="text-lg text-white">{q.en}</div>
-            <div className="mt-3 flex min-h-[56px] flex-wrap items-center justify-center gap-1 rounded-2xl border border-dashed border-white/15 p-2" data-pattern-built>
-              {built.map((t) => <button key={t.k} type="button" disabled={!!pick} onClick={() => setBuilt(built.filter((x) => x.k !== t.k))} className="rounded-xl bg-sky-400/20 px-3 py-1 text-2xl text-white" lang="th" style={{ fontFamily: fam }}>{t.w}</button>)}
-              {!built.length && <span className="text-xs text-slate-500">Tap the words in order. One word doesn't belong.</span>}
-            </div>
-            {pick && <div className="mt-2 text-2xl text-emerald-200" lang="th" style={{ fontFamily: fam }}>{q.words.join(" ")}</div>}
-          </>
+    <Modal open onClose={onClose} title={`Thai patterns · ${idx + 1} / ${line.length}`} dismissible={false} at={idx + (pick ? 1 : 0)} of={line.length} count={`${idx + 1} of ${line.length}`}>
+      <Stage className="text-center">
+        <div data-pattern-kind={q.kind}>
+          {q.kind === "fill" && <><div className="text-4xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{pick ? q.text : q.prompt}</div><div className="mt-1 text-lg text-slate-300">{q.en}</div></>}
+          {q.kind === "which" && (q.flip
+            ? <div className="text-2xl font-semibold leading-snug text-white">{q.en}</div>
+            : <button type="button" onClick={() => say(q.tts)} className="text-4xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{q.text}</button>)}
+          {q.kind === "reply" && <><button type="button" onClick={() => say(q.tts)} className="text-4xl leading-[1.7] text-white" lang="th" style={{ fontFamily: fam }}>{q.text}</button><div className="mt-1 text-lg text-slate-300">{q.en}</div></>}
+          {q.kind === "build" && (
+            <>
+              <div className="text-2xl font-semibold leading-snug text-white">{q.en}</div>
+              <div className="mt-3 flex min-h-[4.5rem] flex-wrap items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-white/15 p-2" data-pattern-built>
+                {built.map((t) => <button key={t.k} type="button" disabled={!!pick} onClick={() => setBuilt(built.filter((x) => x.k !== t.k))} className="min-h-11 rounded-xl bg-sky-400/20 px-3 py-1 text-3xl text-white" lang="th" style={{ fontFamily: fam }}>{t.w}</button>)}
+                {!built.length && <span className="text-base text-slate-400">Tap the words in order. One doesn't belong.</span>}
+              </div>
+              {pick && <div className="mt-2 text-3xl leading-[1.6] text-emerald-200" lang="th" style={{ fontFamily: fam }}>{q.words.join(" ")}</div>}
+            </>
+          )}
+        </div>
+        {!pick && <Ask note={q.kind === "which" ? "Look at the small words" : q.kind === "fill" ? q.label : null}>{q.kind === "fill" ? "Fill the gap" : q.kind === "which" ? (q.flip ? "Which line says this?" : "What does it mean?") : q.kind === "reply" ? "Answer yes in Thai" : "Build the line"}</Ask>}
+        {pick && (
+          <Verdict ok={!!right} title={right ? "Right" : "Not quite"} data-pattern-result={right ? "right" : "wrong"}>
+            <p><span className="text-xl text-white" lang="th" style={{ fontFamily: fam }}>{p.name}</span>{q.kind === "reply" ? ` · ${PATTERN_REPLY_NOTE}` : !right ? ` · ${p.note}` : ""}</p>
+            <PatternLine e={q} stageOf={stageOf} fam={fam} onWord={(w) => { setLook(w); say(w); }} look={look} />
+            {glossBox}
+          </Verdict>
+        )}
+      </Stage>
+      <div className="shrink-0 pt-2" data-answers>
+        {q.kind === "build" ? (
+          <div className="flex flex-wrap justify-center gap-2.5">
+            {q.tiles.map((t) => <button key={t.k} type="button" data-pattern-tile={t.w} disabled={!!pick || built.some((x) => x.k === t.k)} onClick={() => setBuilt([...built, t])} className="min-h-14 rounded-2xl border-2 border-white/10 bg-white/[0.06] px-4 py-1.5 text-3xl text-white transition active:scale-[0.985] disabled:opacity-25" lang="th" style={{ fontFamily: fam }}>{t.w}</button>)}
+          </div>
+        ) : (
+          <div className={`grid gap-2.5 ${thaiOpts && q.kind !== "which" ? "grid-cols-2" : "grid-cols-1"}`}>
+            {q.opts.map((o) => {
+              const r = pick && o === q.answer;
+              const wrong = pick === o && o !== q.answer;
+              const sib = q.kind === "which" && pick ? q.lines.find((l) => (q.flip ? l.text : l.en) === o) : null;
+              return (
+                <button key={o} type="button" data-pattern-opt={o === q.answer ? "right" : "wrong"} onClick={() => choose(o)} className={`relative min-h-14 rounded-2xl border-2 px-4 py-2.5 text-white transition active:scale-[0.985] ${thaiOpts ? "text-center text-2xl leading-[1.5]" : "text-left text-base"} ${r ? "border-emerald-400 bg-emerald-500/20" : wrong ? "border-rose-400 bg-rose-500/20" : `border-white/10 bg-white/[0.06] ${pick ? "opacity-50" : ""}`}`} style={thaiOpts ? { fontFamily: fam } : undefined}>
+                  <ResultMark state={r ? "right" : wrong ? "wrong" : null} mine={pick === o} />
+                  {o}
+                  {sib && <span className="mt-0.5 block text-sm text-slate-300" style={{ fontFamily: UI_FONT }}>{q.flip ? sib.en : <span className="text-lg" lang="th" style={{ fontFamily: fam }}>{sib.text}</span>}</span>}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
-      {q.kind === "build" ? (
-        <>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            {q.tiles.map((t) => <button key={t.k} type="button" data-pattern-tile={t.w} disabled={!!pick || built.some((x) => x.k === t.k)} onClick={() => setBuilt([...built, t])} className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-2 text-2xl text-white disabled:opacity-25" lang="th" style={{ fontFamily: fam }}>{t.w}</button>)}
-          </div>
-          {!pick && <button type="button" disabled={built.length !== q.words.length} onClick={checkBuild} data-pattern-check className="mt-4 w-full rounded-2xl bg-sky-400 py-3 font-bold text-black disabled:bg-white/10 disabled:text-slate-400">Check</button>}
-        </>
-      ) : (
-        <div className={`mt-4 grid gap-2 ${thaiOpts && q.kind !== "which" ? "grid-cols-2" : "grid-cols-1"}`}>
-          {q.opts.map((o) => {
-            const r = pick && o === q.answer;
-            const wrong = pick === o && o !== q.answer;
-            const sib = q.kind === "which" && pick ? q.lines.find((l) => (q.flip ? l.text : l.en) === o) : null;
-            return (
-              <button key={o} data-pattern-opt={o === q.answer ? "right" : "wrong"} onClick={() => choose(o)} className={`rounded-2xl border px-4 py-3 text-white transition ${thaiOpts ? "text-2xl" : "text-left text-sm"} ${r ? "border-emerald-400 bg-emerald-500/20" : wrong ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04]"}`} style={thaiOpts ? { fontFamily: fam } : undefined}>
-                {o}
-                {sib && <span className="mt-0.5 block text-xs text-slate-400" style={{ fontFamily: UI_FONT }}>{q.flip ? sib.en : <span className="text-base" lang="th" style={{ fontFamily: fam }}>{sib.text}</span>}</span>}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {pick && (
-        <>
-          <p className="mt-3 text-sm text-slate-300" data-pattern-result={right ? "right" : "wrong"}>
-            <span className="text-white" lang="th" style={{ fontFamily: fam }}>{p.name}</span>
-            {q.kind === "reply" ? ` · ${PATTERN_REPLY_NOTE}` : !right ? ` · ${p.note}` : ""}
-          </p>
-          <div className="mt-2"><PatternLine e={q} stageOf={stageOf} fam={fam} onWord={(w) => { setLook(w); say(w); }} look={look} /></div>
-          {glossBox}
-          <div className="mt-4 flex gap-2">
-            <button onClick={() => say(q.tts)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-200"><Volume2 size={16} /></button>
-            <button onClick={nextCard} className="flex-1 rounded-2xl bg-sky-400 py-3 font-bold text-black">{idx === line.length - 1 ? "Finish" : "Next"}</button>
-          </div>
-        </>
-      )}
+      <Foot>
+        {pick && <SideButton onClick={() => say(q.tts)} aria-label="Play the line"><Volume2 size={20} /></SideButton>}
+        {pick ? <MainButton onClick={nextCard}>{idx === line.length - 1 ? "Finish" : "Next"}</MainButton>
+          : q.kind === "build" ? <MainButton disabled={built.length !== q.words.length} onClick={checkBuild} data-pattern-check>Check</MainButton>
+            : <MainButton disabled>Pick one</MainButton>}
+      </Foot>
     </Modal>
   );
 }
@@ -8652,9 +8854,9 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity, s
   if (!open) return null;
   if (!card) {
     return (
-      <Modal open={open} onClose={onClose} title="Production track" dismissible={false}>
-        <div className="py-6 text-center"><Check className="mx-auto text-emerald-300" size={28} /><p className="mt-2 text-white">Done for today.</p></div>
-        <FinishButton onClick={onClose} className="w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Close</FinishButton>
+      <Modal open={open} onClose={onClose} title="Build and say" dismissible={false} over>
+        <Stage className="text-center"><Check className="mx-auto text-emerald-300" size={44} /><p className="mt-3 text-2xl font-bold text-white">Done for today</p></Stage>
+        <FinishButton onClick={onClose}>Close</FinishButton>
       </Modal>
     );
   }
@@ -8708,107 +8910,95 @@ function ProductionSession({ open, onClose, queue, deck, setDeck, logActivity, s
   };
   const next = () => { getAudio().cancelSpeech(); mic.stop(); setIdx(idx + 1); };
   const slip = result && dir === "type" && !result.ok && result.answer ? prodSlip(result.answer, card.word, card.script) : null;
-  const btn = "rounded-xl border border-white/15 px-3 py-1.5 text-xs font-semibold text-slate-100";
+  const thai = { fontFamily: fontFam };
+  const last = idx === line.length - 1;
   return (
-    <Modal open={open} onClose={onClose} title={`Production · ${idx + 1} / ${line.length}`} dismissible={false}>
-      <div className="text-center text-[0.6875rem] font-bold uppercase tracking-widest text-slate-400" data-prod-dir={dir}>
-        {dir === "type" ? <><Keyboard size={12} className="mr-1 inline" />Build the word</> : <><Mic size={12} className="mr-1 inline" />Say it out loud</>}
-        {card.retry && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5 text-[0.625rem] normal-case tracking-normal text-slate-300" data-prod-retry>One more try · not counted</span>}
-      </div>
-      <div className="mt-3 rounded-3xl bg-white/[0.04] p-5 text-center">
-        <div className="text-2xl font-bold text-white" data-prod-meaning>{card.meaning}</div>
-        {(hint || result || revealed) && <div className="mt-1 text-sm text-slate-300">{reading}</div>}
+    <Modal open={open} onClose={onClose} title={`Build and say · ${idx + 1} / ${line.length}`} dismissible={false} at={idx + (result ? 1 : 0)} of={line.length} count={`${idx + 1} of ${line.length}`}>
+      <Stage className="text-center" data-prod-dir={dir}>
+        <div className="text-4xl font-bold leading-tight text-white" data-prod-meaning>{card.meaning}</div>
+        {(hint || result || revealed) && <div className="mt-1 text-xl text-slate-300">{reading}</div>}
+        {!result && !revealed && <Ask note={card.retry ? <span data-prod-retry>One more try, not counted</span> : null}>{dir === "type" ? `Build the word in ${card.script === "lo" ? "Lao" : "Thai"} letters` : `Say it out loud in ${card.script === "lo" ? "Lao" : "Thai"}`}</Ask>}
+        {dir === "type" && !result && !typing && (
+          <div className="mt-4 min-h-[4.5rem] rounded-2xl border-2 border-dashed border-white/15 px-3 py-2 text-5xl leading-[1.4] text-white" lang={card.script} style={thai} data-prod-built>
+            {built || <span className="text-base leading-[3] text-slate-400" style={{ fontFamily: UI_FONT }}>Tap the letters in order</span>}
+          </div>
+        )}
+        {(result || revealed) && <div className="mt-2 text-6xl leading-[1.5] text-white" lang={card.script} style={thai} data-prod-answer>{card.word}</div>}
+        {dir === "say" && !result && !revealed && (
+          <p className="mx-auto mt-3 max-w-sm text-base text-slate-400">{micErr ? <span className="text-amber-200">{micErr}</span> : take ? "Recorded. Show the word to compare." : `Record yourself if you like, so you can compare${card.tones ? " and the app can check your pitch" : ""}.`}</p>
+        )}
+        {dir === "say" && !result && revealed && (
+          <>
+            <div className="mt-3 flex flex-wrap justify-center gap-2" data-prod-ab>
+              <PlayPill onClick={() => say(card)}><Volume2 size={15} />Model</PlayPill>
+              {take && <PlayPill onClick={() => getAudio().playOwn(take)}>You</PlayPill>}
+              {take && <PlayPill className="border-amber-400/50 text-amber-200" onClick={async () => { const a = getAudio(); if (await say(card)) await a.playOwn(take, 350); }}>Model, then you</PlayPill>}
+            </div>
+            <ProdPitch pitch={pitch} />
+            <Ask note="Right if the word and its tone were there, even if the sounds were rough">How did you do?</Ask>
+          </>
+        )}
+        {result && (
+          <Verdict ok={result.ok} title={result.ok ? (result.g === 2 ? "Right, with help" : "Right") : "Not yet"}>
+            {!result.ok && <p>{card.retry ? "It comes back in your reviews." : "You get one more try at the end."}</p>}
+            {dir === "type" && !result.ok && <p>You built <span className="text-xl text-white" lang={card.script} style={thai}>{result.answer || "nothing"}</span></p>}
+            {slip && <p className="text-amber-200" data-prod-slip={slip.kind}><span className="text-xl" lang={card.script} style={thai}>{tileFace(slip.used)}</span> for <span className="text-xl" lang={card.script} style={thai}>{tileFace(slip.want)}</span>: {PROD_SLIP_TEXT[slip.kind]}.</p>}
+            {dir === "say" && result.g <= 2 && (
+              <div className="space-y-2" data-prod-again>
+                <p>Say it again while the model is fresh. This take is practice: it changes nothing.</p>
+                <div className="flex flex-wrap gap-2">
+                  <PlayPill disabled={rec} onClick={() => { setAgain(true); startRec(true); }} className="disabled:opacity-50"><Mic size={15} />{rec ? "Listening…" : again ? "Say it once more" : "Say it again"}</PlayPill>
+                  {rec && <PlayPill onClick={() => mic.stop()}>Stop</PlayPill>}
+                </div>
+                {again && <ProdPitch pitch={pitch} />}
+              </div>
+            )}
+          </Verdict>
+        )}
+      </Stage>
+      <div className="shrink-0 pt-2" data-answers>
         {dir === "type" && !result && (
-          <div className="mt-4 min-h-[3.5rem] rounded-2xl border border-dashed border-white/15 px-3 py-2 text-4xl leading-[1.6] text-white" lang={card.script} style={{ fontFamily: fontFam }} data-prod-built>
-            {typing ? <span className="text-slate-400 text-base">Type below</span> : built || <span className="text-base text-slate-500">Tap the letters in order</span>}
+          <>
+            {!typing ? (
+              <div className="flex flex-wrap justify-center gap-2" data-prod-tiles>
+                {tiles.map((t) => (
+                  <button key={t.key} type="button" disabled={picked.includes(t.key)} onClick={() => setPicked((p) => [...p, t.key])} className="h-14 min-w-[3.5rem] rounded-2xl border-2 border-white/10 bg-white/[0.06] px-2 text-3xl text-white transition active:scale-95 disabled:opacity-25" style={thai}>{tileFace(t.ch)}</button>
+                ))}
+              </div>
+            ) : (
+              <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && check()} lang={card.script} autoComplete="off" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" spellCheck={false}
+                className="h-16 w-full rounded-2xl border-2 border-white/20 bg-black/30 px-3 text-center text-3xl text-white outline-none focus:border-amber-400" style={thai} placeholder={card.script === "lo" ? "ພິມ…" : "พิมพ์…"} />
+            )}
+            <div className="mt-2.5 flex flex-wrap justify-center gap-2">
+              {!typing && <PlayPill onClick={() => setPicked((p) => p.slice(0, -1))} disabled={!picked.length} className="disabled:opacity-40"><Eraser size={15} />Undo</PlayPill>}
+              <PlayPill onClick={() => { setTyping(!typing); setPicked([]); setTyped(""); }}>{typing ? "Use tiles" : "My keyboard"}</PlayPill>
+              {!hint && <PlayPill onClick={() => setHint(true)}>Hint</PlayPill>}
+              <PlayPill onClick={() => { say(card); grade(1, { answer: "" }); }}>I don't know</PlayPill>
+            </div>
+          </>
+        )}
+        {dir === "say" && !result && !revealed && (
+          <div className="flex justify-center gap-2">
+            {rec ? <PlayPill onClick={() => mic.stop()} className="border-rose-400 bg-rose-500/25" data-prod-rec="on"><Mic size={15} />Stop</PlayPill>
+              : <PlayPill onClick={() => startRec()} data-prod-rec="off"><Mic size={15} />{take ? "Record again" : "Record"}</PlayPill>}
+            {!hint && <PlayPill onClick={() => setHint(true)}>Hint</PlayPill>}
           </div>
         )}
-        {(result || revealed) && (
-          <div className="mt-3">
-            <div className="text-5xl leading-[1.6] text-white" lang={card.script} style={{ fontFamily: fontFam }} data-prod-answer>{card.word}</div>
-            {result && dir === "type" && !result.ok && <div className="mt-1 text-sm text-rose-300">You built <span lang={card.script} style={{ fontFamily: fontFam }}>{result.answer || "nothing"}</span></div>}
-            {slip && <div className="mt-1 text-sm text-amber-200" data-prod-slip={slip.kind}><span lang={card.script} style={{ fontFamily: fontFam }}>{tileFace(slip.used)}</span> for <span lang={card.script} style={{ fontFamily: fontFam }}>{tileFace(slip.want)}</span>: {PROD_SLIP_TEXT[slip.kind]}.</div>}
+        {dir === "say" && !result && revealed && (
+          <div className="grid grid-cols-3 gap-2.5" data-prod-grades>
+            <button type="button" onClick={() => grade(1, { said: true })} className="min-h-[5.5rem] rounded-2xl border-2 border-rose-400/50 bg-rose-500/10 text-lg font-semibold text-rose-100">Missed it</button>
+            <button type="button" onClick={() => grade(2, { said: true })} className="min-h-[5.5rem] rounded-2xl border-2 border-amber-400/50 bg-amber-500/10 text-lg font-semibold text-amber-100">Close</button>
+            <button type="button" onClick={() => grade(hint ? 2 : 3, { said: true })} className="min-h-[5.5rem] rounded-2xl border-2 border-emerald-400/50 bg-emerald-500/10 text-lg font-semibold text-emerald-100">Said it</button>
           </div>
         )}
       </div>
-
-      {dir === "type" && !result && (
-        <>
-          {!typing ? (
-            <div className="mt-4 flex flex-wrap justify-center gap-2" data-prod-tiles>
-              {tiles.map((t) => {
-                const used = picked.includes(t.key);
-                return (
-                  <button key={t.key} disabled={used} onClick={() => setPicked((p) => [...p, t.key])} className="h-12 min-w-[3rem] rounded-xl border border-white/15 bg-white/[0.06] px-2 text-2xl text-white disabled:opacity-25" style={{ fontFamily: fontFam }}>{tileFace(t.ch)}</button>
-                );
-              })}
-            </div>
-          ) : (
-            <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && check()} lang={card.script} autoComplete="off" autoCapitalize="none" autoCorrect="off" enterKeyHint="go" spellCheck={false}
-              className="mt-4 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-center text-2xl text-white outline-none focus:border-amber-400" style={{ fontFamily: fontFam }} placeholder={card.script === "lo" ? "ພິມ…" : "พิมพ์…"} />
-          )}
-          <div className="mt-3 flex flex-wrap justify-center gap-2">
-            {!typing && <button onClick={() => setPicked((p) => p.slice(0, -1))} disabled={!picked.length} className={`${btn} disabled:opacity-40`}><Eraser size={13} className="mr-1 inline" />Undo</button>}
-            <button onClick={() => { setTyping(!typing); setPicked([]); setTyped(""); }} className={btn}>{typing ? "Use tiles" : "Use my keyboard"}</button>
-            {!hint && <button onClick={() => setHint(true)} className={btn}>Hint: reading</button>}
-          </div>
-          <button onClick={check} disabled={typing ? !typed.trim() : !picked.length} className="mt-4 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black disabled:bg-white/10 disabled:text-slate-400">Check</button>
-          <button onClick={() => { say(card); grade(1, { answer: "" }); }} className="mt-2 w-full text-xs text-slate-400 underline">I don't know</button>
-        </>
-      )}
-
-      {dir === "say" && !result && (
-        <>
-          {!revealed ? (
-            <>
-              <p className="mt-4 text-center text-sm text-slate-300">Say the {card.script === "lo" ? "Lao" : "Thai"} word out loud. Record yourself if you like, so you can compare{card.tones ? " and the app can check your pitch" : ""}.</p>
-              <div className="mt-3 flex justify-center gap-2">
-                {rec ? (
-                  <button onClick={() => mic.stop()} className="rounded-2xl bg-rose-500 px-4 py-3 text-sm font-bold text-white" data-prod-rec="on"><Mic size={15} className="mr-1 inline" />Stop</button>
-                ) : (
-                  <button onClick={() => startRec()} className="rounded-2xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-100" data-prod-rec="off"><Mic size={15} className="mr-1 inline" />{take ? "Record again" : "Record"}</button>
-                )}
-                {!hint && <button onClick={() => setHint(true)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-200">Hint</button>}
-              </div>
-              {micErr && <p className="mt-2 text-center text-xs text-amber-200">{micErr}</p>}
-              <button onClick={reveal} className="mt-4 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Show the word</button>
-            </>
-          ) : (
-            <>
-              <div className="mt-3 flex flex-wrap justify-center gap-2" data-prod-ab>
-                <button onClick={() => say(card)} className={btn}><Volume2 size={13} className="mr-1 inline" />Model</button>
-                {take && <button onClick={() => getAudio().playOwn(take)} className={btn}>You</button>}
-                {take && <button onClick={async () => { const a = getAudio(); if (await say(card)) await a.playOwn(take, 350); }} className={`${btn} border-amber-400/50 text-amber-200`}>Model then you</button>}
-              </div>
-              <ProdPitch pitch={pitch} />
-              <p className="mt-3 text-center text-sm text-slate-300">How did you do? Count it right if the word and its tone were there, even if the sounds were rough.</p>
-              <div className="mt-3 grid grid-cols-3 gap-2" data-prod-grades>
-                <button onClick={() => grade(1, { said: true })} className="rounded-2xl border border-rose-400/50 bg-rose-500/10 py-3 text-sm font-semibold text-rose-100">Missed it</button>
-                <button onClick={() => grade(2, { said: true })} className="rounded-2xl border border-amber-400/50 bg-amber-500/10 py-3 text-sm font-semibold text-amber-100">Close</button>
-                <button onClick={() => grade(hint ? 2 : 3, { said: true })} className="rounded-2xl border border-emerald-400/50 bg-emerald-500/10 py-3 text-sm font-semibold text-emerald-100">Said it</button>
-              </div>
-            </>
-          )}
-        </>
-      )}
-
-      {result && (
-        <div className="mt-4">
-          <div className={`text-center text-sm font-semibold ${result.ok ? "text-emerald-300" : "text-rose-300"}`}>{result.ok ? (result.g === 2 ? "Right, with help" : "Right") : card.retry ? "Not yet. It comes back in your reviews." : "Not yet. You get one more try at the end."}</div>
-          {dir === "say" && result.g <= 2 && (
-            <div className="mt-3 rounded-2xl bg-white/[0.04] p-3 text-center" data-prod-again>
-              <p className="text-xs text-slate-400">Say it again while the model is fresh. This take is practice: it changes nothing.</p>
-              <button disabled={rec} onClick={() => { setAgain(true); startRec(true); }} className={`${btn} mt-2 disabled:opacity-50`}><Mic size={13} className="mr-1 inline" />{rec ? "Listening…" : again ? "Say it once more" : "Say it again"}</button>
-              {rec && <button onClick={() => mic.stop()} className={`${btn} ml-2 mt-2`}>Stop</button>}
-              {again && <ProdPitch pitch={pitch} />}
-            </div>
-          )}
-          <div className="mt-3 flex gap-2">
-            <button onClick={() => say(card)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm text-slate-200"><Volume2 size={16} /></button>
-            <button onClick={next} disabled={rec} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black disabled:opacity-60" data-prod-next>{idx === line.length - 1 ? "Finish" : "Next"}</button>
-          </div>
-        </div>
-      )}
+      <Foot>
+        {result && <SideButton onClick={() => say(card)} aria-label="Play the word"><Volume2 size={20} /></SideButton>}
+        {result ? <MainButton onClick={next} disabled={rec} data-prod-next>{last ? "Finish" : "Next"}</MainButton>
+          : dir === "type" ? <MainButton onClick={check} disabled={typing ? !typed.trim() : !picked.length}>Check</MainButton>
+            : !revealed ? <MainButton onClick={reveal}>Show the word</MainButton>
+              : <MainButton disabled>Mark yourself</MainButton>}
+      </Foot>
     </Modal>
   );
 }
@@ -9796,7 +9986,7 @@ function ToneChoice({ onPick, picked, correct, disabled, options = TONE_ORDER })
     return () => window.removeEventListener("keydown", onKey);
   }, [disabled, onPick, options]);
   return (
-    <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+    <div className={`grid gap-1.5 sm:gap-2 ${options.length === 2 ? "grid-cols-2" : options.length === 3 ? "grid-cols-3" : options.length === 4 ? "grid-cols-4" : "grid-cols-5"}`}>
       {options.map((k, i) => {
         const t = TONES[k];
         const state = picked == null ? "idle" : k === correct ? "right" : k === picked ? "wrong" : "idle";
@@ -9806,11 +9996,11 @@ function ToneChoice({ onPick, picked, correct, disabled, options = TONE_ORDER })
             type="button"
             disabled={disabled}
             onClick={() => onPick(k)}
-            className={`relative min-w-0 rounded-2xl border px-1 py-2 text-center transition active:scale-95 ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]"}`}
+            className={`relative min-h-[5.5rem] min-w-0 rounded-2xl border-2 px-1 py-2 text-center transition active:scale-95 ${answerLook(picked, k === correct, k === picked)}`}
           >
             <ResultMark state={state} mine={k === picked} />
             <ToneMini tone={k} />
-            <div className="truncate text-xs font-semibold" style={{ color: t.ink }}>{t.name}</div>
+            <div className="truncate text-sm font-semibold" style={{ color: t.ink }}>{t.name}</div>
             <div className="text-[0.6875rem] text-slate-400"><span className="sk-keyhint">{i + 1}</span>{prefs.pitchNumbers ? <span className="sk-keyhint"> · </span> : null}{prefs.pitchNumbers ? t.chao : ""}</div>
           </button>
         );
@@ -9872,12 +10062,12 @@ function ClassChoice({ onPick, picked, correct, disabled }) {
             type="button"
             disabled={disabled}
             onClick={() => onPick(k)}
-            className={`relative rounded-2xl border p-3 text-center transition active:scale-95 ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]"}`}
+            className={`relative min-h-[5.5rem] rounded-2xl border-2 px-1 py-2 text-center transition active:scale-95 ${answerLook(picked, k === correct, k === picked)}`}
           >
             <ResultMark state={state} mine={k === picked} />
-            <Icon size={20} className="mx-auto" style={{ color: classInk(k) }} />
-            <div className="mt-1 text-sm font-semibold" style={{ color: classInk(k) }}>{c.name}</div>
-            <div className="text-[0.6875rem] text-slate-400">{c.persona}</div>
+            <Icon size={22} className="mx-auto" style={{ color: classInk(k) }} />
+            <div className="mt-1 text-lg font-semibold" style={{ color: classInk(k) }}>{c.name}</div>
+            <div className="text-xs text-slate-400">{c.persona}</div>
           </button>
         );
       })}
@@ -9894,7 +10084,6 @@ function ContrastCheck({ c, item, font, onDone }) {
   const [step, setStep] = useState(0);
   const [pick, setPick] = useState(null);
   const right = useRef(0);
-  const boxRef = useRef(null);
   const round = rounds[Math.min(step, rounds.length - 1)];
   const done = step >= rounds.length;
   const choose = (o) => {
@@ -9920,36 +10109,36 @@ function ContrastCheck({ c, item, font, onDone }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [step, pick, done]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { boxRef.current?.scrollIntoView?.({ block: "end", behavior: "smooth" }); }, []);
   const q = contrastPrompt(c, round.target);
   const label = (o) => (c.field === "class" ? `${CLASSES[o.cls].name} class` : `${R(o.thRoman.split(" ·")[0])} · ${plainMeaning(o.meaning).split(" · ").pop()}`);
   const long = c.set.some((o) => baseLen(o.th) > 3);
-  const size = round.options.length > 2 ? (long ? "text-2xl" : "text-4xl") : long ? "text-3xl" : "text-5xl";
+  const size = round.options.length > 2 ? (long ? "text-2xl" : "text-4xl") : long ? "text-3xl" : "text-6xl";
   return (
-    <div ref={boxRef} data-contrast={c.field} data-contrast-step={done ? "done" : step + 1} className="mt-3 rounded-2xl border border-amber-300/30 bg-amber-500/10 p-3 text-sm">
-      <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-amber-300">Tell them apart</div>
-      <p data-contrast-tell className="sk-script mt-1 text-slate-200"><ScriptRuns text={c.tell} font={font} /></p>
-      {done ? (
-        <p data-contrast-result className="mt-2 font-semibold text-slate-200">{right.current} of {rounds.length} right. {right.current === rounds.length ? "Both come back on their own days." : "They come back apart, an hour or more between them."}</p>
-      ) : (
-        <>
-          <p className="mt-3 text-center text-slate-300">{q.lead} <b className="text-white">{q.text}</b>{q.sub ? <span className="text-slate-400"> · {q.sub}</span> : null}<span className="ml-1 text-xs text-slate-500">({step + 1} of {rounds.length})</span></p>
-          <div className={`mt-2 grid gap-2 ${round.options.length > 2 ? "grid-cols-3" : "grid-cols-2"}`}>
-            {round.options.map((o, i) => {
-              const isRight = o.id === round.target.id;
-              const state = !pick ? "border-white/15 bg-white/[0.04]" : isRight ? "border-emerald-400 bg-emerald-500/20" : o.id === pick ? "border-rose-400 bg-rose-500/20" : "border-white/10 opacity-50";
-              return (
-                <button key={o.id} type="button" data-contrast-opt={isRight ? "right" : "wrong"} onClick={() => choose(o)} className={`relative min-h-[64px] rounded-2xl border-2 px-2 py-2 text-center transition active:scale-95 ${state}`}>
-                  <span className="absolute left-1.5 top-0.5 text-[0.6875rem] text-slate-500">{i + 1}</span>
-                  <ResultMark state={!pick ? null : isRight ? "right" : o.id === pick ? "wrong" : null} mine={o.id === pick} />
-                  <Glyph text={o.th} script="th" font={font} className={`${size} leading-[1.5] text-white`} />
-                  {pick && <div className="text-[0.75rem] text-slate-300">{label(o)}</div>}
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
+    <div data-contrast={c.field} data-contrast-step={done ? "done" : step + 1} className="flex flex-1 flex-col">
+      <Stage>
+        <div className="rounded-3xl bg-amber-500/10 px-4 py-3.5 text-base leading-relaxed text-slate-200">
+          <div className="font-bold text-amber-300">Tell them apart</div>
+          <p data-contrast-tell className="sk-script mt-1"><ScriptRuns text={c.tell} font={font} /></p>
+        </div>
+        {done
+          ? <p data-contrast-result className="mt-4 text-balance text-center text-lg font-semibold text-white">{right.current} of {rounds.length} right. {right.current === rounds.length ? "Both come back on their own days." : "They come back apart, an hour or more between them."}</p>
+          : <Ask note={`${q.sub ? `${q.sub} · ` : ""}${step + 1} of ${rounds.length}`}>{q.lead} {q.text}</Ask>}
+      </Stage>
+      <div className={`grid shrink-0 gap-2.5 pt-2 ${round.options.length > 2 ? "grid-cols-3" : "grid-cols-2"}`} data-answers>
+        {round.options.map((o, i) => {
+          const isRight = o.id === round.target.id;
+          const shown = pick || done;
+          const state = !shown ? "border-white/10 bg-white/[0.06]" : isRight ? "border-emerald-400 bg-emerald-500/20" : o.id === pick ? "border-rose-400 bg-rose-500/20" : "border-white/10 opacity-50";
+          return (
+            <button key={o.id} type="button" disabled={!!shown} data-contrast-opt={isRight ? "right" : "wrong"} onClick={() => choose(o)} className={`relative min-h-[8.5rem] rounded-3xl border-2 px-2 py-2 text-center transition active:scale-[0.985] ${state}`}>
+              <span className="sk-keyhint absolute left-2.5 top-1.5 text-[0.6875rem] text-slate-500">{i + 1}</span>
+              <ResultMark state={!shown ? null : isRight ? "right" : o.id === pick ? "wrong" : null} mine={o.id === pick} />
+              <Glyph text={o.th} script="th" font={font} className={`${size} leading-[1.5] text-white`} />
+              {shown && <div className="text-sm text-slate-300">{label(o)}</div>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -9958,6 +10147,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   // Stages when the reviews opened, for the "moved up" summary (GAM-6).
   const startStages = useRef({});
   const [list, setList] = useState([]);
+  const [ready, setReady] = useState(false); // off until the list is built, or the last run's finish shows for a moment
   const [idx, setIdx] = useState(0);
   const [input, setInput] = useState("");
   const [phase, setPhase] = useState("read"); // read → meaning (words) → second → result
@@ -9972,6 +10162,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   const [dirs, setDirs] = useState({});
   const [spell, setSpell] = useState(null); // { options, pick }
   const [contrast, setContrast] = useState(null); // { c, done } after a miss on another card's answer (audit item 1)
+  const [telling, setTelling] = useState(false); // the contrast has the stage: Next opened it, and opens again once it's answered
   const [score, setScore] = useState({ right: 0, wrong: 0 });
   const inputRef = useRef(null);
   const pending = useRef(null);
@@ -10026,6 +10217,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
   };
 
   useEffect(() => {
+    setReady(open);
     if (open) {
       pending.current = null;
       requeued.current = new Set();
@@ -10044,23 +10236,25 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
       setTonePicks([]);
       setTypoUsed(false);
       setContrast(null);
+      setTelling(false);
       setScore({ right: 0, wrong: 0 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // list.length too: the first card's box exists only once the list has arrived (A11Y-5).
+  // ready too: the first card's box exists only once the list has arrived (A11Y-5).
   useEffect(() => {
     if (open && phase === "read") inputRef.current?.focus();
     if (open && phase === "meaning") meaningRef.current?.focus();
-  }, [open, idx, phase, list.length]);
-  // The result: scroll the feedback and Next into view, and give Next the focus, so Enter goes on.
-  const actionsRef = useRef(null);
+  }, [open, idx, phase, ready]);
+  // The result: Next takes the focus, so Enter goes on. After a right typed answer the box keeps it, so
+  // the keyboard stays up and Next is where Check was; after a miss it closes, to leave room for the reason.
   const nextRef = useRef(null);
   useEffect(() => {
     if (!open || phase !== "result") return;
+    const el = document.activeElement;
+    if (el?.tagName === "INPUT" && pending.current?.ok) return;
     nextRef.current?.focus({ preventScroll: true });
-    actionsRef.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
   }, [open, idx, phase, contrast?.done]);
 
   // Reverse reviews: hear the word, see its reading and meaning, pick the spelling.
@@ -10104,7 +10298,7 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     announce(pending.current?.ok ? `Right. ${said}` : `Missed. It's ${said}`);
   }, [phase, idx, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!open) return null;
+  if (!open || !ready) return null;
   const item = list[idx];
   const finished = idx >= list.length;
   const kind = item ? secondPrompt(item) : null;
@@ -10184,12 +10378,15 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     setTonePicks([]);
     setTypoUsed(false);
     setContrast(null);
+    setTelling(false);
     setIdx(idx + 1);
   };
+  // From the reason to the next card, by way of the contrast if the miss was another card's answer.
+  const goOn = () => (contrast && !telling ? setTelling(true) : next());
 
   const submit = (e) => {
     e.preventDefault();
-    if (phase === "result") return contrast && !contrast.done ? undefined : next();
+    if (phase === "result") return telling && !contrast.done ? undefined : goOn();
     if (phase === "meaning") {
       if (!meaningInput.trim()) return undefined;
       const mOk = meaningMatch(item, meaningInput);
@@ -10290,170 +10487,206 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
     const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
     return `${text[0].toUpperCase()}${text.slice(1)} missed`;
   })();
-  const n2 = two ? 3 : 2;
+  // The parts of this card, as pips: a word asks its sound, its meaning and its tone in turn.
+  const partsOf = item && !only ? ["read", two && "meaning", kind && "second"].filter(Boolean) : [];
+  const partAt = phase === "slip" ? 0 : partsOf.indexOf(phase);
+  const small = phase === "result";
+  const markOf = (ok) => (phase !== "result" || ok == null ? "" : ok ? "right" : "wrong");
+  const boxClass = (ok) => `h-16 w-full rounded-2xl border-2 bg-black/30 px-4 text-center text-xl font-semibold text-white outline-none ${markOf(ok) === "right" ? "border-emerald-400 bg-emerald-500/20" : markOf(ok) === "wrong" ? "border-rose-400 bg-rose-500/20" : "border-white/20 focus:border-amber-400"}`;
+  const waitsFor = phase === "slip" ? "Pick one" : kind === "tone" ? "Pick a tone" : kind === "length" ? "Long or short?" : "Pick a class";
+  const guessed = <SideButton onClick={() => next(true)} title="Right, but you weren't sure: it will come back sooner">I guessed<span className="block text-xs font-normal text-slate-400">see it sooner</span></SideButton>;
 
   return (
-    <Modal open={open} onClose={close} title={finished ? (practice ? "Practice complete" : "Review complete") : `${practice ? "Practice" : "Review"} ${idx + 1} / ${list.length}`} accent={item ? TIER[item.tier].color : COLORS.gold} dismissible={false} full>
+    <Modal open={open} onClose={close} title={finished ? (practice ? "Practice complete" : "Review complete") : `${practice ? "Practice" : "Review"} ${idx + 1} / ${list.length}`} accent={item ? TIER[item.tier].color : COLORS.gold} dismissible={false} at={idx + (phase === "result" ? 1 : 0)} of={list.length} over={finished} count={`${idx + 1} of ${list.length}`}>
       {practice && !finished && (
-        <div data-practice-banner className="-mt-1 mb-3 rounded-xl border border-purple-400/30 bg-purple-500/10 px-3 py-1.5 text-center text-[0.6875rem] font-semibold text-purple-200">Practice: won't change your schedule or levels</div>
+        <p data-practice-banner className="shrink-0 pb-1 text-center text-sm font-semibold text-purple-200">Practice: won't change your schedule or levels</p>
       )}
       {finished ? (
-        <div className="py-6 text-center">
+        <Stage className="text-center">
           <Trophy size={44} className="mx-auto text-amber-400" />
-          <div className="mt-3 text-2xl font-black text-white">{score.right} / {score.right + score.wrong}</div>
+          <div className="mt-3 text-6xl font-black tabular-nums text-white">{score.right}<span className="text-2xl font-bold text-slate-400"> of {score.right + score.wrong} right</span></div>
           {practice ? (
-            <p className="mt-1 text-sm text-slate-400">Practice only: none of these answers moved a stage, a due date or a level. Your real reviews come back on their own schedule.</p>
+            <p className="mx-auto mt-3 max-w-sm text-slate-300">Practice only: none of these answers moved a stage, a due date or a level. Your real reviews come back on their own schedule.</p>
           ) : (
             <>
-              <p className="mt-1 text-sm text-slate-400">{score.wrong ? "Missed items come back in 10 minutes." : "All right. Each one comes back when it's about to slip."}</p>
+              <p className="mt-3 text-slate-300">{score.wrong ? "Missed items come back in 10 minutes." : "All right. Each one comes back when it's about to slip."}</p>
               {stageOf && (() => {
                 const seen = [...new Map(list.map((it) => [it.id, it])).values()];
                 const ups = seen.filter((it) => stageOf(it.id) > (startStages.current[it.id] ?? 99));
                 const downs = seen.filter((it) => stageOf(it.id) < (startStages.current[it.id] ?? 0)).length;
                 if (!ups.length && !downs) return null;
                 return (
-                  <div className="mx-auto mt-4 max-w-sm text-left" data-moved-up={ups.length}>
-                    {ups.length > 0 && <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-emerald-300">Moved up · {ups.length}</div>}
-                    <div className="mt-1 flex flex-wrap gap-1.5">
+                  <div className="mx-auto mt-5 max-w-sm text-left" data-moved-up={ups.length}>
+                    {ups.length > 0 && <div className="text-sm font-bold text-emerald-300">Moved up: {ups.length}</div>}
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {ups.slice(0, 30).map((it) => {
                         const to = stageOf(it.id);
                         return (
-                          <span key={it.id} className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] py-0.5 pl-2 pr-2.5 text-sm text-white" title={`${it.meaning}: ${SRS_STAGES[to].name}`}>
+                          <span key={it.id} className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] py-0.5 pl-2 pr-2.5 text-base text-white" title={`${it.meaning}: ${SRS_STAGES[to].name}`}>
                             <span {...scriptProps(mode === "lo" ? "lo" : "th", font)}>{mode === "lo" ? it.lo : it.th}</span>
                             <StageIcon stage={to} size={14} />
-                            <span className="text-[0.6875rem] text-slate-300">{SRS_STAGES[to].name}</span>
+                            <span className="text-xs text-slate-300">{SRS_STAGES[to].name}</span>
                           </span>
                         );
                       })}
                     </div>
-                    {downs > 0 && <p className="mt-2 text-xs text-slate-400" data-moved-down={downs}>Back on the ladder: {downs}. They come back soon, a step at a time.</p>}
+                    {downs > 0 && <p className="mt-2 text-sm text-slate-400" data-moved-down={downs}>Back on the ladder: {downs}. They come back soon, a step at a time.</p>}
                   </div>
                 );
               })()}
-              <details className="mx-auto mt-2 max-w-sm text-left text-xs text-slate-400" data-how-scheduling>
-                <summary className="cursor-pointer text-center font-semibold text-slate-300">How scheduling works</summary>
+              <details className="mx-auto mt-4 max-w-sm text-left text-sm text-slate-400" data-how-scheduling>
+                <summary className="cursor-pointer py-2 text-center font-semibold text-slate-300">How scheduling works</summary>
                 <p className="mt-1">Each item's reading and its tone (or class) are scheduled separately, for about 90% recall. New and missed items climb steps of 4 hours, 8 hours, 1 day and 2 days before the memory model takes over; a reading miss comes back in 10 minutes and drops a step. A miss on just the class, the vowel length or a spelling turn keeps the step: only that part comes back.</p>
               </details>
             </>
           )}
-          {practice ? <button onClick={close} className="mt-5 rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">Done</button>
-            : <FinishButton onClick={close} className="mt-5 rounded-xl bg-amber-500 px-5 py-2 font-bold text-black">Done</FinishButton>}
-        </div>
+          <FinishButton onClick={close}>Done</FinishButton>
+        </Stage>
       ) : spell && spell.id === item.id ? (
-        <div>
-          <div className="text-center text-xs font-bold uppercase tracking-widest text-slate-400">
-            {spell.hear === "meaning" ? "Hear it: what does it mean?" : spell.hear ? "Hear it: which spelling?" : "Which spelling?"}<span className="sk-keyhint"> (keys 1–4)</span>
-          </div>
-          {spell.hear ? (
-            // Hear-it (B4): only the sound until the answer is in.
-            <div data-hear-card className="mt-3 flex flex-col items-center gap-2 rounded-3xl border border-white/10 bg-white/[0.04] p-5">
-              <button type="button" onClick={speak} aria-label="Play again" className="flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-black active:scale-95"><Volume2 size={34} /></button>
-              <div className="text-xs text-slate-400">Tap to hear it again</div>
-              {!spell.pick && (
-                <button type="button" data-hear-skip onClick={() => setSpell({ ...spell, hear: null, options: spell.hear === "meaning" ? shuffle([item, ...confusables(item, mode === "lo" ? "lo" : "th")]) : spell.options })} className="text-xs font-semibold text-slate-400 underline underline-offset-2">Can't listen now</button>
-              )}
-            </div>
-          ) : (
-            <div className="mt-3 flex items-center gap-4 rounded-3xl border border-white/10 bg-white/[0.04] p-5">
-              <button type="button" onClick={speak} aria-label="Play again" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-amber-500 text-black active:scale-95"><Volume2 size={28} /></button>
-              <div>
-                <div className="text-2xl font-bold text-white">{mode === "lo" ? item.loRoman : R(item.thRoman.split(" ·")[0])}</div>
-                {/* Thai in brackets (e.g. "child (เด็ก)") would give the spelling away. */}
-                <div className="text-slate-300">{plainMeaning(item.meaning)}</div>
+        <div className="flex flex-1 flex-col" data-review-kind="pick">
+          <Stage>
+            {spell.hear && !spell.pick ? (
+              // Hear-it (B4): only the sound until the answer is in.
+              <div data-hear-card className="text-center">
+                <button type="button" onClick={speak} aria-label="Play again" className="mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-amber-500 text-black active:scale-95"><Volume2 size={44} /></button>
+                <Ask note="Tap to hear it again">{spell.hear === "meaning" ? "What does it mean?" : "Which spelling is it?"}</Ask>
+                <button type="button" data-hear-skip onClick={() => setSpell({ ...spell, hear: null, options: spell.hear === "meaning" ? shuffle([item, ...confusables(item, mode === "lo" ? "lo" : "th")]) : spell.options })} className="mt-2 min-h-11 px-3 text-sm font-semibold text-slate-400 underline underline-offset-2">Can't listen now</button>
               </div>
-            </div>
-          )}
-          <div className={`mt-4 grid gap-3 ${spell.hear === "meaning" ? "grid-cols-1" : "grid-cols-2"}`}>
+            ) : (
+              <div className="text-center">
+                <div className="flex items-center justify-center gap-3">
+                  <button type="button" onClick={speak} aria-label="Play again" className={`flex shrink-0 items-center justify-center rounded-full bg-amber-500 text-black active:scale-95 ${spell.pick ? "h-12 w-12" : "h-16 w-16"}`}><Volume2 size={spell.pick ? 22 : 28} /></button>
+                  <div className="text-3xl font-bold text-white">{mode === "lo" ? item.loRoman : R(item.thRoman.split(" ·")[0])}</div>
+                </div>
+                {/* Thai in brackets (e.g. "child (เด็ก)") would give the spelling away. */}
+                <div className="mt-1 text-lg text-slate-300">{plainMeaning(item.meaning)}</div>
+                {!spell.pick && <Ask>Which spelling is it?</Ask>}
+              </div>
+            )}
+            {phase === "result" && (
+              <Verdict ok={spell.pick === item.id} title={spell.pick === item.id ? "Correct" : spell.hear === "meaning" ? "Meaning missed" : "Spelling missed"}>
+                {spell.pick !== item.id && (() => { const o = spell.options.find((x) => x.id === spell.pick); return o ? <p><ScriptRuns text={`${mode === "lo" ? o.lo : o.th} is ${mode === "lo" ? o.loRoman : o.thRoman.split(" ·")[0]}, "${o.meaning}". ${item.trap || ""}`} font={font} /></p> : null; })()}
+                {spell.pick !== item.id && spell.hear && (() => { const o = spell.options.find((x) => x.id === spell.pick); return o ? (
+                  <div className="flex flex-wrap items-center gap-2" data-hear-compare>
+                    <button type="button" onClick={() => compareHeard(o)} className="min-h-11 rounded-xl border border-white/15 px-3 text-sm font-semibold text-slate-200 hover:bg-white/5"><RotateCcw size={15} className="mr-1 inline" />Compare again</button>
+                    <span className="text-sm text-slate-400">Yours, then the right one. Tap any choice to hear it.</span>
+                  </div>
+                ) : null; })()}
+                {spell.hear === "meaning" && <div><DualText th={item.th} lo={item.lo} mode={mode} font={font} className="text-4xl leading-[1.5] text-white" /></div>}
+              </Verdict>
+            )}
+          </Stage>
+          <div className={`grid shrink-0 gap-2.5 pt-2 ${spell.hear === "meaning" ? "grid-cols-1" : "grid-cols-2"}`} data-answers>
             {spell.options.map((o, i, all) => {
               // One size for all four, from the longest, so size is never a clue (VIS-8).
               const longest = Math.max(...all.map((x) => baseLen(mode === "lo" ? x.lo : x.th)));
               const spellSize = longest > 6 ? "text-3xl" : longest > 4 ? "text-4xl" : "text-5xl";
               const right = o.id === item.id;
               const picked = spell.pick === o.id;
-              const state = !spell.pick ? "border-white/10 bg-white/[0.04]" : right ? "border-emerald-400 bg-emerald-500/20" : picked ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
+              const state = !spell.pick ? "border-white/10 bg-white/[0.06]" : right ? "border-emerald-400 bg-emerald-500/20" : picked ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
               const mark = !spell.pick ? null : right ? "right" : picked ? "wrong" : null;
               return spell.hear === "meaning" ? (
-                <button key={o.id} data-spell-opt type="button" onClick={() => (spell.pick ? getAudio().speakSequence([sayItem(o)]) : pickSpelling(o))} disabled={!!spell.pick && !spell.hear} className={`relative rounded-2xl border-2 px-8 py-3 text-left text-base font-semibold text-white transition ${state}`}>
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[0.6875rem] text-slate-500">{i + 1}</span>
+                <button key={o.id} data-spell-opt type="button" onClick={() => (spell.pick ? getAudio().speakSequence([sayItem(o)]) : pickSpelling(o))} disabled={!!spell.pick && !spell.hear} className={`relative min-h-14 rounded-2xl border-2 px-8 py-2.5 text-left text-base font-semibold text-white transition active:scale-[0.985] ${state}`}>
+                  <span className="sk-keyhint absolute left-2.5 top-1/2 -translate-y-1/2 text-[0.6875rem] text-slate-500">{i + 1}</span>
                   <ResultMark state={mark} mine={picked} />
                   {plainMeaning(o.meaning)}
                 </button>
               ) : (
-                <button key={o.id} data-spell-opt type="button" onClick={() => (spell.pick ? getAudio().speakSequence([sayItem(o)]) : pickSpelling(o))} disabled={!!spell.pick && !spell.hear} className={`relative rounded-2xl border-2 px-2 py-4 text-center transition ${state}`}>
-                  <span className="absolute left-2 top-1.5 text-[0.6875rem] text-slate-500">{i + 1}</span>
+                <button key={o.id} data-spell-opt type="button" onClick={() => (spell.pick ? getAudio().speakSequence([sayItem(o)]) : pickSpelling(o))} disabled={!!spell.pick && !spell.hear} className={`relative min-h-[5.5rem] rounded-2xl border-2 px-2 py-2 text-center transition active:scale-[0.985] ${state}`}>
+                  <span className="sk-keyhint absolute left-2 top-1.5 text-[0.6875rem] text-slate-500">{i + 1}</span>
                   <ResultMark state={mark} mine={picked} />
                   <span className={`${spellSize} leading-[1.5] text-white`} {...scriptProps(mode === "lo" ? "lo" : "th", font)}>{mode === "lo" ? o.lo : o.th}</span>
                 </button>
               );
             })}
           </div>
-          {phase === "result" && (
-            <div className="mt-3 space-y-1 rounded-2xl bg-white/[0.04] p-3 text-sm">
-              {spell.pick === item.id ? (
-                <div className="font-bold text-emerald-300">Correct</div>
-              ) : (
-                <>
-                  <div className="font-bold text-rose-300">{spell.hear === "meaning" ? "Meaning missed" : "Spelling missed"}</div>
-                  {(() => { const o = spell.options.find((x) => x.id === spell.pick); return o ? <p className="text-rose-200">{mode === "lo" ? o.lo : o.th} is {mode === "lo" ? o.loRoman : o.thRoman.split(" ·")[0]}, "{o.meaning}". {item.trap || ""}</p> : null; })()}
-                  {spell.hear && (() => { const o = spell.options.find((x) => x.id === spell.pick); return o ? (
-                    <div className="flex flex-wrap items-center gap-2 pt-1" data-hear-compare>
-                      <button type="button" onClick={() => compareHeard(o)} className="rounded-xl border border-white/10 px-3 py-1.5 text-xs text-slate-200 hover:bg-white/5"><RotateCcw size={13} className="mr-1 inline" />Compare again</button>
-                      <span className="text-xs text-slate-400">Yours, then the right one. Tap any choice to hear it.</span>
-                    </div>
-                  ) : null; })()}
-                </>
-              )}
-              <div className="text-slate-300"><DualText th={item.th} lo={item.lo} mode={mode} font={font} className="text-3xl leading-[1.5] text-white" /></div>
-              {spell.hear && <div className="text-slate-300">{mode === "lo" ? item.loRoman : R(item.thRoman.split(" ·")[0])} · {plainMeaning(item.meaning)}</div>}
-            </div>
-          )}
-          {phase === "result" && (
-            <div className="mt-4 flex gap-2">
-              {spell.pick === item.id && !practice && (
-                <button type="button" onClick={() => next(true)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/5">I guessed<span className="block text-[0.625rem] font-normal text-slate-400">see it sooner</span></button>
-              )}
-              <button type="button" onClick={() => next()} className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">Next</button>
-            </div>
-          )}
+          <Foot>
+            {phase === "result" && spell.pick === item.id && !practice && guessed}
+            <MainButton ref={nextRef} disabled={phase !== "result"} onClick={() => next()} data-review-next>{phase === "result" ? "Next" : spell.hear === "meaning" ? "Pick the meaning" : "Pick a spelling"}</MainButton>
+          </Foot>
         </div>
       ) : (
-        <form onSubmit={submit}>
-          <div className="sk-hero rounded-3xl p-8 text-center" data-tier-card={item.tier} style={tierSurface(item.tier)}>
-            <DualText th={item.th} lo={item.lo} mode={mode} font={fontFor ? fontFor(item) : font} stack={heroFit(item, mode).stack} className={`${heroFit(item, mode).size} leading-[1.35]`} />
-            {item.sense && <div className="mt-1 text-sm font-semibold text-slate-300" data-sense-hint>{SENSE_HINTS[item.sense] || `meaning: ${item.sense}`}</div>}
-          </div>
-          {only ? (
-            <p data-review-only={kind} className="mt-4 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-center text-sm text-slate-300">
-              You read this one right last time. Just its {kind === "class" ? "class" : kind === "length" ? "vowel length" : "tone"} comes back.
-            </p>
+        <form id="sk-review" onSubmit={submit} className="flex flex-1 flex-col" data-review-kind="type">
+          {telling && contrast ? (
+            <ContrastCheck key={`${idx}-${item.id}`} c={contrast.c} item={item} font={font} onDone={(right) => {
+              if (pending.current?.id === item.id) pending.current = { ...pending.current, parts: { ...pending.current.parts, cx: contrast.c.partner.id, cxo: right, cxf: contrast.c.field } };
+              setContrast((x) => (x ? { ...x, done: true } : x));
+            }} />
           ) : (
           <>
-          <label htmlFor="review-input" className="mt-4 block text-center text-xs font-bold uppercase tracking-widest text-slate-400" data-review-family={signGroup || undefined}>{two ? "1 · Reading: how does it sound?" : signGroup === "mark" ? "1 · A tone mark: type its name" : signGroup === "vowel" ? "1 · A vowel: type its sound" : "1 · Type the sound or the letter's name word"}</label>
-          <input
-            id="review-input"
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            readOnly={phase !== "read"}
-            autoCapitalize="none"
-            autoCorrect="off"
-            autoComplete="off"
-            spellCheck={false}
-            enterKeyHint="go"
-            placeholder={two ? "e.g. maa" : signGroup === "mark" ? "its name, e.g. mai …" : signGroup === "vowel" ? "e.g. aa" : "e.g. k / chicken"}
-            className={`mt-2 w-full rounded-2xl border bg-black/30 px-4 py-3 text-center text-lg text-white outline-none ${readOk === true && phase === "result" ? "border-emerald-400 bg-emerald-500/20" : readOk === false && phase === "result" ? "border-rose-400 bg-rose-500/20" : readOk != null ? "border-white/25" : "border-white/15 focus:border-amber-400"}`}
-          />
-          </>
-          )}
-          {two && !only && phase !== "read" && phase !== "slip" && (
-            <>
-              <label htmlFor="review-meaning" className="mt-4 block text-center text-xs font-bold uppercase tracking-widest text-slate-400">2 · Meaning</label>
+          <Stage>
+            <StageText item={item} mode={mode} font={fontFor ? fontFor(item) : font} small={small} />
+            {item.sense && <div className="text-center text-base font-semibold text-slate-300" data-sense-hint>{SENSE_HINTS[item.sense] || `meaning: ${item.sense}`}</div>}
+            {phase !== "result" && partsOf.length > 1 && (
+              <div className="mt-2 flex justify-center gap-1.5" role="img" aria-label={`Part ${Math.max(0, partAt) + 1} of ${partsOf.length}`}>
+                {partsOf.map((k, i) => <span key={k} className={`h-1.5 rounded-full transition-all ${i === partAt ? "w-6 bg-amber-400" : i < partAt ? "w-1.5 bg-amber-400" : "w-1.5 bg-white/20"}`} />)}
+              </div>
+            )}
+            {phase === "read" && <Ask htmlFor="review-input" data-review-family={signGroup || undefined} note={nudge ? <span data-review-nudge className="text-amber-300">{nudge}</span> : null}>{two ? "How does it sound?" : signGroup === "mark" ? "A tone mark: type its name" : signGroup === "vowel" ? "A vowel: type its sound" : "Type its sound, or its name word"}</Ask>}
+            {phase === "slip" && <Ask note={`You typed ${input.trim()}`}>{slip?.kind === "length" ? "Close. Long or short vowel?" : "Close. Puffed or plain?"}</Ask>}
+            {phase === "meaning" && <Ask htmlFor="review-meaning" note={nudge ? <span data-review-nudge className="text-amber-300">{nudge}</span> : `Sound: ${slip?.pick || input.trim()}`}>What does it mean?</Ask>}
+            {phase === "second" && (
+              <Ask note={only ? <span data-review-only={kind}>You read this one right last time. Only its {kind === "class" ? "class" : kind === "length" ? "vowel length" : "tone"} comes back.</span> : null}>
+                {multi ? "What tone is each syllable?" : markSyl ? <>Which tone is <span {...scriptProps("th", font)}>{markSyl.th}</span>?</> : item.mark ? "On a Middle-class letter, which tone?" : kind === "tone" ? "Which tone is it?" : kind === "length" ? "Is the vowel long or short?" : "Which class is it?"}
+              </Ask>
+            )}
+            {phase === "second" && markSyl && (
+              <div data-mark-syllable={markSyl.th} className="mt-3 flex items-center justify-center gap-4">
+                <Glyph text={markSyl.th} script="th" font={font} className="text-6xl leading-[1.5] text-white" />
+                <div className="flex flex-col gap-0.5 text-left text-sm text-slate-300">
+                  {markSyl.pieces.map(([t, n]) => <span key={t}><span className="mr-1 text-lg text-white" {...scriptProps("th", font)}>{t}</span>{n}</span>)}
+                </div>
+              </div>
+            )}
+            {phase === "second" && thaiClass && !classRuleSeen && <div className="mt-3"><ClassRule font={font} /></div>}
+            {phase === "result" && (
+              <Verdict ok={allOk} title={missLabel} data-review-result={allOk ? "right" : "wrong"}>
+                {two && !only && (
+                  <div className="flex flex-wrap gap-2 text-sm font-semibold">
+                    {[[slip?.pick || input.trim(), readOk], [meaningInput.trim(), meaningOk]].map(([t, ok], i) => t && (
+                      <span key={i} className={`inline-flex items-center gap-1 rounded-full bg-black/20 px-3 py-1 ${ok ? "text-emerald-300" : "text-rose-300"}`}>{ok ? <Check size={14} strokeWidth={3} /> : <X size={14} strokeWidth={3} />}{t}</span>
+                    ))}
+                  </div>
+                )}
+                {readingNote && <p className="sk-script"><ScriptRuns text={readingNote} /></p>}
+                {meaningNote && <p className="sk-script"><ScriptRuns text={meaningNote} /></p>}
+                {meaningMissed && mode !== "lo" && contrast?.c.field !== "meaning" && (() => { const trap = meaningTrap(item, srsNow || {}); return trap ? <p data-meaning-trap className="sk-script"><ScriptRuns text={trap} /></p> : null; })()}
+                {secondNote && <p className="sk-script"><ScriptRuns text={secondNote} /></p>}
+                {signGroup && readOk === false && (() => {
+                  const as = pending.current?.id === item.id ? pending.current.parts.as : null;
+                  const other = as ? others.find((o) => o.id === as && o.sign) : null;
+                  return <SignFamilies item={item} other={other || signFoil(item, mode)} mode={mode} font={font} mine={!!other} />;
+                })()}
+                {secondNote && thaiClass && <ClassRule item={item} font={font} />}
+                <p>{mode === "lo" ? <b className="text-purple-200">{item.loRoman}</b> : <><b className="text-white">{R(item.thRoman)}</b>{mode !== "th" && <> · <span className="text-purple-200">{item.loRoman}</span></>}</>}<br /><Mixed text={item.meaning} /></p>
+                <div className="flex flex-wrap gap-1.5">{item.tone.map((t, i) => <ToneBadge key={i} tone={t} small />)}{item.cls && <ClassBadge cls={item.cls} small />}</div>
+                {allOk && <p className="text-slate-300"><ScriptRuns text={item.mnemonic} /></p>}
+                <AudioButtons ttsTh={item.ttsTh} ttsLo={item.ttsLo} loRaw={item.lo} tones={item.tone} mode={mode} compact />
+              </Verdict>
+            )}
+          </Stage>
+          <div className="shrink-0 pt-2" data-answers>
+            {!only && (phase === "read" || (phase === "result" && !two && !kind)) && (
+              <input
+                id="review-input"
+                ref={inputRef}
+                value={input}
+                onChange={(e) => { if (phase === "read") setInput(e.target.value); }}
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+                enterKeyHint="go"
+                placeholder={two ? "e.g. maa" : signGroup === "mark" ? "its name, e.g. mai …" : signGroup === "vowel" ? "e.g. aa" : "e.g. k / chicken"}
+                className={boxClass(readOk)}
+              />
+            )}
+            {two && !only && (phase === "meaning" || (phase === "result" && !kind)) && (
               <input
                 id="review-meaning"
                 ref={meaningRef}
                 value={meaningInput}
-                onChange={(e) => setMeaningInput(e.target.value)}
-                readOnly={phase !== "meaning"}
+                onChange={(e) => { if (phase === "meaning") setMeaningInput(e.target.value); }}
                 autoCapitalize="none"
                 autoCorrect="off"
                 autoComplete="off"
@@ -10461,111 +10694,54 @@ function ReviewModal({ open, queue, directions = {}, mode, font, onClose, onAnsw
                 enterKeyHint="go"
                 placeholder="e.g. horse"
                 data-meaning-input
-                className={`mt-2 w-full rounded-2xl border bg-black/30 px-4 py-3 text-center text-lg text-white outline-none ${meaningOk === true && phase === "result" ? "border-emerald-400 bg-emerald-500/20" : meaningOk === false && phase === "result" ? "border-rose-400 bg-rose-500/20" : meaningOk != null ? "border-white/25" : "border-white/15 focus:border-amber-400"}`}
+                className={boxClass(meaningOk)}
               />
-            </>
-          )}
-          {slip && (
-            <div className="mt-3" data-review-slip={slip.kind}>
-              <p className="text-center text-sm text-amber-300">{phase === "slip" ? (slip.kind === "length" ? "Close. Long or short vowel?" : "Close. Puffed or plain?") : null}</p>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                {slip.options.map((o) => {
-                  const state = !slip.pick ? "border-white/15 bg-white/[0.04] hover:bg-white/[0.08]" : o.right ? "border-emerald-400 bg-emerald-500/20" : slip.pick === o.label ? "border-rose-400 bg-rose-500/20" : "border-white/10 opacity-50";
-                  return (
-                    <button key={o.label} type="button" disabled={phase !== "slip"} onClick={() => pickSlip(o)} data-slip-opt={o.right ? "right" : "wrong"} className={`relative rounded-2xl border-2 px-2 py-2.5 text-center transition ${state}`}>
-                      <ResultMark state={!slip.pick ? null : o.right ? "right" : slip.pick === o.label ? "wrong" : null} mine={slip.pick === o.label} />
-                      <div className="font-semibold text-white">{o.label}</div>
-                      <div className="text-[0.6875rem] text-slate-400">{o.note}</div>
-                    </button>
-                  );
-                })}
+            )}
+            {phase === "slip" && slip && (
+              <div className="grid grid-cols-2 gap-2.5" data-review-slip={slip.kind}>
+                {slip.options.map((o) => (
+                  <button key={o.label} type="button" onClick={() => pickSlip(o)} data-slip-opt={o.right ? "right" : "wrong"} className="min-h-[5.5rem] rounded-2xl border-2 border-white/10 bg-white/[0.06] px-2 py-2.5 text-center transition hover:bg-white/[0.08] active:scale-[0.985]">
+                    <div className="text-xl font-bold text-white">{o.label}</div>
+                    <div className="text-sm text-slate-400">{o.note}</div>
+                  </button>
+                ))}
               </div>
-            </div>
-          )}
-          {nudge && <p data-review-nudge className="mt-2 text-center text-sm text-amber-300">{nudge}</p>}
-          {kind && phase !== "read" && (
-            <div className="mt-4">
-              <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-slate-400">
-                {only ? "" : `${n2} · `}{multi ? "Tone of each syllable" : markSyl ? `Which tone is ${markSyl.th}?` : item.mark ? "On a Middle-class letter, which tone?" : kind === "tone" ? "Which tone?" : kind === "length" ? "Long or short vowel?" : "Which consonant class?"}
-              </div>
-              {markSyl && (
-                <div data-mark-syllable={markSyl.th} className="mb-3 flex items-center justify-center gap-3">
-                  <Glyph text={markSyl.th} script="th" font={font} className="text-5xl leading-[1.5] text-white" />
-                  <div className="flex flex-col gap-0.5 text-left text-xs text-slate-300">
-                    {markSyl.pieces.map(([t, n]) => <span key={t}><span className="mr-1 text-base text-white" {...scriptProps("th", font)}>{t}</span>{n}</span>)}
+            )}
+            {kind && (phase === "second" || phase === "result") && (
+              <>
+                {multi && (
+                  <div className="mb-2.5 flex flex-wrap justify-center gap-2">
+                    {sylLabels.map((label, i) => {
+                      const picked = tonePicks[i];
+                      const current = phase === "second" && i === tonePicks.length;
+                      const shown = phase === "result" ? sylTones[i] : picked;
+                      const wrong = phase === "result" && picked !== sylTones[i];
+                      return (
+                        <div key={i} className={`flex min-w-[72px] flex-col items-center rounded-2xl border-2 px-3 py-1.5 text-base ${current ? "border-amber-400 bg-amber-500/15 text-white" : wrong ? "border-rose-400/60 bg-rose-500/10 text-rose-100" : "border-white/10 bg-white/[0.04] text-slate-200"}`}>
+                          <span className="font-semibold">{label}</span>
+                          <span className="text-sm" style={{ color: shown ? TONES[shown].ink : "rgb(var(--sk-slate-400))" }}>{shown ? TONES[shown].name : current ? "?" : "…"}</span>
+                        </div>
+                      );
+                    })}
                   </div>
-                </div>
-              )}
-              {multi && (
-                <div className="mb-3 flex flex-wrap justify-center gap-2">
-                  {sylLabels.map((label, i) => {
-                    const picked = tonePicks[i];
-                    const current = phase === "second" && i === tonePicks.length;
-                    const shown = phase === "result" ? sylTones[i] : picked;
-                    const wrong = phase === "result" && picked !== sylTones[i];
-                    return (
-                      <div key={i} className={`flex min-w-[64px] flex-col items-center rounded-xl border px-3 py-1.5 text-sm ${current ? "border-amber-400 bg-amber-500/15 text-white" : wrong ? "border-rose-400/60 bg-rose-500/10 text-rose-100" : "border-white/10 bg-white/[0.04] text-slate-200"}`}>
-                        <span className="font-semibold">{label}</span>
-                        <span className="text-[0.6875rem]" style={{ color: shown ? TONES[shown].ink : "#94A3B8" }}>{shown ? TONES[shown].name : current ? "?" : "…"}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {thaiClass && !classRuleSeen && phase === "second" && <div className="mb-3"><ClassRule font={font} /></div>}
-              {multi && phase === "result" ? null : kind === "tone"
-                ? <ToneChoice key={tonePicks.length} onPick={onPick} picked={multi ? null : pick} correct={phase === "result" ? secondRight : null} disabled={phase !== "second"} options={item.toneSet === "lo" ? LAO_TONE_ORDER : TONE_ORDER} />
-                : kind === "length" ? <LengthChoice onPick={onPick} picked={pick} correct={phase === "result" ? secondRight : null} disabled={phase !== "second"} />
-                : <ClassChoice onPick={onPick} picked={pick} correct={phase === "result" ? secondRight : null} disabled={phase !== "second"} />}
-            </div>
+                )}
+                {multi && phase === "result" ? null : kind === "tone"
+                  ? <ToneChoice key={tonePicks.length} onPick={onPick} picked={multi ? null : pick} correct={phase === "result" ? secondRight : null} disabled={phase !== "second"} options={item.toneSet === "lo" ? LAO_TONE_ORDER : TONE_ORDER} />
+                  : kind === "length" ? <LengthChoice onPick={onPick} picked={pick} correct={phase === "result" ? secondRight : null} disabled={phase !== "second"} />
+                  : <ClassChoice onPick={onPick} picked={pick} correct={phase === "result" ? secondRight : null} disabled={phase !== "second"} />}
+              </>
+            )}
+          </div>
+          </>
           )}
-          {phase === "result" && (
-            <div className="mt-3 space-y-2 rounded-2xl bg-white/[0.04] p-3 text-sm">
-              <div className={`font-bold ${allOk ? "text-emerald-300" : "text-rose-300"}`}>
-                {missLabel}
-              </div>
-              {readingNote && <p className="sk-script text-rose-200"><ScriptRuns text={readingNote} /></p>}
-              {signGroup && readOk === false && (() => {
-                const as = pending.current?.id === item.id ? pending.current.parts.as : null;
-                const other = as ? others.find((o) => o.id === as && o.sign) : null;
-                return <SignFamilies item={item} other={other || signFoil(item, mode)} mode={mode} font={font} mine={!!other} />;
-              })()}
-              {meaningNote && <p className="sk-script text-rose-200"><ScriptRuns text={meaningNote} /></p>}
-              {meaningMissed && mode !== "lo" && contrast?.c.field !== "meaning" && (() => { const trap = meaningTrap(item, srsNow || {}); return trap ? <p data-meaning-trap className="sk-script rounded-xl border border-amber-300/30 bg-amber-500/10 px-3 py-2 text-slate-200"><ScriptRuns text={trap} /></p> : null; })()}
-              {secondNote && <p className="sk-script text-rose-200"><ScriptRuns text={secondNote} /></p>}
-              {secondNote && thaiClass && <ClassRule item={item} font={font} />}
-              <div className="text-slate-200">
-                <span className="text-slate-400">Reading:</span> {mode === "lo" ? <span className="text-purple-200">{item.loRoman}</span> : <>{R(item.thRoman)}{mode !== "th" && <> · <span className="text-purple-200">{item.loRoman}</span></>}</>}
-                <br /><span className="text-slate-400">Meaning:</span> <Mixed text={item.meaning} />
-              </div>
-              <div className="flex flex-wrap gap-1.5">{item.tone.map((t, i) => <ToneBadge key={i} tone={t} small />)}{item.cls && <ClassBadge cls={item.cls} small />}</div>
-              {allOk && <p className="text-slate-400">{item.mnemonic}</p>}
-              <AudioButtons ttsTh={item.ttsTh} ttsLo={item.ttsLo} loRaw={item.lo} tones={item.tone} mode={mode} compact />
-            </div>
-          )}
-          {phase === "result" && contrast && (
-            <ContrastCheck key={`${idx}-${item.id}`} c={contrast.c} item={item} font={font} onDone={(right) => {
-              if (pending.current?.id === item.id) pending.current = { ...pending.current, parts: { ...pending.current.parts, cx: contrast.c.partner.id, cxo: right, cxf: contrast.c.field } };
-              setContrast((x) => (x ? { ...x, done: true } : x));
-            }} />
-          )}
-          {phase !== "second" && phase !== "slip" && (
-            <div ref={actionsRef} className="mt-4 flex gap-2 scroll-mb-4" data-review-actions>
-              {typoParts.length > 0 && (
-                <button type="button" onClick={fixTypo} data-review-typo className="rounded-2xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/5" title="Count it as right (it comes back a little sooner)">
-                  I mistyped
-                </button>
-              )}
-              {allOk && !practice && !typoUsed && (
-                <button type="button" onClick={() => next(true)} className="rounded-2xl border border-white/15 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/5" title="Right, but you weren't sure: it will come back sooner">
-                  I guessed<span className="block text-[0.625rem] font-normal text-slate-400">see it sooner</span>
-                </button>
-              )}
-              <button ref={nextRef} type="submit" disabled={phase === "result" && !!contrast && !contrast.done} data-review-next className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black active:scale-[0.99] disabled:opacity-40">
-                {phase === "result" ? (contrast && !contrast.done ? "Answer the two above" : "Next") : "Check"}
-              </button>
-            </div>
-          )}
+          <Foot>
+            {phase === "result" && !telling && typoParts.length > 0 && <SideButton onClick={fixTypo} data-review-typo title="Count it as right (it comes back a little sooner)">I mistyped</SideButton>}
+            {phase === "result" && allOk && !practice && !typoUsed && guessed}
+            <MainButton ref={nextRef} type="submit" form="sk-review" data-review-next data-review-actions={phase}
+              disabled={phase === "second" || phase === "slip" || (telling && !contrast?.done)}>
+              {phase === "second" || phase === "slip" ? waitsFor : telling && !contrast?.done ? "Pick one" : phase === "result" ? "Next" : "Check"}
+            </MainButton>
+          </Foot>
         </form>
       )}
     </Modal>
@@ -10929,6 +11105,20 @@ function SpeedNote({ ear, setEar, deck }) {
   );
 }
 
+/** The big round play button of every listening round, and who is talking. */
+function PlayBig({ onClick, label = "Play again", talker = null }) {
+  return (
+    <div className="text-center">
+      <button type="button" onClick={onClick} aria-label={label} className="mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-amber-500 text-black shadow-[0_0_40px_#F59E0B66] active:scale-95"><Volume2 size={44} /></button>
+      {talker && <div className="mt-2 text-sm text-slate-400" data-ear-talker>{talker}</div>}
+    </div>
+  );
+}
+/** A quiet pill inside an explanation: play something again, compare two. */
+function PlayPill({ children, className = "", ...rest }) {
+  return <button type="button" {...rest} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border border-white/15 px-3 text-sm font-semibold text-slate-100 active:scale-[0.985] ${className}`}>{children}</button>;
+}
+
 /** Shared runner for the Sound Dojo and tones-in-phrases decks. */
 function EarExtraDeck({ deck, ear, setEar, logActivity }) {
   const audio = getAudio();
@@ -11026,85 +11216,73 @@ function EarExtraDeck({ deck, ear, setEar, logActivity }) {
         )}
         {deck === "phrases" && ear.phrase && <p className="mt-2 text-sm text-slate-400">In phrases so far: {Math.round((ear.phrase[0] / Math.max(1, ear.phrase[1])) * 100)}% of {ear.phrase[1]}.</p>}
         <SpeedNote ear={ear} setEar={setEar} deck={deck} />
-        <button onClick={() => next(null)} className="mt-4 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Start 20 trials</button>
+        <RoundFoot onAgain={() => next(null)} again={run?.done ? `Another ${EAR_TRIALS}` : `Start ${EAR_TRIALS} trials`} data-ear-start />
       </Card>
     );
   }
   const tr = run.trial;
+  const ok = !!run.pick && (deck === "sounds" ? run.pick === tr.word.th : deck === "pairs" ? run.pick === tr.plays : run.pick === tr.tone || run.pick === tr.alt);
+  const playedWord = deck === "pairs" ? (tr.plays === "real" ? tr.realWord : tr.twinWord) : null;
   return (
-    <Card className="mx-auto max-w-xl p-5" glow={TONES.rising.color}>
-      <div className="flex items-center justify-between text-xs text-slate-400">
-        <span>{deck === "sounds" ? SOUND_KINDS[tr.set.kind] : deck === "pairs" ? "Which line?" : "Tones in phrases"}</span>
-        <span className="tabular-nums">{run.n + 1} / {EAR_TRIALS}</span>
-      </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400" style={{ width: `${(run.n / EAR_TRIALS) * 100}%` }} /></div>
-      <div className="my-5 flex flex-col items-center gap-3">
-        <button onClick={() => play(tr, run.talk)} className="flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-black shadow-[0_0_40px_#F59E0B66] active:scale-95" aria-label="Play again"><Volume2 size={34} /></button>
-        <div className="text-xs text-slate-400" data-ear-talker>{talkerLabel(run.talk)}</div>
-      </div>
-      {deck === "phrases" && (
-        <div className="mb-4 text-center text-lg text-slate-200" data-phrase-trial={tr.key}>
-          {tr.words.map((w, k) => <span key={k} className={k === tr.target ? "mx-1 rounded-md bg-amber-400/25 px-1.5 font-bold text-amber-100" : "mx-1"}>{k === tr.target && !run.pick ? stripTone(w.r) : run.pick ? R(w.r) : stripTone(w.r)}</span>)}
-          {run.pick && <div className="mt-1 text-2xl text-white" {...scriptProps("th")}>{tr.words.map((w) => w.w).join("")}</div>}
-          {run.pick && <div className="text-xs text-slate-400">{tr.gloss}</div>}
-        </div>
-      )}
-      {deck === "pairs" ? (
-        <div className="space-y-2" data-ear-pairs>
-          {tr.order.map((which) => {
-            const ws = which === "real" ? tr.real : tr.twin;
-            const state = !run.pick ? "idle" : which === tr.plays ? "right" : which === run.pick ? "wrong" : "idle";
-            return (
-              <button key={which} type="button" data-ear-line={which === tr.plays ? "right" : "wrong"} onClick={() => (run.pick ? audio.speakSequence([earEntry({ th: lineText(ws) }, run.talk)]) : answer(which))}
-                className={`w-full rounded-2xl border p-3 text-left ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03]"}`}>
-                <div className="text-2xl leading-[1.6] text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>
-                  {ws.map((w, k) => <span key={k} className={k === tr.slot ? "rounded-md bg-amber-400/25 px-0.5 text-amber-100" : ""}>{w.w}</span>)}
-                </div>
-                {run.pick && <div className="text-xs text-slate-300">{which === "real" ? tr.gloss : `(swapped word: ${tr.twinWord.th}, ${tr.twinWord.m})`}</div>}
+    <StudyRun title={deck === "sounds" ? SOUND_KINDS[tr.set.kind] : deck === "pairs" ? "Which line?" : "Tones in phrases"} at={run.n + (run.pick ? 1 : 0)} of={EAR_TRIALS} count={`${run.n + 1} of ${EAR_TRIALS}`} onLeave={() => { audio.stopAll(); setRun(null); }} data-ear-run={deck}>
+      <Stage className="text-center">
+        <PlayBig onClick={() => play(tr, run.talk)} talker={talkerLabel(run.talk)} />
+        {deck === "phrases" && (
+          <div className="mt-4 text-xl leading-relaxed text-slate-200" data-phrase-trial={tr.key}>
+            {tr.words.map((w, k) => <span key={k} className={k === tr.target ? "mx-1 rounded-md bg-amber-400/25 px-1.5 font-bold text-amber-100" : "mx-1"}>{k === tr.target && !run.pick ? stripTone(w.r) : run.pick ? R(w.r) : stripTone(w.r)}</span>)}
+            {run.pick && <div className="mt-1 text-3xl text-white" {...scriptProps("th")}>{tr.words.map((w) => w.w).join("")}</div>}
+            {run.pick && <div className="text-base text-slate-400">{tr.gloss}</div>}
+          </div>
+        )}
+        {!run.pick && <Ask>{deck === "sounds" ? "Which word did you hear?" : deck === "pairs" ? "Which line did you hear?" : "Which tone is the marked syllable?"}</Ask>}
+        {run.pick && (
+          <Verdict ok={ok} title={deck === "phrases" ? (run.pick === tr.tone ? "Right" : ok ? "Right for everyday speech" : `It's ${TONES[tr.tone].name}`) : ok ? "Right" : deck === "sounds" ? <>It was <span {...scriptProps("th")}>{tr.word.th}</span></> : <>You heard <span {...scriptProps("th")}>{playedWord.th}</span></>}>
+            <p>{deck === "pairs" ? (ok ? <><span {...scriptProps("th")}>{playedWord.th}</span> is {TONES[tr.tone].name}. Tap a line to hear it.</> : <><span {...scriptProps("th")}>{playedWord.th}</span> is {TONES[tr.tone].name}, not <span {...scriptProps("th")}>{(tr.plays === "real" ? tr.twinWord : tr.realWord).th}</span>. Tap a line to hear it.</>)
+              : deck === "sounds" ? (ok ? "Tap any word to hear it." : `It reads ${tr.word.r}. You heard your pick, then the right one. Tap any word to hear it.`)
+                : tr.alt ? <span data-phrase-alt>The dictionary tone is {TONES[tr.tone].name}. Everyday speech often says {tr.word} {TONES[tr.alt].name}, so both count.</span> : "Tones are shorter and flatter here than in a word said alone."}</p>
+            <div className="flex flex-wrap gap-2">
+              {deck === "pairs" && <PlayPill data-ear-compare onClick={() => audio.speakSequence([earEntry({ th: lineText(tr.real) }, run.talk), earEntry({ th: lineText(tr.twin) }, run.talk)], 600)}><RotateCcw size={15} />Compare</PlayPill>}
+              {deck === "sounds" && !ok && <PlayPill data-ear-compare onClick={() => audio.speakSequence([earEntry({ th: run.pick }, run.talk), earEntry(tr.word, run.talk)], 600)}><RotateCcw size={15} />Compare</PlayPill>}
+              {deck === "phrases" && <PlayPill data-ear-word-alone onClick={() => audio.speakSequence([earEntry({ th: tr.words[tr.target].tts || tr.words[tr.target].w }, run.talk)])}><Volume2 size={15} />Word alone</PlayPill>}
+              {deck === "phrases" && <PlayPill onClick={() => play(tr, { ...run.talk, rate: 0.7 })}>Slower</PlayPill>}
+            </div>
+          </Verdict>
+        )}
+      </Stage>
+      <div className="shrink-0 pt-2" data-answers>
+        {deck === "pairs" ? (
+          <div className="space-y-2.5" data-ear-pairs>
+            {tr.order.map((which) => {
+              const ws = which === "real" ? tr.real : tr.twin;
+              return (
+                <button key={which} type="button" data-ear-line={which === tr.plays ? "right" : "wrong"} onClick={() => (run.pick ? audio.speakSequence([earEntry({ th: lineText(ws) }, run.talk)]) : answer(which))}
+                  className={`relative w-full rounded-2xl border-2 px-4 py-2.5 text-left transition active:scale-[0.985] ${answerLook(run.pick, which === tr.plays, which === run.pick)}`}>
+                  <ResultMark state={!run.pick ? null : which === tr.plays ? "right" : which === run.pick ? "wrong" : null} mine={which === run.pick} />
+                  <div className="text-3xl leading-[1.6] text-white" lang="th" style={{ fontFamily: FONT_STACKS.loop.th }}>
+                    {ws.map((w, k) => <span key={k} className={k === tr.slot ? "rounded-md bg-amber-400/25 px-0.5 text-amber-100" : ""}>{w.w}</span>)}
+                  </div>
+                  <div className={`text-sm text-slate-300 ${run.pick ? "" : "invisible"}`}>{which === "real" ? tr.gloss : `Swapped word: ${tr.twinWord.th}, ${tr.twinWord.m}`}</div>
+                </button>
+              );
+            })}
+          </div>
+        ) : deck === "sounds" ? (
+          <div className={`grid gap-2.5 ${tr.set.words.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+            {tr.set.words.map((w) => (
+              <button key={w.th} type="button" data-sound={w.th} onClick={() => (run.pick ? audio.speakSequence([earEntry(w, run.talk)]) : answer(w.th))} className={`relative min-h-[5.5rem] rounded-2xl border-2 p-2 text-center transition active:scale-[0.985] ${answerLook(run.pick, w.th === tr.word.th, w.th === run.pick)}`}>
+                <ResultMark state={!run.pick ? null : w.th === tr.word.th ? "right" : w.th === run.pick ? "wrong" : null} mine={w.th === run.pick} />
+                <div className="text-4xl leading-[1.5] text-white" {...scriptProps("th")}>{w.th}</div>
+                <div className="text-sm text-slate-300">{R(w.r)}</div>
+                <div className="text-xs text-slate-400">{w.m}</div>
               </button>
-            );
-          })}
-        </div>
-      ) : deck === "sounds" ? (
-        <div className={`grid gap-2 ${tr.set.words.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
-          {tr.set.words.map((w) => {
-            const state = !run.pick ? "idle" : w.th === tr.word.th ? "right" : w.th === run.pick ? "wrong" : "idle";
-            return (
-              <button key={w.th} data-sound={w.th} onClick={() => (run.pick ? audio.speakSequence([earEntry(w, run.talk)]) : answer(w.th))} className={`rounded-2xl border p-2 text-center ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03]"}`}>
-                <div className="text-3xl leading-[1.5] text-white" {...scriptProps("th")}>{w.th}</div>
-                <div className="text-xs text-slate-300">{R(w.r)}</div>
-                <div className="text-[0.6875rem] text-slate-400">{w.m}</div>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <ToneChoice key={tr.key + run.n} onPick={answer} picked={run.pick} correct={run.pick ? tr.tone : null} disabled={!!run.pick} options={TONE_ORDER} />
-      )}
-      {run.pick && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-white/[0.04] p-3 text-sm">
-          <span className={(deck === "sounds" ? run.pick === tr.word.th : run.pick === tr.tone) ? "font-semibold text-emerald-300" : "text-rose-200"}>
-            {deck === "pairs" ? (run.pick === tr.plays ? `Correct: ${(tr.plays === "real" ? tr.realWord : tr.twinWord).th} is ${TONES[tr.tone].name}. Tap a line to hear it.` : `You heard ${(tr.plays === "real" ? tr.realWord : tr.twinWord).th} (${TONES[tr.tone].name}), not ${(tr.plays === "real" ? tr.twinWord : tr.realWord).th}. Tap a line to hear it.`)
-              : deck === "sounds" ? (run.pick === tr.word.th ? "Correct. Tap any word to hear it." : `It was ${tr.word.th} (${tr.word.r}). You heard your pick, then the right one; tap any word to hear it.`)
-              : run.pick === tr.tone ? "Correct." : tr.alt && run.pick === tr.alt ? "Right for everyday speech." : `That syllable is ${TONES[tr.tone].name}.`}
-          </span>
-          {deck === "phrases" && tr.alt && <span className="w-full text-xs text-slate-400" data-phrase-alt>Dictionary tone {TONES[tr.tone].name}; everyday speech often says {tr.word} {TONES[tr.alt].name}, so both count.</span>}
-          {deck === "pairs" && (
-            <button onClick={() => audio.speakSequence([earEntry({ th: lineText(tr.real) }, run.talk), earEntry({ th: lineText(tr.twin) }, run.talk)], 600)} data-ear-compare className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><RotateCcw size={13} className="mr-1 inline" />Compare</button>
-          )}
-          {deck === "sounds" && run.pick !== tr.word.th && (
-            <button onClick={() => audio.speakSequence([earEntry({ th: run.pick }, run.talk), earEntry(tr.word, run.talk)], 600)} data-ear-compare className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><RotateCcw size={13} className="mr-1 inline" />Compare</button>
-          )}
-          {deck === "phrases" && (
-            <>
-              <button onClick={() => audio.speakSequence([earEntry({ th: tr.words[tr.target].tts || tr.words[tr.target].w }, run.talk)])} data-ear-word-alone className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><Volume2 size={13} className="mr-1 inline" />Word alone</button>
-              <button onClick={() => play(tr, { ...run.talk, rate: 0.7 })} className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5">0.7×</button>
-            </>
-          )}
-          <button onClick={advance} className="ml-auto rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Next</button>
-        </div>
-      )}
-    </Card>
+            ))}
+          </div>
+        ) : (
+          <ToneChoice key={tr.key + run.n} onPick={answer} picked={run.pick} correct={run.pick ? tr.tone : null} disabled={!!run.pick} options={TONE_ORDER} />
+        )}
+      </div>
+      <Foot><MainButton disabled={!run.pick} onClick={advance}>{!run.pick ? (deck === "phrases" ? "Pick a tone" : "Pick one") : run.n + 1 >= EAR_TRIALS ? "Finish" : "Next"}</MainButton></Foot>
+    </StudyRun>
   );
 }
 
@@ -11282,47 +11460,42 @@ function EarFocusDrill({ pair, ear, setEar, logActivity, onDone }) {
   };
   if (done) {
     return (
-      <Card className="mx-auto max-w-xl p-5 text-center" glow={TONES[a].color} data-focus-done>
-        <div className="text-xl font-black text-white">{right} / {trials.length}</div>
-        <p className="mt-1 text-sm text-slate-300">{done.cleared ? `${TONES[a].name} and ${TONES[b].name}: cleared. Their mix-ups are wiped and the full sets are back.` : done.passed ? `Passed. ${done.left} more at 90% clears this pair.` : "Below 90%. Keep at it: this is the contrast that moves fastest with practice."}</p>
-        <button type="button" onClick={onDone} className="mt-4 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Back to Ear Dojo</button>
-      </Card>
+      <Stage className="text-center" data-focus-done>
+        <div className="text-6xl font-black tabular-nums text-white">{right}<span className="text-2xl font-bold text-slate-400"> of {trials.length}</span></div>
+        <p className="mx-auto mt-3 max-w-md text-lg text-slate-300">{done.cleared ? `${TONES[a].name} and ${TONES[b].name}: cleared. Their mix-ups are wiped and the full sets are back.` : done.passed ? `Passed. ${done.left} more at 90% clears this pair.` : "Below 90%. Keep at it: this is the contrast that moves fastest with practice."}</p>
+        <Foot><MainButton onClick={onDone}>Back to Ear Dojo</MainButton></Foot>
+      </Stage>
     );
   }
   if (!tr) return null;
   const okPick = pick == null ? null : tr.kind === "id" ? pick === tr.word.tone : (pick === "same") === tr.same;
   return (
-    <Card className="mx-auto max-w-xl p-5" glow={TONES[a].color} data-focus={pair.key}>
-      <div className="flex items-center justify-between text-xs text-slate-400">
-        <span>Focus: {TONES[a].name} vs {TONES[b].name}</span>
-        <span className="tabular-nums">{i + 1} / {trials.length}</span>
+    <StudyRun title={`${TONES[a].name} or ${TONES[b].name}`} at={i + (pick != null ? 1 : 0)} of={trials.length} count={`${i + 1} of ${trials.length}`} onLeave={onDone} data-focus={pair.key}>
+      <Stage className="text-center">
+        <PlayBig onClick={() => play()} />
+        {pick == null ? <Ask note={tr.kind === "id" ? null : "Two words, two voices"}>{tr.kind === "id" ? `${TONES[a].name} or ${TONES[b].name}?` : "The same word, or different?"}</Ask> : (
+          <Verdict ok={okPick} title={okPick ? "Right" : tr.kind === "id" ? `It was ${TONES[tr.word.tone].name}` : tr.same ? "They were the same" : "They were different"}>
+            <p className="text-2xl text-white" {...scriptProps("th")}>{tr.kind === "id" ? tr.word.th : `${tr.word.th} · ${tr.second.th}`}</p>
+            <div className="flex flex-wrap gap-2">
+              {tr.pair.map((w) => <PlayPill key={w.th} onClick={() => audio.speakSequence([earEntry(w, talk[0])])}><span className="text-lg text-white" {...scriptProps("th")}>{w.th}</span><ToneBadge tone={w.tone} small /></PlayPill>)}
+            </div>
+          </Verdict>
+        )}
+      </Stage>
+      <div className="shrink-0 pt-2" data-answers>
+        {tr.kind === "id" ? (
+          <ToneChoice key={i} onPick={answer} picked={pick} correct={pick != null ? tr.word.tone : null} disabled={pick != null} options={pair.tones} />
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            {[["same", "Same"], ["diff", "Different"]].map(([v, l]) => {
+              const isRight = (v === "same") === tr.same;
+              return <button key={v} type="button" data-focus-opt={v} disabled={pick != null} onClick={() => answer(v)} className={`relative min-h-[5.5rem] rounded-2xl border-2 text-xl font-bold text-white transition active:scale-[0.985] ${answerLook(pick != null, isRight, pick === v)}`}><ResultMark state={pick == null ? null : isRight ? "right" : pick === v ? "wrong" : null} mine={pick === v} />{l}</button>;
+            })}
+          </div>
+        )}
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400" style={{ width: `${(i / trials.length) * 100}%` }} /></div>
-      <div className="my-5 flex flex-col items-center gap-2">
-        <button type="button" onClick={() => play()} className="flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-black shadow-[0_0_40px_#F59E0B66] active:scale-95" aria-label="Play again"><Volume2 size={34} /></button>
-        <div className="text-xs text-slate-400">{tr.kind === "id" ? `Which tone: ${TONES[a].name} or ${TONES[b].name}?` : "Two words, two voices. The same word, or different?"}</div>
-      </div>
-      {tr.kind === "id" ? (
-        <ToneChoice key={i} onPick={answer} picked={pick} correct={pick != null ? tr.word.tone : null} disabled={pick != null} options={pair.tones} />
-      ) : (
-        <div className="grid grid-cols-2 gap-2">
-          {[["same", "Same"], ["diff", "Different"]].map(([v, l]) => {
-            const isRight = (v === "same") === tr.same;
-            const st = pick == null ? "border-white/10 bg-white/[0.04]" : isRight ? "border-emerald-400 bg-emerald-500/15" : pick === v ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.04] opacity-50";
-            return <button key={v} type="button" data-focus-opt={v} disabled={pick != null} onClick={() => answer(v)} className={`rounded-2xl border-2 py-3 font-bold text-white ${st}`}>{l}</button>;
-          })}
-        </div>
-      )}
-      {pick != null && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-white/[0.04] p-3 text-sm">
-          <span className={okPick ? "font-semibold text-emerald-300" : "text-rose-200"}>
-            {okPick ? "Right." : tr.kind === "id" ? `It was ${TONES[tr.word.tone].name}: ${tr.word.th}.` : tr.same ? `Both were ${tr.word.th}.` : `${tr.word.th}, then ${tr.second.th}.`}
-          </span>
-          {tr.pair.map((w) => <button key={w.th} type="button" onClick={() => audio.speakSequence([earEntry(w, talk[0])])} className="inline-flex items-center gap-1 rounded-full border border-white/10 px-2 py-0.5"><span className="text-base text-white" {...scriptProps("th")}>{w.th}</span><ToneBadge tone={w.tone} small /></button>)}
-          <button type="button" onClick={next} data-focus-next className="ml-auto rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">{i + 1 >= trials.length ? "Finish" : "Next"}</button>
-        </div>
-      )}
-    </Card>
+      <Foot><MainButton disabled={pick == null} onClick={next} data-focus-next={pick != null ? "" : undefined}>{pick == null ? "Pick one" : i + 1 >= trials.length ? "Finish" : "Next"}</MainButton></Foot>
+    </StudyRun>
   );
 }
 
@@ -11366,7 +11539,8 @@ function EarDojo({ ear, setEar, logActivity, session: inSession = false }) {
   };
   // From the session: the minimal-set round starts at once; decks and stats sit behind "Change".
   const [showAll, setShowAll] = useState(!inSession);
-  useEffect(() => { if (inSession) start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useBeforePaint(() => { if (inSession) start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const stopRun = () => { audio.stopAll(); setRunning(false); setTrial(null); setPick(null); setSession({ right: 0, total: 0, sylRight: 0, sylTotal: 0 }); };
 
   // Two-syllable words: collect one tone per syllable, then score the word as a whole.
   const answerSyllable = (tone) => {
@@ -11453,17 +11627,15 @@ function EarDojo({ ear, setEar, logActivity, session: inSession = false }) {
     );
   }
   return (
-    <div className="space-y-4">
-      {showAll && <SectionTitle icon={Ear} title="Ear Dojo" sub="Hear a syllable, pick its tone. Many speeds and voices, minimal sets, instant feedback." color={TONES.rising.ink} />}
+    <>
+      {!running && showAll && <SectionTitle icon={Ear} title="Ear Dojo" sub="Hear a syllable, pick its tone. Many speeds and voices, minimal sets, instant feedback." color={TONES.rising.ink} />}
       {!running && !showAll ? (
-        <Card className="p-5" glow={TONES.rising.color} data-ear-session>
-          <h3 className="text-lg font-bold text-white">{session.total ? `Round done: ${session.right} / ${session.total}` : "Ear set"}</h3>
-          <p className="mt-1 text-sm text-slate-300">{EAR_DECKS.find((d) => d.id === deck)?.label || "Minimal sets"} · {EAR_TRIALS} trials</p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button data-ear-start onClick={start} className="inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-5 py-3 font-bold text-black active:scale-[0.98]"><Play size={18} /> {session.total ? `Another ${EAR_TRIALS}` : `Start ${EAR_TRIALS} trials`}</button>
-            <button type="button" data-tool-change onClick={() => setShowAll(true)} className="min-h-11 rounded-xl px-3 text-sm text-slate-300 underline">Change deck</button>
-          </div>
-        </Card>
+        <Stage className="text-center" data-ear-session>
+          {session.total ? <div className="text-6xl font-black tabular-nums text-white">{session.right}<span className="text-2xl font-bold text-slate-400"> of {session.total} right</span></div> : <div className="text-3xl font-bold text-white">Ear set</div>}
+          <p className="mt-2 text-lg text-slate-300">{EAR_DECKS.find((d) => d.id === deck)?.label || "Minimal sets"} · {EAR_TRIALS} trials</p>
+          <button type="button" data-tool-change onClick={() => setShowAll(true)} className="mt-4 min-h-11 rounded-xl px-3 text-base text-slate-300 underline">Change deck</button>
+          <RoundFoot onAgain={start} again={session.total ? `Another ${EAR_TRIALS}` : `Start ${EAR_TRIALS} trials`} data-ear-start />
+        </Stage>
       ) : !running ? (
         <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
           <Card className="p-5" glow={TONES.rising.color}>
@@ -11495,9 +11667,7 @@ function EarDojo({ ear, setEar, logActivity, session: inSession = false }) {
               {voices.length ? `${voices.length} Thai voice${voices.length > 1 ? "s" : ""} on this device.` : (IS_ANDROID ? `No Thai voice found. ${ANDROID_VOICE_HINT}` : "No Thai voice found on this device. Install one in your text-to-speech settings first.")}{" "}
               Device voices sometimes blur tones.
             </p>
-            <button data-ear-start onClick={start} className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-5 py-3 font-bold text-black active:scale-[0.98] disabled:opacity-40">
-              <Play size={18} /> {session.total ? "Another 20" : `Start ${EAR_TRIALS} trials`}
-            </button>
+            <RoundFoot onAgain={start} again={session.total ? `Another ${EAR_TRIALS}` : `Start ${EAR_TRIALS} trials`} data-ear-start />
           </Card>
           <Card className="p-5">
             <div className="mb-3 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">Your ear, per tone</div>
@@ -11543,117 +11713,81 @@ function EarDojo({ ear, setEar, logActivity, session: inSession = false }) {
           </Card>
         </div>
       ) : (
-        <Card className="mx-auto max-w-xl p-5" glow={TONES.rising.color}>
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>{trial?.set.label && <span style={isWords ? undefined : { fontFamily: FONT_STACKS.loop[isLao ? "lo" : "th"] }}>{trial.set.label}</span>}</span>
-            <span className="tabular-nums">{count + 1} / {EAR_TRIALS}</span>
-          </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-400" style={{ width: `${(count / EAR_TRIALS) * 100}%` }} /></div>
-          <div className="my-6 flex flex-col items-center gap-3">
-            <button onClick={() => trial && say(trial.word, trial.talk)} className="flex h-24 w-24 items-center justify-center rounded-full bg-amber-500 text-black shadow-[0_0_40px_#F59E0B66] active:scale-95" aria-label="Play the syllable again">
-              <Volume2 size={40} />
-            </button>
-            <div className="text-xs text-slate-400">{pick ? "" : isLao ? "Tap to hear it again. Which word?" : isWords ? `Tap to hear it again. Syllable ${Math.min(sylPicks.length + 1, trial?.word.tones?.length || 2)} of ${trial?.word.tones?.length || 2}: which tone?` : "Tap to hear it again. Which tone?"}</div>
-            {trial && <div className="text-[0.6875rem] text-slate-500" data-ear-talker>{talkerLabel(trial.talk)}</div>}
-          </div>
-          {isWords && trial && (
-            <div className="mb-3 flex justify-center gap-2">
-              {trial.word.tones.map((t, i) => {
-                const p = sylPicks[i];
-                const state = !pick ? (i === sylPicks.length ? "now" : p ? "set" : "wait") : p === t ? "right" : "wrong";
-                return (
-                  <span key={i} data-ear-syl={state} className={`flex min-w-[88px] items-center justify-center gap-1 rounded-xl border px-2 py-1 text-xs ${state === "now" ? "border-amber-400 text-amber-200" : state === "right" ? "border-emerald-400 text-emerald-200" : state === "wrong" ? "border-rose-400 text-rose-200" : "border-white/10 text-slate-400"}`}>
-                    {i + 1}. {p ? TONES[p].name : "?"}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          {isWords && trial && <ToneChoice key={`${trial.key}-${sylPicks.length}`} onPick={answerSyllable} picked={null} correct={null} disabled={!!pick} options={TONE_ORDER} />}
-          {isLao && trial && (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {trial.set.words.map((w, i) => {
-                const state = !pick ? "idle" : w.lo === trial.word.lo ? "right" : w.lo === pick ? "wrong" : "idle";
-                return (
-                  <button key={w.lo} data-ear-lao={i} onClick={() => (pick ? say(w, trial.talk) : answerLao(w))} className={`rounded-2xl border p-2 text-center transition active:scale-95 ${state === "right" ? "border-emerald-400 bg-emerald-500/15" : state === "wrong" ? "border-rose-400 bg-rose-500/15" : "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]"}`}>
-                    <div className="text-3xl leading-[1.5] text-white" {...scriptProps("lo")}>{w.lo}</div>
-                    <div className="text-[0.6875rem] text-slate-400">{w.m}</div>
-                    {pick && laoSyllable(w.lo) && <div className="mt-1"><ToneBadge tone={laoSyllable(w.lo).tone} small /></div>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {!isWords && !isLao && <ToneChoice onPick={answer} picked={pick} correct={pick ? trial.word.tone : null} disabled={!!pick} options={setTones} />}
-          {pick && isWords && (
-            <div className="mt-4 space-y-2 rounded-2xl bg-white/[0.04] p-3 text-sm">
-              <div className="flex flex-wrap items-baseline gap-3">
-                <span className="text-4xl leading-[1.5] text-white" {...scriptProps("th")}>{trial.word.th}</span>
-                <span className="text-slate-200">{trial.word.r} · {trial.word.m}</span>
-                <span className="flex gap-1">{trial.word.tones.map((t, i) => <ToneBadge key={i} tone={t} small />)}</span>
-              </div>
-              <p className={pick === "right" ? "font-semibold text-emerald-300" : "text-rose-200"}>
-                {pick === "right" ? "Both syllables right." : `Missed: ${trial.word.tones.map((t, i) => (sylPicks[i] === t ? null : `syllable ${i + 1} is ${TONES[t].name}, not ${TONES[sylPicks[i]].name}`)).filter(Boolean).join("; ")}. You just heard it again.`}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button onClick={() => audio.playRanatToneChime(trial.word.tones)} className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><Music size={13} className="mr-1 inline" />Hear the contours</button>
-                <button onClick={() => say(trial.word, trial.talk)} className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><Volume2 size={13} className="mr-1 inline" />Hear the word</button>
-                <button onClick={advance} className="ml-auto rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Next</button>
-              </div>
-            </div>
-          )}
-          {pick && isLao && (
-            <div className="mt-4 space-y-2 rounded-2xl bg-white/[0.04] p-3 text-sm">
-              <p className={pick === trial.word.lo ? "font-semibold text-emerald-300" : "text-rose-200"}>
-                {pick === trial.word.lo ? "Correct. Tap any word to hear it." : <>You heard <span {...scriptProps("lo")}>{trial.word.lo}</span> ({trial.word.m}). You just heard your pick, then the right one; tap any word to hear it.</>}
-              </p>
-              {!laoVoice && <p className="text-xs text-slate-400">Thai voice, spelt for the nearest tones: approximate.</p>}
-              <div className="flex flex-wrap gap-2">
-                {pick !== trial.word.lo && (
-                  <button onClick={() => { const w = trial.set.words.find((x) => x.lo === pick); if (w) audio.speakSequence([earEntry(w, trial.talk), earEntry(trial.word, trial.talk)], 600); }} data-ear-compare className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><RotateCcw size={13} className="mr-1 inline" />Compare again</button>
-                )}
-                <button onClick={() => audio.speakSequence(trial.set.words.map((w) => earEntry(w, trial.talk)), 500)} className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5"><Volume2 size={13} className="mr-1 inline" />Hear the whole set</button>
-                <button onClick={advance} className="ml-auto rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Next</button>
-              </div>
-            </div>
-          )}
-          {pick && !isWords && !isLao && (
-            <div className="mt-4 space-y-2 rounded-2xl bg-white/[0.04] p-3 text-sm">
-              <div className="flex flex-wrap items-baseline gap-3">
-                <span className="text-4xl leading-[1.5] text-white" {...scriptProps("th")}>{trial.word.th}</span>
-                <span className="text-slate-200">{trial.word.r} · {trial.word.m}</span>
-                <ToneBadge tone={trial.word.tone} small />
-              </div>
-              <div className="flex flex-wrap gap-1.5" data-ear-set-words>
-                {trial.set.words.map((w) => (
-                  <button key={w.th} onClick={() => say(w, trial.talk)} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${w.th === trial.word.th ? "border-emerald-400/60" : "border-white/10"}`}>
-                    <span className="text-base text-white" {...scriptProps("th")}>{w.th}</span><ToneBadge tone={w.tone} small />
-                  </button>
-                ))}
-              </div>
-              {pick === trial.word.tone ? (
-                <p className="font-semibold text-emerald-300">Correct.</p>
-              ) : (
-                <p className="text-rose-200">
-                  You picked {TONES[pick].name}, which is <span {...scriptProps("th")}>{chosenWord.th}</span> ({chosenWord.m}). You just heard both, yours first.
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {pick !== trial.word.tone && (
-                  <button onClick={() => audio.speakSequence([earEntry(chosenWord, trial.talk), earEntry(trial.word, trial.talk)], 600)} data-ear-compare className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5">
-                    <RotateCcw size={13} className="mr-1 inline" />Compare again
+        <StudyRun title={EAR_DECKS.find((d) => d.id === deck)?.label || "Ear set"} at={count + (pick ? 1 : 0)} of={EAR_TRIALS} count={`${count + 1} of ${EAR_TRIALS}`} onLeave={stopRun} data-ear-run={deck}>
+          {trial && (
+            <>
+              <Stage className="text-center">
+                {!pick ? <PlayBig onClick={() => say(trial.word, trial.talk)} label="Play the syllable again" talker={talkerLabel(trial.talk)} /> : (
+                  <button type="button" onClick={() => say(trial.word, trial.talk)} aria-label={`Play ${isLao ? trial.word.lo : trial.word.th}`} className="mx-auto block">
+                    <span className="block text-7xl leading-[1.4] text-white" {...scriptProps(isLao ? "lo" : "th")}>{isLao ? trial.word.lo : trial.word.th}</span>
+                    <span className="block text-lg text-slate-300">{isLao ? trial.word.m : `${trial.word.r} · ${trial.word.m}`}</span>
                   </button>
                 )}
-                <button onClick={() => audio.speakSequence(trial.set.words.map((w) => earEntry(w, trial.talk)), 500)} className="rounded-xl border border-white/10 px-3 py-2 text-xs text-slate-200 hover:bg-white/5">
-                  <Volume2 size={13} className="mr-1 inline" />Hear the whole set
-                </button>
-                <button onClick={advance} className="ml-auto rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-black">Next</button>
+                {!pick && <Ask note={isWords ? null : trial.set.label ? <span {...(isLao ? scriptProps("lo") : scriptProps("th"))}>{trial.set.label}</span> : null}>{isLao ? "Which word did you hear?" : isWords ? `Syllable ${Math.min(sylPicks.length + 1, trial.word.tones.length)}: which tone?` : "Which tone did you hear?"}</Ask>}
+                {isWords && (
+                  <div className="mt-3 flex justify-center gap-2">
+                    {trial.word.tones.map((t, i) => {
+                      const p = sylPicks[i];
+                      const state = !pick ? (i === sylPicks.length ? "now" : p ? "set" : "wait") : p === t ? "right" : "wrong";
+                      return (
+                        <span key={i} data-ear-syl={state} className={`flex min-w-[6.5rem] items-center justify-center gap-1 rounded-xl border px-3 py-1.5 text-base ${state === "now" ? "border-amber-400 text-amber-200" : state === "right" ? "border-emerald-400 text-emerald-200" : state === "wrong" ? "border-rose-400 text-rose-200" : "border-white/10 text-slate-400"}`}>
+                          {i + 1}. {p ? TONES[p].name : "?"}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+                {pick && isWords && (
+                  <Verdict ok={pick === "right"} title={pick === "right" ? "Both syllables right" : "Not quite"}>
+                    {pick !== "right" && <p>{trial.word.tones.map((t, i) => (sylPicks[i] === t ? null : `Syllable ${i + 1} is ${TONES[t].name}, not ${TONES[sylPicks[i]].name}.`)).filter(Boolean).join(" ")} You just heard it again.</p>}
+                    <PlayPill onClick={() => audio.playRanatToneChime(trial.word.tones)}><Music size={15} />Hear the contours</PlayPill>
+                  </Verdict>
+                )}
+                {pick && isLao && (
+                  <Verdict ok={pick === trial.word.lo} title={pick === trial.word.lo ? "Right" : "Not that one"}>
+                    <p>{pick === trial.word.lo ? "Tap any word to hear it." : "You just heard your pick, then the right one. Tap any word to hear it."}</p>
+                    {!laoVoice && <p className="text-sm text-slate-400">Thai voice, spelt for the nearest tones: approximate.</p>}
+                    <div className="flex flex-wrap gap-2">
+                      {pick !== trial.word.lo && <PlayPill data-ear-compare onClick={() => { const w = trial.set.words.find((x) => x.lo === pick); if (w) audio.speakSequence([earEntry(w, trial.talk), earEntry(trial.word, trial.talk)], 600); }}><RotateCcw size={15} />Compare again</PlayPill>}
+                      <PlayPill onClick={() => audio.speakSequence(trial.set.words.map((w) => earEntry(w, trial.talk)), 500)}><Volume2 size={15} />The whole set</PlayPill>
+                    </div>
+                  </Verdict>
+                )}
+                {pick && !isWords && !isLao && (
+                  <Verdict ok={pick === trial.word.tone} title={pick === trial.word.tone ? "Right" : `It's ${TONES[trial.word.tone].name}`}>
+                    {pick !== trial.word.tone && <p>You picked {TONES[pick].name}, which is <span className="text-lg text-white" {...scriptProps("th")}>{chosenWord.th}</span> ({chosenWord.m}). You just heard both, yours first.</p>}
+                    <div className="flex flex-wrap gap-2" data-ear-set-words>
+                      {trial.set.words.map((w) => (
+                        <PlayPill key={w.th} onClick={() => say(w, trial.talk)} className={w.th === trial.word.th ? "border-emerald-400/60" : ""}><span className="text-lg text-white" {...scriptProps("th")}>{w.th}</span><ToneBadge tone={w.tone} small /></PlayPill>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {pick !== trial.word.tone && <PlayPill data-ear-compare onClick={() => audio.speakSequence([earEntry(chosenWord, trial.talk), earEntry(trial.word, trial.talk)], 600)}><RotateCcw size={15} />Compare again</PlayPill>}
+                      <PlayPill onClick={() => audio.speakSequence(trial.set.words.map((w) => earEntry(w, trial.talk)), 500)}><Volume2 size={15} />The whole set</PlayPill>
+                    </div>
+                  </Verdict>
+                )}
+              </Stage>
+              <div className="shrink-0 pt-2" data-answers>
+                {isWords ? <ToneChoice key={`${trial.key}-${sylPicks.length}`} onPick={answerSyllable} picked={null} correct={null} disabled={!!pick} options={TONE_ORDER} />
+                  : isLao ? (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {trial.set.words.map((w, i) => (
+                        <button key={w.lo} type="button" data-ear-lao={i} onClick={() => (pick ? say(w, trial.talk) : answerLao(w))} className={`relative min-h-[5.5rem] rounded-2xl border-2 p-2 text-center transition active:scale-95 ${answerLook(pick, w.lo === trial.word.lo, w.lo === pick)}`}>
+                          <ResultMark state={!pick ? null : w.lo === trial.word.lo ? "right" : w.lo === pick ? "wrong" : null} mine={w.lo === pick} />
+                          <div className="text-4xl leading-[1.5] text-white" {...scriptProps("lo")}>{w.lo}</div>
+                          <div className="text-sm text-slate-400">{w.m}{pick && laoSyllable(w.lo) ? ` · ${TONES[laoSyllable(w.lo).tone].name}` : ""}</div>
+                        </button>
+                      ))}
+                    </div>
+                  ) : <ToneChoice onPick={answer} picked={pick} correct={pick ? trial.word.tone : null} disabled={!!pick} options={setTones} />}
               </div>
-            </div>
+              <Foot><MainButton disabled={!pick} onClick={advance}>{!pick ? (isLao ? "Pick a word" : "Pick a tone") : count + 1 >= EAR_TRIALS ? "Finish" : "Next"}</MainButton></Foot>
+            </>
           )}
-        </Card>
+        </StudyRun>
       )}
-    </div>
+    </>
   );
 }
 
@@ -15908,11 +16042,10 @@ function StepChoice({ options, onPick, picked, right }) {
   return (
     <div className={`grid gap-2 ${options.length > 3 ? "grid-cols-3 sm:grid-cols-5" : options.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
       {options.map(([k, label, sub, color]) => {
-        const state = picked == null ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]" : k === right ? "border-emerald-400 bg-emerald-500/20" : k === picked ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
         return (
-          <button key={k} type="button" disabled={picked != null} onClick={() => onPick(k)} data-step-opt={k} className={`rounded-2xl border-2 px-2 py-2.5 text-center transition active:scale-95 ${state}`}>
-            <div className="text-sm font-semibold" style={color ? { color } : undefined}>{label}</div>
-            {sub && <div className="text-[0.6875rem] text-slate-400">{sub}</div>}
+          <button key={k} type="button" disabled={picked != null} onClick={() => onPick(k)} data-step-opt={k} className={`min-h-[5.5rem] rounded-2xl border-2 px-2 py-2.5 text-center text-white transition active:scale-95 ${answerLook(picked, k === right, k === picked)}`}>
+            <div className="text-base font-semibold" style={color ? { color } : undefined}>{label}</div>
+            {sub && <div className="text-xs leading-snug text-slate-400">{sub}</div>}
           </button>
         );
       })}
@@ -15976,7 +16109,7 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
   };
   const reset = (skipRead) => { setPhase(skipRead ? (level.steps.length ? "steps" : "tone") : "read"); setReadPick(null); setStepIdx(0); setStepPicks([]); setTonePick(null); };
   // From the session the round of DECODE_DAILY starts at once, under a one-line header (IA-5).
-  useEffect(() => { if (session && kit.ready) start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useBeforePaint(() => { if (session && kit.ready) start(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!kit.ready) return <LetterLock icon={Target} title={toneOnly ? "Tone in three taps" : "Sound it out"} sub="Read syllables you've never seen" color="#F5A524" why="This opens once you've had lessons on at least 4 consonants and 2 vowels." progress={`${kit.cons.length} consonants · ${kit.vowels.length} vowels so far`} />;
   const p = item?.parse;
   const stepRight = { cls: p?.cls, live: p?.live ? "live" : "dead", mark: p?.mark };
@@ -16031,103 +16164,89 @@ function SoundItOut({ mode, srs = {}, sandbox = false, drills = {}, setDrills, l
   };
   const stepQ = { cls: "Which class does it follow?", live: "Live or dead ending?", mark: "Which tone mark?" };
   const title = toneOnly ? "Tone in three taps" : "Sound it out";
-  return (
-    <div className="space-y-4" data-decode={focus}>
-      {session && round ? (
-        <div className="flex flex-wrap gap-2 text-xs text-slate-300" data-decode-session>
-          <span className="rounded-full border border-white/10 px-2 py-0.5" data-decode-level>Tone help: <b className="text-white">{level.name}</b></span>
-          {bestShown(state, toneOnly) ? <span className="rounded-full border border-white/10 px-2 py-0.5" data-decode-best>Best round {bestShown(state, toneOnly).score} / {bestShown(state, toneOnly).of}</span> : null}
-        </div>
-      ) : (
-      <Card className="p-4">
-        <div className="text-xs font-bold uppercase tracking-widest text-amber-300">{title}</div>
-        <p className="mt-1 text-sm text-slate-300">{toneOnly ? "Work out the tone of syllables you haven't seen: class, ending, mark, tone. The steps fade as you get them right." : lao ? "Syllables built only from letters you've met, half of them made up. You can't have memorised them, so you have to read them." : "Syllables built only from letters you've met: real words you haven't learned yet, and made-up ones. You can't have memorised them, so you have to read them."}{lao ? " Lao spelling, Vientiane tones." : ""}</p>
-        <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-300">
-          <span className="rounded-full border border-white/10 px-2 py-0.5" data-decode-level>Tone help: <b className="text-white">{level.name}</b> · {level.note}</span>
-          {bestShown(state, toneOnly) ? <span className="rounded-full border border-white/10 px-2 py-0.5" data-decode-best>Best round {bestShown(state, toneOnly).score} / {bestShown(state, toneOnly).of}</span> : null}
-          <span className="rounded-full border border-white/10 px-2 py-0.5">{kit.cons.length} consonants · {kit.vowels.length} vowels · {kit.marks.length} marks</span>
-        </div>
-      </Card>
-      )}
-      {!round || phase === "finished" ? (
-        <Card className="p-5 text-center">
-          {phase === "finished" && round && (
-            <div className="mb-4" data-decode-summary>
-              <Trophy size={36} className="mx-auto text-amber-400" />
-              <div className="mt-2 text-xl font-black text-white">{toneOnly ? `${round.toneRight} / ${round.items.length} tones` : `${round.readRight} / ${round.items.length} read · ${round.toneRight} / ${round.items.length} tones`}</div>
-              <p className="mt-1 text-sm text-slate-400">Practice only: nothing here changes your reviews.</p>
+  const best = bestShown(state, toneOnly);
+  if (round && phase !== "finished" && item) {
+    const readOk = readPick === plainRoman(item.roman);
+    const last = round.idx + 1 >= round.items.length;
+    return (
+      <StudyRun title={title} at={round.idx + (phase === "done" ? 1 : 0)} of={round.items.length} count={`${round.idx + 1} of ${round.items.length}`} onLeave={() => setRound(null)} data-decode={focus} data-decode-session={session ? "" : undefined}>
+        <Stage className="text-center">
+          <button type="button" onClick={() => (readPick || toneOnly ? say(item.text) : null)} className={`sk-prompt mx-auto block leading-[1.5] text-white ${phase === "done" ? "text-6xl" : "text-8xl"}`} lang={lao ? "lo" : "th"} translate="no" style={{ fontFamily: FONT_STACKS.loop[lao ? "lo" : "th"] }} data-decode-text>{item.text}</button>
+          {readPick && phase !== "done" && <div className={`text-xl font-semibold ${readOk ? "text-emerald-300" : "text-rose-300"}`}>{lao ? item.roman : R(item.roman)}</div>}
+          {phase !== "read" && steps.length > 0 && (
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5 text-sm" data-decode-steps>
+              {steps.map((s, i) => {
+                const done = i < stepPicks.length;
+                const ok = done && stepPicks[i] === stepRight[s];
+                return <span key={s} className={`rounded-full border px-3 py-1 ${!done ? (i === stepIdx && phase === "steps" ? "border-amber-400 text-amber-200" : "border-white/10 text-slate-400") : ok ? "border-emerald-400/60 text-emerald-200" : "border-rose-400/60 text-rose-200"}`}>{s === "cls" ? `Class: ${done ? CLASSES[stepRight.cls].name : "?"}` : s === "live" ? `Ending: ${done ? stepRight.live : "?"}` : `Mark: ${done ? MARKS[stepRight.mark].plain : "?"}`}</span>;
+              })}
             </div>
           )}
-          {rule && toneOnly && (
-            <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-sm text-slate-300" data-rule-focus={rule}>
-              <span>Practising: <b className="text-white">{TONE_RULES[rule] || rule}</b></span>
-              <button type="button" onClick={onClearRule} className="min-h-9 rounded-full border border-white/15 px-3 text-xs text-slate-300">Any rule</button>
-            </div>
+          {phase === "read" && <Ask note={readPick ? null : "Work it out from the letters"}>How does it sound?</Ask>}
+          {phase === "steps" && <Ask>{stepQ[steps[stepIdx]]}</Ask>}
+          {phase === "tone" && <Ask>Which tone?</Ask>}
+          {phase === "done" && (
+            <Verdict ok={tonePick === item.tone && (toneOnly || readOk)} title={tonePick !== item.tone ? `It's ${TONES[item.tone].name}` : !toneOnly && !readOk ? "Tone right, reading not" : "Right"} data-decode-result>
+              <p><b className="text-white">{lao ? item.roman : R(item.roman)}</b> · {TONES[item.tone].name}{pitchTag(item.tone)}{lao ? " (Vientiane)" : ""}</p>
+              <p>{lao ? explainLaoTone(p) : thaiFormula(p)}</p>
+              {!lao && p.notes?.map((n) => <p key={n} className="text-sm text-slate-400">{n}</p>)}
+              <p className="text-sm text-slate-400" data-decode-kind={item.unseen ? "unseen" : item.real ? "real" : "made-up"}>{item.unseen ? `A word you'll meet: ${plainMeaning(item.real.meaning || "")}` : item.real ? `A real word: ${plainMeaning(item.real.meaning || item.real.m || "")}` : "Made up, so you read it from the letters"}</p>
+            </Verdict>
           )}
-          <button type="button" onClick={start} data-decode-start className="rounded-2xl bg-amber-500 px-6 py-3 font-bold text-black">{round ? "Another round" : `Start ${DECODE_ROUND} syllables`}</button>
-        </Card>
-      ) : item ? (
-        <Card className="p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>{round.idx + 1} / {round.items.length}</span>
-            {phase === "done" && <span data-decode-kind={item.unseen ? "unseen" : item.real ? "real" : "made-up"} className={item.real ? "text-emerald-300" : "text-purple-200"}>{item.unseen ? `A word you'll meet: ${plainMeaning(item.real.meaning || "")}` : item.real ? `Real word: ${plainMeaning(item.real.meaning || item.real.m || "")}` : "Made up: read from the letters"}</span>}
-          </div>
-          <button type="button" onClick={() => say(item.text)} className="sk-prompt mx-auto mt-2 block text-7xl leading-[1.5] text-white" lang={lao ? "lo" : "th"} translate="no" style={{ fontFamily: FONT_STACKS.loop[lao ? "lo" : "th"] }} data-decode-text>{item.text}</button>
-          {!toneOnly && (
-            <div className="mt-3">
-              <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-slate-400">1 · How does it sound?</div>
-              <div className="grid grid-cols-2 gap-2">
+        </Stage>
+        <div className="shrink-0 pt-2" data-answers>
+          {phase === "read" && (
+            <>
+              <div className="grid grid-cols-2 gap-2.5">
                 {options.map((o) => {
                   const right = o === plainRoman(item.roman);
-                  const st = !readPick ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]" : right ? "border-emerald-400 bg-emerald-500/20" : readPick === o ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
-                  return <button key={o} type="button" disabled={!!readPick} onClick={() => pickRead(o)} data-read-opt={right ? "right" : "wrong"} className={`rounded-2xl border-2 px-2 py-3 text-lg font-semibold text-white transition ${st}`}>{o}</button>;
+                  return <button key={o} type="button" disabled={!!readPick} onClick={() => pickRead(o)} data-read-opt={right ? "right" : "wrong"} className={`relative min-h-16 rounded-2xl border-2 px-2 py-3 text-xl font-semibold text-white transition active:scale-[0.985] ${answerLook(readPick, right, readPick === o)}`}><ResultMark state={!readPick ? null : right ? "right" : readPick === o ? "wrong" : null} mine={readPick === o} />{o}</button>;
                 })}
               </div>
               <IpaNote texts={options} />
-              {readPick && phase === "read" && (
-                <button type="button" onClick={() => setPhase(steps.length ? "steps" : "tone")} data-decode-to-tone className="mt-3 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Now the tone</button>
-              )}
-            </div>
+            </>
           )}
-          {(phase === "steps" || phase === "tone" || phase === "done") && (
-            <div className="mt-4 space-y-3" data-decode-steps>
-              {steps.length > 0 && (
-                <div className="flex flex-wrap justify-center gap-1.5 text-xs">
-                  {steps.map((s, i) => {
-                    const done = i < stepPicks.length;
-                    const ok = done && stepPicks[i] === stepRight[s];
-                    return <span key={s} className={`rounded-full border px-2 py-0.5 ${!done ? (i === stepIdx && phase === "steps" ? "border-amber-400 text-amber-200" : "border-white/10 text-slate-500") : ok ? "border-emerald-400/60 text-emerald-200" : "border-rose-400/60 text-rose-200"}`}>{s === "cls" ? `Class: ${done ? CLASSES[stepRight.cls].name : "?"}` : s === "live" ? `Ending: ${done ? stepRight.live : "?"}` : `Mark: ${done ? MARKS[stepRight.mark].plain : "?"}`}</span>;
-                  })}
-                </div>
-              )}
-              {phase === "steps" && (
-                <div key={stepIdx}>
-                  <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-slate-400">{stepQ[steps[stepIdx]]}</div>
-                  <StepChoice options={stepOptions[steps[stepIdx]]} onPick={pickStep} picked={stepPicks[stepIdx] ?? null} right={stepRight[steps[stepIdx]]} />
-                </div>
-              )}
-              {(phase === "tone" || phase === "done") && (
-                <div>
-                  <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-slate-400">{toneOnly ? "Which tone?" : "2 · Which tone?"}</div>
-                  <ToneChoice onPick={pickTone} picked={tonePick} correct={phase === "done" ? item.tone : null} disabled={phase !== "tone"} options={lao ? LAO_TONE_ORDER : TONE_ORDER} />
-                </div>
-              )}
-              {phase === "done" && (
-                <div className="space-y-1 rounded-2xl bg-white/[0.04] p-3 text-sm" data-decode-result>
-                  <div className="text-slate-200"><b className="text-white">{lao ? item.roman : R(item.roman)}</b> · {TONES[item.tone].name}{pitchTag(item.tone)}{lao ? " (Vientiane)" : ""}</div>
-                  <div className="text-slate-300">{lao ? explainLaoTone(p) : thaiFormula(p)}</div>
-                  {!lao && p.notes?.map((n) => <div key={n} className="text-xs text-slate-400">{n}</div>)}
-                  <div className="flex gap-2 pt-2">
-                    <button type="button" onClick={() => say(item.text)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>
-                    <button type="button" onClick={next} data-decode-next className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">{round.idx + 1 >= round.items.length ? "Finish" : "Next"}</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </Card>
-      ) : null}
-    </div>
+          {phase === "steps" && <StepChoice key={stepIdx} options={stepOptions[steps[stepIdx]]} onPick={pickStep} picked={stepPicks[stepIdx] ?? null} right={stepRight[steps[stepIdx]]} />}
+          {(phase === "tone" || phase === "done") && <ToneChoice onPick={pickTone} picked={tonePick} correct={phase === "done" ? item.tone : null} disabled={phase !== "tone"} options={lao ? LAO_TONE_ORDER : TONE_ORDER} />}
+        </div>
+        <Foot>
+          {phase === "done" && <SideButton onClick={() => say(item.text)} aria-label="Play"><Volume2 size={20} /></SideButton>}
+          {phase === "done" ? <MainButton onClick={next} data-decode-next>{last ? "Finish" : "Next"}</MainButton>
+            : phase === "read" && readPick ? <MainButton onClick={() => setPhase(steps.length ? "steps" : "tone")} data-decode-to-tone>Now the tone</MainButton>
+              : <MainButton disabled>Pick one</MainButton>}
+        </Foot>
+      </StudyRun>
+    );
+  }
+  const finished = phase === "finished" && round;
+  return (
+    <Stage className="text-center" data-decode={focus}>
+      {finished ? (
+        <div data-decode-summary>
+          <Trophy size={44} className="mx-auto text-amber-400" />
+          <div className="mt-3 text-6xl font-black tabular-nums text-white">{toneOnly ? round.toneRight : round.readRight}<span className="text-2xl font-bold text-slate-400"> of {round.items.length} {toneOnly ? "tones" : "read"}</span></div>
+          {!toneOnly && <div className="mt-1 text-lg text-slate-300">{round.toneRight} of {round.items.length} tones right</div>}
+          <p className="mt-3 text-slate-400">Practice only: nothing here changes your reviews.</p>
+        </div>
+      ) : (
+        <>
+          <div className="text-3xl font-bold leading-tight text-white">{title}</div>
+          <p className="mx-auto mt-3 max-w-md text-lg leading-relaxed text-slate-300">{toneOnly ? "Work out the tone of syllables you haven't seen: class, ending, mark, tone. The steps fade as you get them right." : lao ? "Syllables built only from letters you've met, half of them made up, so you have to read them." : "Syllables built only from letters you've met: words you haven't learned yet, and made-up ones. You can't have memorised them, so you have to read them."}{lao ? " Lao spelling, Vientiane tones." : ""}</p>
+        </>
+      )}
+      <div className="mt-4 flex flex-wrap justify-center gap-2 text-sm text-slate-300">
+        <span className="rounded-full border border-white/10 px-3 py-1" data-decode-level>Tone help: <b className="text-white">{level.name}</b></span>
+        {best ? <span className="rounded-full border border-white/10 px-3 py-1" data-decode-best>Best round {best.score} / {best.of}</span> : null}
+        {!finished && <span className="rounded-full border border-white/10 px-3 py-1">{kit.cons.length} consonants · {kit.vowels.length} vowels · {kit.marks.length} marks</span>}
+      </div>
+      {rule && toneOnly && (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-sm text-slate-300" data-rule-focus={rule}>
+          <span>Practising: <b className="text-white">{TONE_RULES[rule] || rule}</b></span>
+          <button type="button" onClick={onClearRule} className="min-h-11 rounded-full border border-white/15 px-4 text-slate-300">Any rule</button>
+        </div>
+      )}
+      <RoundFoot onAgain={start} again={finished ? "Another round" : `Start ${DECODE_ROUND} syllables`} data-decode-start />
+    </Stage>
   );
 }
 
@@ -16317,76 +16436,74 @@ function LoanwordDeck({ mode, srs = {}, sandbox = false, drills = {}, setDrills,
     setPick(null);
   };
   const sylls = (l) => l.roman.split("-");
-  return (
-    <div className="space-y-4" data-loans>
-      <Card className="p-4">
-        <div className="text-xs font-bold uppercase tracking-widest text-amber-300">Loanwords</div>
-        <p className="mt-1 text-sm text-slate-300">English words written in Thai letters. Sound one out and you know what it means: read it, pick the English, then hear how it's said.</p>
-        <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-300">
-          <span className="rounded-full border border-white/10 px-2 py-0.5" data-loans-open>{deck.open.length} of {deck.total} words readable</span>
-          {state.best ? <span className="rounded-full border border-white/10 px-2 py-0.5" data-loans-best>Best round {state.best.score} / {state.best.of}</span> : null}
-        </div>
-      </Card>
-      {!round || finished ? (
-        <Card className="p-5 text-center">
-          {finished && round && (
-            <div className="mb-4" data-loans-summary>
-              <Trophy size={36} className="mx-auto text-amber-400" />
-              <div className="mt-2 text-xl font-black text-white">{round.right} / {round.items.length} read right</div>
-              {round.missed.length > 0 && (
-                <ul className="mx-auto mt-3 max-w-xs space-y-1 text-left text-sm text-slate-300">
-                  {round.missed.map((l) => (
-                    <li key={l.id} className="flex items-baseline justify-between gap-3"><span lang="th" className="text-lg text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>{l.th}</span><span>{R(l.roman)} · {l.meaning}</span></li>
-                  ))}
-                </ul>
-              )}
-              <p className="mt-2 text-sm text-slate-400">Practice only: nothing here changes your reviews. Missed words come first next round.</p>
-            </div>
-          )}
-          <button type="button" onClick={start} data-loan-start className="rounded-2xl bg-amber-500 px-6 py-3 font-bold text-black">{round ? "Another round" : `Start ${Math.min(LOAN_ROUND, deck.open.length)} words`}</button>
-        </Card>
-      ) : item ? (
-        <Card className="p-5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>{round.idx + 1} / {round.items.length}</span>
-            <span>{item.groupTitle}</span>
-          </div>
+  const thai = { fontFamily: FONT_STACKS.loop.th };
+  if (round && !finished && item) {
+    return (
+      <StudyRun title="Loanwords" at={round.idx + (pick ? 1 : 0)} of={round.items.length} count={`${round.idx + 1} of ${round.items.length}`} onLeave={() => setRound(null)} data-loans>
+        <Stage className="text-center">
           {pick ? (
-            <button type="button" onClick={() => say(item.th)} className="sk-prompt mx-auto mt-2 block text-6xl leading-[1.6] text-white" lang="th" translate="no" style={{ fontFamily: FONT_STACKS.loop.th }} data-loan-text>{item.th}</button>
+            <button type="button" onClick={() => say(item.th)} className="sk-prompt mx-auto block text-6xl leading-[1.6] text-white" lang="th" translate="no" style={thai} data-loan-text>{item.th}</button>
           ) : (
-            <div className="sk-prompt mt-2 text-center text-6xl leading-[1.6] text-white" lang="th" translate="no" style={{ fontFamily: FONT_STACKS.loop.th }} data-loan-text>{item.th}</div>
+            <div className={`sk-prompt leading-[1.6] text-white ${[...item.th].length > 8 ? "text-6xl" : "text-7xl"}`} lang="th" translate="no" style={thai} data-loan-text>{item.th}</div>
           )}
-          <div className="mb-2 text-center text-xs font-bold uppercase tracking-widest text-slate-400">Sound it out. Which English word is it?</div>
-          <div className="grid grid-cols-2 gap-2">
-            {item.opts.map((o) => {
-              const right = o === item.meaning;
-              const st = !pick ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08]" : right ? "border-emerald-400 bg-emerald-500/20" : pick === o ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
-              return <button key={o} type="button" disabled={!!pick} onClick={() => choose(o)} data-loan-opt={right ? "right" : "wrong"} className={`rounded-2xl border-2 px-2 py-3 text-base font-semibold text-white transition ${st}`}>{o}</button>;
-            })}
-          </div>
+          {!pick && <Ask note={item.groupTitle}>Which English word is it?</Ask>}
           {pick && notes && (
-            <div className="mt-4 space-y-2 rounded-2xl bg-white/[0.04] p-3 text-sm" data-loan-result>
-              <div className="flex flex-wrap items-center gap-1.5">
+            <Verdict ok={pick === item.meaning} title={item.meaning} data-loan-result>
+              <div className="flex flex-wrap items-center gap-2">
                 {sylls(item).map((s, i) => (
                   <span key={i} className="inline-flex items-center gap-1"><b className="text-white">{R(s)}</b><ToneBadge small tone={item.tone[i]} /></span>
                 ))}
               </div>
               {notes.toneDiff && (
-                <p className="text-slate-300" data-loan-speech><b className="text-amber-200">Spelling vs speech:</b> the letters give {R(notes.spelt)}, but people say {R(item.roman)}. English words often take a high or falling tone that isn't written.</p>
+                <p data-loan-speech><b className="text-amber-200">Spelling and speech:</b> the letters give {R(notes.spelt)}, but people say {R(item.roman)}. English words often take a high or falling tone that isn't written.</p>
               )}
-              {notes.whole && <p className="text-slate-300" data-loan-whole><b className="text-amber-200">Read it whole:</b> this spelling doesn't break into syllables the usual way, so learn how the word sounds.</p>}
+              {notes.whole && <p data-loan-whole><b className="text-amber-200">Read it whole:</b> this spelling doesn't break into syllables the usual way, so learn how the word sounds.</p>}
               {notes.silent.length > 0 && (
-                <p className="text-slate-300" data-loan-silent>{notes.silent.map((c, i) => <React.Fragment key={c}>{i ? " and " : ""}<span lang="th" className="text-base text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>{c}</span></React.Fragment>)} {notes.silent.length > 1 ? "aren't" : "isn't"} said: <span lang="th" className="text-base text-white" style={{ fontFamily: FONT_STACKS.loop.th }}>◌์</span> marks a letter kept from the English spelling.</p>
+                <p data-loan-silent>{notes.silent.map((c, i) => <React.Fragment key={c}>{i ? " and " : ""}<span lang="th" className="text-lg text-white" style={thai}>{c}</span></React.Fragment>)} {notes.silent.length > 1 ? "aren't" : "isn't"} said: <span lang="th" className="text-lg text-white" style={thai}>◌์</span> marks a letter kept from the English spelling.</p>
               )}
-              <div className="flex gap-2 pt-1">
-                <button type="button" onClick={() => say(item.th)} className="rounded-2xl border border-white/15 px-4 py-3 text-slate-200" aria-label="Play"><Volume2 size={16} /></button>
-                <button type="button" onClick={next} data-loan-next className="flex-1 rounded-2xl bg-amber-500 py-3 font-bold text-black">{round.idx + 1 >= round.items.length ? "Finish" : "Next"}</button>
-              </div>
-            </div>
+            </Verdict>
           )}
-        </Card>
-      ) : null}
-    </div>
+        </Stage>
+        <div className="grid shrink-0 grid-cols-2 gap-2.5 pt-2" data-answers>
+          {item.opts.map((o) => {
+            const right = o === item.meaning;
+            return <button key={o} type="button" disabled={!!pick} onClick={() => choose(o)} data-loan-opt={right ? "right" : "wrong"} className={`relative min-h-16 rounded-2xl border-2 px-2 py-3 text-lg font-semibold leading-tight text-white transition active:scale-[0.985] ${answerLook(pick, right, pick === o)}`}><ResultMark state={!pick ? null : right ? "right" : pick === o ? "wrong" : null} mine={pick === o} />{o}</button>;
+          })}
+        </div>
+        <Foot>
+          {pick && <SideButton onClick={() => say(item.th)} aria-label="Play"><Volume2 size={20} /></SideButton>}
+          <MainButton disabled={!pick} onClick={next} data-loan-next>{!pick ? "Pick one" : round.idx + 1 >= round.items.length ? "Finish" : "Next"}</MainButton>
+        </Foot>
+      </StudyRun>
+    );
+  }
+  return (
+    <Stage className="text-center" data-loans>
+      {finished && round ? (
+        <div data-loans-summary>
+          <Trophy size={44} className="mx-auto text-amber-400" />
+          <div className="mt-3 text-6xl font-black tabular-nums text-white">{round.right}<span className="text-2xl font-bold text-slate-400"> of {round.items.length} right</span></div>
+          {round.missed.length > 0 && (
+            <ul className="mx-auto mt-4 max-w-sm space-y-1 text-left text-base text-slate-300">
+              {round.missed.map((l) => (
+                <li key={l.id} className="flex items-baseline justify-between gap-3"><span lang="th" className="text-2xl text-white" style={thai}>{l.th}</span><span>{R(l.roman)} · {l.meaning}</span></li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-slate-400">Practice only: nothing here changes your reviews.{round.missed.length ? " Missed words come first next round." : ""}</p>
+        </div>
+      ) : (
+        <>
+          <div className="text-3xl font-bold leading-tight text-white">Loanwords</div>
+          <p className="mx-auto mt-3 max-w-md text-lg leading-relaxed text-slate-300">English words written in Thai letters. Sound one out and you know what it means: read it, pick the English, then hear how it's said.</p>
+        </>
+      )}
+      <div className="mt-4 flex flex-wrap justify-center gap-2 text-sm text-slate-300">
+        <span className="rounded-full border border-white/10 px-3 py-1" data-loans-open>{deck.open.length} of {deck.total} words readable</span>
+        {state.best ? <span className="rounded-full border border-white/10 px-3 py-1" data-loans-best>Best round {state.best.score} / {state.best.of}</span> : null}
+      </div>
+      <RoundFoot onAgain={start} again={finished ? "Another round" : `Start ${Math.min(LOAN_ROUND, deck.open.length)} words`} data-loan-start />
+    </Stage>
   );
 }
 
@@ -16739,8 +16856,6 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
   const playTimer = useRef(null);
   // Leaving the sprint silences the last card and any card still about to play (TTS-7).
   useEffect(() => () => { clearTimeout(playTimer.current); getAudio().stopAll(); }, []);
-  // From the session: the first open deck that isn't fluent yet, See it, one Start button (IA-5).
-  const [showAll, setShowAll] = useState(!inSession);
   // Picked once per visit, so finishing a fluent run doesn't swap the deck under its results.
   const [sessionDeckId] = useState(() => (inSession ? sprintSessionDeck(decks, open, sprint, aim)?.id : null));
   const sessionDeck = decks.find((d) => d.id === sessionDeckId) || null;
@@ -16807,22 +16922,13 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     logActivity?.({ sprint: 1, drills: 1 });
   };
   useEffect(() => { if (run && left <= 0) finish(run); }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [stopAsk, setStopAsk] = useState(false);
-  useEffect(() => {
-    if (!stopAsk) return undefined;
-    const id = setTimeout(() => setStopAsk(false), 3000);
-    return () => clearTimeout(id);
-  }, [stopAsk]);
   const stop = () => {
-    if (!stopAsk) { setStopAsk(true); return; }
-    setStopAsk(false);
     clearTimeout(playTimer.current);
     getAudio().stopAll();
     setRun(null);
   };
   const start = () => {
     setResult(null);
-    setStopAsk(false);
     const r = { start: Date.now(), penalty: 0, score: 0, misses: 0, combo: 0, bestCombo: 0, times: [], speed: {}, missed: [], card: 0 };
     setNow(Date.now());
     setRun({ ...r, ...nextItem(r, null) });
@@ -16866,149 +16972,157 @@ function OneMinuteSprint({ mode: courseMode, srs = {}, sandbox = false, drills =
     const audio = (key, text) => sprintHearAudio(deck.items.find((x) => x.key === key && x.text === text) || deck.items.find((x) => x.key === key) || { text });
     getAudio().speakSequence([{ th: audio(m.picked, m.pickedText), synth: true }, { th: audio(m.heard, m.heardText), synth: true }], 500);
   };
-  const textSize = (t) => (hard ? "text-5xl" : [...t].length > 7 ? "text-5xl" : [...t].length > 4 ? "text-6xl" : "text-8xl");
-  return (
-    <div className="space-y-4" data-sprint>
-      {result && !run && (
-        <Card className="p-5" data-sprint-result>
-          <div className="text-center">
-            <div className="text-4xl font-black text-white">{result.score}<span className="text-base font-semibold text-slate-400">{result.timed === false ? " right" : " / min"}</span></div>
-            <div className="mt-1 text-sm text-slate-300">{result.misses} miss{result.misses === 1 ? "" : "es"} · best combo {result.bestCombo}{result.timed === false ? "" : result.score > result.prevBest ? " · new best!" : ` · best ${result.prevBest}`}</div>
-            <div className="mt-1 text-sm">{result.timed === false ? <span className="text-slate-400" data-sprint-untimed>{result.timers === "off" ? "Untimed run" : "Relaxed run"}: your letter speeds are kept, but bests and fluent days need the normal timer (Settings → Timers).</span> : result.mode === "say" ? <span className="text-slate-400">Say-it run: practice for speaking speed.</span> : result.score >= result.target && result.misses <= SPRINT_MAX_MISSES ? <span className="font-bold text-emerald-300">Fluent today on {deck.label}.</span> : <span className="text-slate-400">Fluent is {result.target} with {SPRINT_MAX_MISSES} or fewer misses.</span>}</div>
+  const textSize = (t) => (hard ? "text-6xl" : [...t].length > 7 ? "text-6xl" : [...t].length > 4 ? "text-7xl" : "text-9xl");
+  const deckFont = { fontFamily: FONT_STACKS.loop[script] };
+  if (run) {
+    const secs = Math.floor(elapsed);
+    const untimed = !Number.isFinite(runSecs);
+    const silent = !run.shownAt && !run.picked && now - run.cueAt > 1200;
+    return (
+      <StudyRun title={`One-minute sprint · ${deck.label}`} at={untimed ? 0 : secs} of={untimed ? 1 : runSecs} count={`${untimed ? secs : Math.ceil(left)} s`} onLeave={stop} leaveNote="Stop here? This run won't count." data-sprint data-sprint-run>
+        <div className="flex shrink-0 items-start justify-between pt-1">
+          <div className="text-6xl font-black leading-none tabular-nums text-white" data-sprint-score>{run.score}</div>
+          <div className="text-right text-base">
+            <div className="text-slate-400" data-sprint-ghost>{timers !== "normal" ? (timers === "off" ? "Untimed" : "Relaxed: 2 minutes") : ghostTimes.length ? <>Ghost {ghostCount} · <b className={run.score >= ghostCount ? "text-emerald-300" : "text-rose-300"}>{run.score >= ghostCount ? "+" : ""}{run.score - ghostCount}</b></> : "No ghost yet"}</div>
+            <div className={`font-bold text-amber-300 ${run.combo >= 5 ? "" : "invisible"}`}>Combo ×{run.combo}</div>
           </div>
-          <div className="mt-4">
-            <div className="mb-1 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">Speed per item (green under 1 s, amber under 2 s, red slower)</div>
-            <div className="flex flex-wrap gap-1" data-sprint-speed>
-              {deck.items.slice(0, 80).map((x) => {
-                const s = result.speed[x.key] || resultSpeeds[x.key];
-                const c = !s ? "border-white/10 text-slate-500" : s.miss ? "border-rose-400 bg-rose-500/20 text-rose-100" : s.ms < 1000 ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-100" : s.ms < 2000 ? "border-amber-400/70 bg-amber-500/15 text-amber-100" : "border-rose-400/70 bg-rose-500/10 text-rose-100";
-                return <span key={`${x.key}|${x.text}`} title={s ? `${(s.ms / 1000).toFixed(1)} s` : "not timed yet"} className={`rounded-lg border px-1.5 py-0.5 text-base ${c}`} lang={script} style={{ fontFamily: FONT_STACKS.loop[script] }}>{x.text}</span>;
-              })}
-            </div>
-            <p className="mt-1 text-xs text-slate-400">Slow and missed ones come up more in your next {SPRINT_MODES.find((m) => m.id === result.mode)?.label || ""} sprint.</p>
-          </div>
-          {result.mode === "hear" && result.missed?.length > 0 && (
-            <div className="mt-4" data-sprint-missed>
-              <div className="mb-1 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">Missed by ear</div>
-              <div className="space-y-1">
-                {result.missed.map((m, i) => (
-                  <div key={i} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-sm text-slate-300">
-                    <span>You tapped <span className="text-xl text-rose-200" lang={script} style={{ fontFamily: FONT_STACKS.loop[script] }}>{m.pickedText}</span>, it was <span className="text-xl text-emerald-200" lang={script} style={{ fontFamily: FONT_STACKS.loop[script] }}>{m.heardText}</span></span>
-                    <button type="button" onClick={() => compare(m)} data-sprint-compare className="ml-auto flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-xs font-semibold text-slate-200"><Volume2 size={12} />Compare</button>
-                  </div>
-                ))}
-              </div>
-            </div>
+        </div>
+        <Stage className="text-center">
+          {mode === "hear" ? (
+            <button type="button" onClick={() => play(run.item, heardStart(run.card))} data-sprint-replay className={`mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-amber-500 text-black active:scale-95 ${silent ? "motion-safe:animate-pulse ring-4 ring-amber-300/60" : ""}`} aria-label={silent ? "No sound yet: tap to play" : "Play again"}><Volume2 size={44} /></button>
+          ) : (
+            <span className={`sk-prompt inline-block ${textSize(run.item.text)} leading-[1.4] ${run.item.card ? "rounded-2xl px-5 py-1 shadow-lg" : "text-white"} ${hidden ? "opacity-0" : ""}`} lang={script} translate="no"
+              style={{ fontFamily: hard ? sprintFace(face, script) : run.item.face || FONT_STACKS.loop[script], ...(run.item.card ? { background: run.item.card, color: run.item.ink } : {}) }} data-sprint-text data-sign-card={run.item.card ? "" : undefined}>{run.item.text}</span>
           )}
-          <div className="mt-4">
-            <div className="mb-1 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">{deck.label}: best each day</div>
-            <SprintChart days={(sprint.days || {})[deck.id]} sayDays={(sprint.sayDays || {})[deck.id]} fluent={sprint.fluent?.[deck.id]} target={deck.target} />
-            <p className="mt-1 text-[0.6875rem] text-slate-500">Green: a fluent day. Dashed: your best Say-it run.</p>
-          </div>
-          <button type="button" onClick={start} data-sprint-again className="mt-4 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Go again</button>
-          <button type="button" onClick={() => { setResult(null); setShowAll(true); }} className="mt-2 w-full text-xs text-slate-400">Change deck or mode</button>
-        </Card>
-      )}
-      {!run && !result && !showAll && (
-        <Card className="p-4" data-sprint-session>
-          <div className="text-xs font-bold uppercase tracking-widest text-amber-300">One-minute sprint · {deck.label}</div>
-          <p className="mt-1 text-sm text-slate-300">{deck.blurb}. Fluent is {deck.target} a minute with {SPRINT_MAX_MISSES} or fewer misses ({Math.min((sprint.fluent?.[deck.id] || []).length, SPRINT_FLUENT_DAYS)} of {SPRINT_FLUENT_DAYS} days). A miss costs {SPRINT_PENALTY} seconds.</p>
-          {aimedHere.length > 0 && <p className="mt-1 text-sm text-amber-200" data-sprint-aim><span lang={script} style={{ fontFamily: FONT_STACKS.loop[script] }}>{aimedHere.join(" ")}</span> {aimedHere.length === 1 ? "comes" : "come"} up more: new words are waiting for {aimedHere.length === 1 ? "it" : "them"}.</p>}
-          <div className="mt-1 text-sm text-slate-300">Best: <b className="text-white">{sprint.best?.[rkey] || 0}</b></div>
-          <GhostPicker ghost={ghost} onPick={setGhostPick} />
-          <button type="button" onClick={start} data-sprint-start className="mt-3 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Start: {deck.label}</button>
-          <button type="button" data-tool-change onClick={() => setShowAll(true)} className="mt-2 min-h-11 w-full text-sm text-slate-300 underline">Change deck or mode</button>
-        </Card>
-      )}
-      {!run && !result && showAll && (
-        <Card className="p-4">
-          <div className="text-xs font-bold uppercase tracking-widest text-amber-300">One-minute sprint</div>
-          <p className="mt-1 text-sm text-slate-300">As many as you can in a minute. A miss costs {SPRINT_PENALTY} seconds. Fluent means reaching the deck's mark with {SPRINT_MAX_MISSES} or fewer misses; do it on {SPRINT_FLUENT_DAYS} days and the next deck opens.</p>
-          {[decks.filter((d) => !d.side), decks.filter((d) => d.side)].filter((g) => g.length).map((group, gi) => (
-            <div key={gi}>
-              {gi === 1 && <div className="mt-3 text-[0.6875rem] font-bold uppercase tracking-wider text-slate-400">Real world · open when Letters is fluent</div>}
-              <div className={`${gi ? "mt-1 sm:grid-cols-3" : "mt-3 sm:grid-cols-5"} grid grid-cols-2 gap-2`} data-sprint-decks={gi ? "side" : "ladder"}>
-                {group.map((d) => {
-                  const isOpen = open.has(d.id) || d.id === sessionDeckId;
-                  const fl = (sprint.fluent?.[d.id] || []).length;
-                  return (
-                    <button key={d.id} type="button" disabled={!isOpen} onClick={() => setDeckId(d.id)} data-deck={d.id}
-                      className={`rounded-xl border px-2 py-2 text-left text-xs ${deck.id === d.id ? "border-amber-400 bg-amber-500/15" : "border-white/10 bg-white/[0.03]"} ${isOpen ? "" : "opacity-40"}`}>
-                      <div className="font-bold text-white">{isOpen ? null : <Lock size={11} className="mr-1 inline" />}{d.label}</div>
-                      <div className="text-slate-400">{d.blurb}</div>
-                      <div className="mt-0.5 text-[0.625rem] text-slate-400">{isOpen || d.ready ? `Fluent ${d.target}/min · ${Math.min(fl, SPRINT_FLUENT_DAYS)}/${SPRINT_FLUENT_DAYS} days` : d.id === "numbers" ? "Opens with the Thai digits" : "Opens with more letters"}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          <div className="mt-3 flex flex-wrap gap-2 text-xs">
-            {SPRINT_MODES.map((m) => <Chip key={m.id} active={mode === m.id} onClick={() => setMode(m.id)}>{m.label} · {m.note}</Chip>)}
-            <Chip active={hard} onClick={() => setHard(!hard)}>{hard ? "Hard mode on: fonts, small, flash" : "Hard mode off"}</Chip>
-          </div>
-          <div className="mt-3 flex items-center gap-3 text-sm text-slate-300">
-            <span>Best{hard ? " in hard mode" : ""}: <b className="text-white">{sprint.best?.[rkey] || 0}</b></span>
-            {mode === "say" && <span className="text-xs text-slate-400">Say-it runs don't count toward fluent days.</span>}
-          </div>
-          <GhostPicker ghost={ghost} onPick={setGhostPick} />
-          <button type="button" onClick={start} data-sprint-start className="mt-3 w-full rounded-2xl bg-amber-500 py-3 font-bold text-black">Start: {deck.label}</button>
-        </Card>
-      )}
-      {run && (
-        <Card className="p-5" data-sprint-run>
-          {/* Stop sits above the timer, far from the answers, and takes two taps (MOB-3). */}
-          <button type="button" onClick={stop} data-sprint-stop aria-label={stopAsk ? "Tap again to stop" : "Stop the run"} className={`-mt-2 mb-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs ${stopAsk ? "bg-rose-500/20 text-rose-100" : "text-slate-400"}`}>
-            <X size={14} />{stopAsk ? "Tap again to stop. This run won't count." : "Stop"}
-          </button>
-          <div className="flex items-baseline justify-between tabular-nums">
-            <span className="text-2xl font-black text-white" data-sprint-left>{Number.isFinite(runSecs) ? left.toFixed(0) : elapsed.toFixed(0)}<span className="text-xs font-semibold text-slate-400"> s</span></span>
-            <span className="text-xs text-slate-400" data-sprint-ghost>{timers !== "normal" ? (timers === "off" ? "Untimed" : "Relaxed: 2 minutes") : ghostTimes.length ? <>Ghost {ghostCount} · <b className={run.score >= ghostCount ? "text-emerald-300" : "text-rose-300"}>{run.score >= ghostCount ? "+" : ""}{run.score - ghostCount}</b></> : "No ghost yet"}</span>
-            <span className="text-2xl font-black text-white">{run.score}<span className="text-xs font-semibold text-slate-400"> right</span></span>
-          </div>
-          {Number.isFinite(runSecs)
-            ? <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full bg-amber-400" style={{ width: `${(left / runSecs) * 100}%` }} /></div>
-            : <button type="button" onClick={() => finish(run)} data-sprint-finish className="mt-2 w-full rounded-xl border border-white/15 py-2 text-sm font-semibold text-slate-200 hover:bg-white/5">Finish the run</button>}
-          <div className="mt-1 h-5 text-center text-xs font-bold text-amber-300">{run.combo >= 5 ? `Combo ×${run.combo}` : ""}</div>
-          <div className="flex min-h-[9rem] items-center justify-center">
-            {mode === "hear" ? (
-              <button type="button" onClick={() => play(run.item, heardStart(run.card))} data-sprint-replay className={`flex h-20 w-20 items-center justify-center rounded-full bg-amber-500 text-black ${!run.shownAt && !run.picked && now - run.cueAt > 1200 ? "motion-safe:animate-pulse ring-4 ring-amber-300/60" : ""}`} aria-label={!run.shownAt && now - run.cueAt > 1200 ? "No sound yet: tap to play" : "Play again"}><Volume2 size={32} /></button>
-            ) : (
-              <span className={`sk-prompt ${textSize(run.item.text)} leading-[1.5] ${run.item.card ? "rounded-2xl px-5 py-1 shadow-lg" : "text-white"} ${hidden ? "opacity-0" : ""}`} lang={script} translate="no"
-                style={{ fontFamily: hard ? sprintFace(face, script) : run.item.face || FONT_STACKS.loop[script], ...(run.item.card ? { background: run.item.card, color: run.item.ink } : {}) }} data-sprint-text data-sign-card={run.item.card ? "" : undefined}>{run.item.text}</span>
-            )}
-          </div>
+          {mode === "say" && run.revealed && <div className="mt-1 text-3xl font-bold text-white">{run.item.tone ? TONES[run.item.answer].name : run.item.roman ? (lao ? run.item.roman : R(run.item.roman)) : run.item.answer}</div>}
+        </Stage>
+        {/* The answers sit where the main button is on every other screen, with nothing under them to hit by mistake. */}
+        <div className="shrink-0 pt-2" data-answers>
           {mode === "say" ? (
             run.revealed ? (
-              <div className="space-y-2 text-center">
-                <div className="text-lg text-white">{run.item.tone ? TONES[run.item.answer].name : run.item.roman ? (lao ? run.item.roman : R(run.item.roman)) : run.item.answer}</div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" disabled={!!run.picked} onClick={() => answer(false)} data-say="miss" className="rounded-2xl border-2 border-rose-400/60 py-3 font-bold text-rose-200">Missed it</button>
-                  <button type="button" disabled={!!run.picked} onClick={() => answer(true)} data-say="ok" className="rounded-2xl border-2 border-emerald-400/60 py-3 font-bold text-emerald-200">Said it</button>
-                </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button type="button" disabled={!!run.picked} onClick={() => answer(false)} data-say="miss" className="min-h-[5.5rem] rounded-2xl border-2 border-rose-400/60 text-xl font-bold text-rose-200">Missed it</button>
+                <button type="button" disabled={!!run.picked} onClick={() => answer(true)} data-say="ok" className="min-h-[5.5rem] rounded-2xl border-2 border-emerald-400/60 text-xl font-bold text-emerald-200">Said it</button>
               </div>
             ) : (
-              <button type="button" onClick={() => { setRun({ ...run, revealed: true }); play(run.item); }} data-say="show" className="w-full rounded-2xl bg-white/10 py-4 font-bold text-white">Say it, then tap to check</button>
+              <button type="button" onClick={() => { setRun({ ...run, revealed: true }); play(run.item); }} data-say="show" className="min-h-[5.5rem] w-full rounded-2xl bg-white/10 text-xl font-bold text-white">Say it, then tap to check</button>
             )
           ) : (
-            <div className={`grid gap-2 ${run.options.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}>
+            <div className={`grid gap-2.5 ${run.options.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}>
               {run.options.map((o) => {
-                const st = !run.picked ? "border-white/10 bg-white/[0.04] active:bg-white/[0.1]" : o.right ? "border-emerald-400 bg-emerald-500/20" : run.pickedKey === o.key + o.label ? "border-rose-400 bg-rose-500/20" : "border-white/10 bg-white/[0.04] opacity-50";
+                const mine = run.pickedKey === o.key + o.label;
                 return (
                   <button key={o.key + o.label} type="button" disabled={!!run.picked} onClick={() => answer(o.right, o)} data-sprint-opt={o.right ? "right" : "wrong"}
-                    className={`relative rounded-2xl border-2 px-2 py-4 text-center font-semibold text-white transition ${st} ${mode === "hear" ? "text-4xl leading-[1.5]" : "text-xl"}`}
+                    className={`relative min-h-[5.5rem] rounded-2xl border-2 px-2 py-2 text-center font-semibold text-white transition active:scale-[0.985] ${answerLook(run.picked, o.right, mine)} ${mode === "hear" ? "text-5xl leading-[1.4]" : o.label.length > 9 ? "text-xl" : "text-2xl"}`}
                     lang={mode === "hear" ? script : undefined} translate={mode === "hear" ? "no" : undefined}
-                    style={mode === "hear" ? { fontFamily: FONT_STACKS.loop[script] } : o.tone ? { color: TONES[o.tone].ink } : undefined}>
-                    <ResultMark state={!run.picked ? null : o.right ? "right" : run.pickedKey === o.key + o.label ? "wrong" : null} mine={run.pickedKey === o.key + o.label} />
+                    style={mode === "hear" ? deckFont : o.tone ? { color: TONES[o.tone].ink } : undefined}>
+                    <ResultMark state={!run.picked ? null : o.right ? "right" : mine ? "wrong" : null} mine={mine} />
                     {o.label}
                   </button>
                 );
               })}
             </div>
           )}
-        </Card>
-      )}
-    </div>
+        </div>
+        {untimed && <Foot><SideButton onClick={() => finish(run)} data-sprint-finish className="flex-1">Finish the run</SideButton></Foot>}
+      </StudyRun>
+    );
+  }
+  // Decks, ways to play and the ghost, folded away under one line so Start is all you need.
+  const setup = (
+    <details className="sk-fold mt-5 rounded-2xl border border-white/10 text-left" data-sprint-options data-tool-change>
+      <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 text-base text-slate-200"><span><b className="text-white">{deck.label}</b> · {SPRINT_MODES.find((m) => m.id === mode)?.label}{hard ? " · hard" : ""}</span><span className="flex items-center gap-1 text-amber-300">Change<ChevronRight size={18} className="sk-fold-mark" /></span></summary>
+      <div className="px-4 pb-4">
+        {[decks.filter((d) => !d.side), decks.filter((d) => d.side)].filter((g) => g.length).map((group, gi) => (
+          <div key={gi}>
+            {gi === 1 && <div className="mt-4 text-sm text-slate-400">Real world: open when Letters is fluent</div>}
+            <div className={`${gi ? "mt-2 sm:grid-cols-3" : "sm:grid-cols-5"} grid grid-cols-2 gap-2`} data-sprint-decks={gi ? "side" : "ladder"}>
+              {group.map((d) => {
+                const isOpen = open.has(d.id) || d.id === sessionDeckId;
+                const fl = (sprint.fluent?.[d.id] || []).length;
+                return (
+                  <button key={d.id} type="button" disabled={!isOpen} onClick={() => setDeckId(d.id)} data-deck={d.id} aria-pressed={deck.id === d.id}
+                    className={`min-h-14 rounded-xl border-2 px-3 py-2 text-left ${deck.id === d.id ? "border-amber-400 bg-amber-500/15" : "border-white/10 bg-white/[0.03]"} ${isOpen ? "" : "opacity-50"}`}>
+                    <div className="font-bold text-white">{isOpen ? null : <Lock size={12} className="mr-1 inline" />}{d.label}</div>
+                    <div className="text-xs text-slate-400">{isOpen ? `${d.target} a minute · ${Math.min(fl, SPRINT_FLUENT_DAYS)} of ${SPRINT_FLUENT_DAYS} days` : d.ready ? "Opens when the deck before it is fluent" : d.id === "numbers" ? "Opens with the Thai digits" : "Opens with more letters"}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {SPRINT_MODES.map((m) => <Chip key={m.id} active={mode === m.id} onClick={() => setMode(m.id)}>{m.label} · {m.note}</Chip>)}
+          <Chip active={hard} onClick={() => setHard(!hard)}>{hard ? "Hard mode on: fonts, small, flash" : "Hard mode off"}</Chip>
+        </div>
+        {mode === "say" && <p className="mt-2 text-sm text-slate-400">Say-it runs don't count toward fluent days.</p>}
+        <GhostPicker ghost={ghost} onPick={setGhostPick} />
+      </div>
+    </details>
+  );
+  if (result) {
+    const fluentNow = result.timed !== false && result.mode !== "say" && result.score >= result.target && result.misses <= SPRINT_MAX_MISSES;
+    const best = result.timed !== false && result.score > result.prevBest;
+    return (
+      <Stage top data-sprint data-sprint-result>
+        <div className="text-center">
+          <div className="text-8xl font-black leading-none tabular-nums text-white">{result.score}</div>
+          <div className="mt-2 text-xl font-semibold text-slate-200">{result.timed === false ? `${result.score} right` : best ? "New best!" : `Best ${result.prevBest}`}</div>
+          <div className="mt-1 text-base text-slate-400">{result.misses} miss{result.misses === 1 ? "" : "es"} · best combo {result.bestCombo}</div>
+          <div className="mt-2 text-base">{result.timed === false ? <span className="text-slate-400" data-sprint-untimed>{result.timers === "off" ? "Untimed run" : "Relaxed run"}: your letter speeds are kept, but bests and fluent days need the normal timer (Settings → Timers).</span> : result.mode === "say" ? <span className="text-slate-400">Say-it run: practice for speaking speed.</span> : fluentNow ? <span className="font-bold text-emerald-300">Fluent today on {deck.label}.</span> : <span className="text-slate-400">Fluent is {result.target} with {SPRINT_MAX_MISSES} or fewer misses.</span>}</div>
+        </div>
+        <div className="mt-6">
+          <div className="text-base font-semibold text-white">How fast each one was</div>
+          <p className="text-sm text-slate-400">Green under 1 second, amber under 2, red slower. Slow and missed ones come up more next time.</p>
+          <div className="mt-2 flex flex-wrap gap-1.5" data-sprint-speed>
+            {deck.items.slice(0, 80).map((x) => {
+              const s = result.speed[x.key] || resultSpeeds[x.key];
+              const c = !s ? "border-white/10 text-slate-500" : s.miss ? "border-rose-400 bg-rose-500/20 text-rose-100" : s.ms < 1000 ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-100" : s.ms < 2000 ? "border-amber-400/70 bg-amber-500/15 text-amber-100" : "border-rose-400/70 bg-rose-500/10 text-rose-100";
+              return <span key={`${x.key}|${x.text}`} title={s ? `${(s.ms / 1000).toFixed(1)} s` : "not timed yet"} className={`rounded-lg border px-2 py-0.5 text-xl ${c}`} lang={script} style={deckFont}>{x.text}</span>;
+            })}
+          </div>
+        </div>
+        {result.mode === "hear" && result.missed?.length > 0 && (
+          <div className="mt-6" data-sprint-missed>
+            <div className="mb-2 text-base font-semibold text-white">Missed by ear</div>
+            <div className="space-y-1.5">
+              {result.missed.map((m, i) => (
+                <div key={i} className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-base text-slate-300">
+                  <span>You tapped <span className="text-2xl text-rose-200" lang={script} style={deckFont}>{m.pickedText}</span>, it was <span className="text-2xl text-emerald-200" lang={script} style={deckFont}>{m.heardText}</span></span>
+                  <button type="button" onClick={() => compare(m)} data-sprint-compare className="ml-auto flex min-h-11 items-center gap-1 rounded-lg border border-white/10 px-3 text-sm font-semibold text-slate-200"><Volume2 size={14} />Compare</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="mt-6">
+          <div className="mb-1 text-base font-semibold text-white">{deck.label}: best each day</div>
+          <SprintChart days={(sprint.days || {})[deck.id]} sayDays={(sprint.sayDays || {})[deck.id]} fluent={sprint.fluent?.[deck.id]} target={deck.target} />
+          <p className="mt-1 text-sm text-slate-400">Green is a fluent day. Dashed is your best Say-it run.</p>
+        </div>
+        {setup}
+        <RoundFoot onAgain={start} again="Go again" data-sprint-again />
+      </Stage>
+    );
+  }
+  const fluentDays = Math.min((sprint.fluent?.[deck.id] || []).length, SPRINT_FLUENT_DAYS);
+  return (
+    <Stage data-sprint data-sprint-session={inSession ? "" : undefined}>
+      <div className="text-center">
+        <Timer size={44} className="mx-auto text-amber-400" />
+        <div className="mt-2 text-4xl font-black leading-tight text-white">{deck.label}</div>
+        <p className="mt-1 text-lg text-slate-300">{deck.blurb}, as many as you can in {timers === "relaxed" ? "two minutes" : timers === "off" ? "your own time" : "a minute"}</p>
+        <div className="mx-auto mt-5 grid max-w-sm grid-cols-3 gap-2">
+          {[["Your best", sprint.best?.[rkey] || "–"], ["Fluent at", deck.target], ["Fluent days", `${fluentDays} of ${SPRINT_FLUENT_DAYS}`]].map(([k, v]) => (
+            <div key={k} className="rounded-2xl bg-white/[0.05] px-2 py-3"><div className="text-2xl font-black tabular-nums text-white">{v}</div><div className="text-sm text-slate-400">{k}</div></div>
+          ))}
+        </div>
+        {aimedHere.length > 0 && <p className="mt-4 text-base text-amber-200" data-sprint-aim><span className="text-xl" lang={script} style={deckFont}>{aimedHere.join(" ")}</span> {aimedHere.length === 1 ? "comes" : "come"} up more: new words are waiting for {aimedHere.length === 1 ? "it" : "them"}.</p>}
+        <p className="mt-4 text-sm text-slate-400">A miss costs {SPRINT_PENALTY} seconds. A fluent day has {SPRINT_MAX_MISSES} misses or fewer, and {SPRINT_FLUENT_DAYS} of them open the next deck.</p>
+      </div>
+      {setup}
+      <Foot><MainButton onClick={start} data-sprint-start><Play size={20} />Start</MainButton></Foot>
+    </Stage>
   );
 }
 
@@ -20329,6 +20443,11 @@ const PRACTICE_TOOLS = [
   { id: "clock", tab: "lab", sub: "clock", group: "Numbers and words", label: "Market Clock", icon: Clock, blurb: "Prices, numbers and the time.", intro: "Read prices and times the way they're said in a market or a taxi: baht, satang and the six-hour clock." },
   { id: "corral", tab: "lab", sub: "corral", group: "Numbers and words", label: "Classifier Corral", icon: Layers, blurb: "Counting words: ตัว, คน, อัน.", intro: "Thai counts with a classifier: noun, number, classifier. Sort words into the right pen." },
 ];
+/** A tool opened from Practice: its main button stays above the tab bar, where Today's Start is. */
+function ToolPage({ children }) {
+  const [foot, holdFoot] = useFoot("sk-tool-foot");
+  return <FootCtx.Provider value={foot}>{children}<div ref={holdFoot} /></FootCtx.Provider>;
+}
 const toolFor = (tab, earTab, labTab) => PRACTICE_TOOLS.find((t) => t.tab === tab && (!t.sub || t.sub === (tab === "ear" ? earTab : labTab)));
 /** The bottom-bar tab a screen belongs to. */
 const navTab = (t) => (isPracticeTab(t) ? "practice" : t);
@@ -20473,10 +20592,29 @@ function SuvarnaKaniApp({ boot }) {
   const launchGo = typeof window !== "undefined" ? (new URLSearchParams(window.location.search).get("text") ? "decoder" : new URLSearchParams(window.location.search).get("go")) : null;
   const [tab, setTabRaw] = useState(launchGo === "decoder" ? "read" : launchGo === "ear" ? "ear" : launchGo === "reviews" ? "today" : LEGACY_TAB[initial.tab]?.[0] || (initial.tab === "read" && READ_MOVED.has(initial.readTab) ? "lab" : initial.tab) || "today");
   const [practiceTab, setPracticeTab] = useState(initial.practiceTab || (isPracticeTab(initial.tab) ? initial.tab : "ear"));
+  // Each tab, and the Practice grid behind its tools, comes back where you left it. `toTop` after
+  // `setTab` opens it at the top instead: a tool, a story or a link into another tab.
+  const [firstPlaces] = useState(readPlaces);
+  const places = useRef(firstPlaces);
+  const landing = useRef(firstPlaces[tab] || 0);
   const setTab = (t) => {
     if (isPracticeTab(t)) setPracticeTab(t);
+    if (t !== tab) {
+      places.current[tab] = window.scrollY;
+      landing.current = places.current[t] || 0;
+    }
     setTabRaw(t);
   };
+  const toTop = () => {
+    landing.current = 0;
+    window.scrollTo?.(0, 0);
+  };
+  useLayoutEffect(() => { window.scrollTo?.(0, landing.current); }, [tab]);
+  useEffect(() => {
+    const keep = () => { if (document.visibilityState === "hidden") savePlaces({ ...places.current, [tab]: window.scrollY }); };
+    document.addEventListener("visibilitychange", keep);
+    return () => document.removeEventListener("visibilitychange", keep);
+  }, [tab]);
   // The Today button can open the daily session straight away.
   const [labTab, setLabTab] = useState(LEGACY_TAB[initial.tab]?.[0] === "lab" ? LEGACY_TAB[initial.tab][1] : initial.tab === "read" && READ_MOVED.has(initial.readTab) ? initial.readTab : initial.labTab || "reactor");
   const [readTab, setReadTab] = useState(launchGo === "decoder" ? "decoder" : (!READ_MOVED.has(initial.readTab) && initial.readTab) || "album");
@@ -20658,7 +20796,7 @@ function SuvarnaKaniApp({ boot }) {
     if (kind === "sprint") { setTab("lab"); setLabTab("sprint"); }
     if (kind === "passport") { setTab("lab"); setLabTab("passport"); }
     if (kind === "story") { setTab("read"); setReadTab("library"); }
-    window.scrollTo?.(0, 0);
+    toTop();
   };
   const [inspect, setInspect] = useState(null);
   // Vacation (B3): reviews stop coming due and the streak holds. Coming back moves every due date
@@ -20800,10 +20938,10 @@ function SuvarnaKaniApp({ boot }) {
   const goLearn = (part = "path") => {
     setLearnPart(part);
     setTab("learn");
-    window.scrollTo?.(0, 0);
+    toTop();
     if (part === "path") setTimeout(() => document.querySelector("[data-current-stop]")?.scrollIntoView?.({ block: "start" }), 80);
   };
-  const openAlbumCard = (c) => { setReadStart(c.key); setReadTab(c.kind === "sign" ? "street" : "library"); setTab("read"); window.scrollTo?.(0, 0); };
+  const openAlbumCard = (c) => { setReadStart(c.key); setReadTab(c.kind === "sign" ? "street" : "library"); setTab("read"); toTop(); };
   // Can this item start its lesson now? Its level (or garden bed), its box and its letters must be open.
   const rootChain = useMemo(() => unlockChain(srs, mode, sandbox), [srs, mode, sandbox]);
   const lessonGate = (item) => {
@@ -20920,7 +21058,7 @@ function SuvarnaKaniApp({ boot }) {
             onWelcomeBack={(choice, since) => { if (choice === "spread") { shiftAway(since, Date.now()); setMarks((m) => ({ ...m, comeback: null, welcomeBack: todayKey() })); } else setMarks((m) => ({ ...m, welcomeBack: todayKey() })); }}
             renderTool={renderTool} backup={backupNote} setDrills={setDrills} onGoLearn={goLearn} learnPart={learnPart} setLearnPart={setLearnPart} bestStreak={Math.max(marks.bestStreak || 0, computeStreak(log))} mend={mend} onMend={useMend} />
         )}
-        {tab === "me" && <div className="mt-5"><ReadReach mode={mode} srs={srs} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpenAlbum={() => { setReadStart(null); setReadTab("album"); setTab("read"); window.scrollTo?.(0, 0); }} /></div>}
+        {tab === "me" && <div className="mt-5"><ReadReach mode={mode} srs={srs} album={drills.album || EMPTY_MAP} streetOpen={streetOpen} onOpenAlbum={() => { setReadStart(null); setReadTab("album"); setTab("read"); toTop(); }} /></div>}
         {tab === "me" && backupNote && <div className="mt-5"><BackupReminder note={backupNote} /></div>}
         {tab === "me" && (
           <Card className="mt-5 p-4 sm:p-5" data-me-course>
@@ -20936,7 +21074,7 @@ function SuvarnaKaniApp({ boot }) {
             </div>
           </Card>
         )}
-        {tab === "practice" && <PracticeHub levelsOpen={levelsOpen} sandbox={sandbox} seen={prefs.toolsSeen || {}} waits={toolWaits({ srs, sandbox, mode, ear })} onOpen={(t) => { if (t.tab === "ear") setEarTab(t.sub); if (t.tab === "lab") setLabTab(t.sub); setTab(t.tab); window.scrollTo?.(0, 0); }} />}
+        {tab === "practice" && <PracticeHub levelsOpen={levelsOpen} sandbox={sandbox} seen={prefs.toolsSeen || {}} waits={toolWaits({ srs, sandbox, mode, ear })} onOpen={(t) => { if (t.tab === "ear") setEarTab(t.sub); if (t.tab === "lab") setLabTab(t.sub); setTab(t.tab); toTop(); }} />}
         {isPracticeTab(tab) && (() => {
           const tool = toolFor(tab, earTab, labTab);
           return (
@@ -20956,16 +21094,16 @@ function SuvarnaKaniApp({ boot }) {
           );
         })()}
         {tab === "ear" && (
-          <>
+          <ToolPage key={earTab}>
             {earTab === "dojo" && <EarDojo ear={ear} setEar={setEar} logActivity={logActivity} />}
             {earTab === "shadow" && <ShadowMirror ear={ear} shadow={shadow} setShadow={setShadow} sandbox={sandbox} logActivity={logActivity} />}
             {earTab === "talk" && (levelsOpen.has(8) ? <TalkPaths mode={mode} shadow={shadow} logActivity={logActivity} /> : <ZoneLock tool="Talk Paths" level={8} />)}
             {earTab === "bank" && <VoiceBank mode={mode} />}
-          </>
+          </ToolPage>
         )}
-        {tab === "tracer" && <Tracer mode={mode} srs={srs} setSrs={setSrs} logActivity={logActivity} kb={kb} setKb={setKb} setPref={setPref} />}
+        {tab === "tracer" && <ToolPage><Tracer mode={mode} srs={srs} setSrs={setSrs} logActivity={logActivity} kb={kb} setKb={setKb} setPref={setPref} /></ToolPage>}
         {tab === "lab" && (
-          <>
+          <ToolPage key={labTab}>
             {labTab === "reactor" && <Reactor mode={mode} font={font} />}
             {labTab === "slicer" && <Slicer mode={mode} font={font} srs={srs} sandbox={sandbox} drills={drills} setDrills={setDrills} />}
             {labTab === "fonts" && <FontGauntlet mode={mode} srs={srs} stats={gauntlet} setStats={setGauntlet} />}
@@ -20980,7 +21118,7 @@ function SuvarnaKaniApp({ boot }) {
             {labTab === "clock" && <MarketClock mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} />}
             {labTab === "corral" && <ClassifierCorral mode={mode} drills={drills} setDrills={setDrills} logActivity={logActivity} srs={srs} sandbox={sandbox} />}
             {labTab === "bridge" && <MekongPredictor mode={mode} font={font} bridge={bridge} setBridge={setBridge} sched={bridgeSched} setSched={setBridgeSched} logActivity={logActivity} srs={srs} sandbox={sandbox} introSeen={prefs.mekongIntro} onIntroSeen={() => setPrefs((p) => ({ ...p, mekongIntro: true }))} />}
-          </>
+          </ToolPage>
         )}
         {tab === "read" && (
           <>
